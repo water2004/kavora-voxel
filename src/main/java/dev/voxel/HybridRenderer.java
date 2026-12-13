@@ -61,6 +61,7 @@ public final class HybridRenderer {
 
     public boolean active() { return active; }
     public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
+    public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
 
     public GpuTextureView particleLightmap(GpuTextureView bound) {

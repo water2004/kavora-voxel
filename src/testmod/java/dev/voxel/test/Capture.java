@@ -238,6 +238,9 @@ public final class Capture {
         if (CHART && stop < GRID_X*GRID_Z) return;
         if (WAIT_HORIZON && stableFrames==0 && scene.dimension()==net.minecraft.world.level.Level.OVERWORLD &&
                 scene!=Scene.UNDERWATER && !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
+        // Start matched camera paths at the same jitter phase, independent
+        // of how long terrain loading and shader compilation took.
+        if (stableFrames==0 && !dev.voxel.HybridRenderer.INSTANCE.capturePhaseReady()) return;
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {
             LOG.info("Sampling voxel scene {} at {} ticks, rain {}", name,
