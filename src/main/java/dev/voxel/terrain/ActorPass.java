@@ -24,6 +24,7 @@ public final class ActorPass {
     private record Replay(PreparedRenderType type, ExecuteInfo info) {}
     private final IdentityHashMap<RenderPipeline, Variant> pipelines = new IdentityHashMap<>();
     private final ArrayList<Replay> replay = new ArrayList<>();
+    public final ActorSun sun = new ActorSun();
     private RenderPass recording;
 
     private ActorPass() {}
@@ -70,6 +71,7 @@ public final class ActorPass {
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass || !eligible(type.pipeline()) || type.scissorState().enabled()) return type;
         var pair = pipelines.computeIfAbsent(type.pipeline(), p -> new Variant(variant(p, false), variant(p, true)));
+        sun.queue(type, info);
         replay.add(new Replay(withPipeline(type, pair.data()), info));
         return withPipeline(type, pair.color());
     }
@@ -90,5 +92,6 @@ public final class ActorPass {
         recording = null;
         replay.clear();
         pipelines.clear();
+        sun.close();
     }
 }

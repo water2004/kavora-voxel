@@ -218,9 +218,13 @@ void main() {
             hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4;
         }
     } else {
-        // Particles that use read-only depth are composited by the game.
-        vec3 overlay = base.rgb-texelFetch(solidColor,p,0).rgb;
-        hdr = max(vec3(0.),hdr+overlay*(.06+.24*daylight()));
+        // Read-only overlays include the game's entity contact decals.
+        // Treat a black decal as relative occlusion, never subtract a
+        // fixed display brightness from a surface already in shadow.
+        vec3 original = texelFetch(solidColor,p,0).rgb;
+        vec3 dark = min(vec3(0.),(base.rgb-original)/max(original,vec3(.05)));
+        hdr *= 1.+.48*dark;
+        hdr += max(vec3(0.),base.rgb-original)*(.06+.24*daylight());
     }
     if (debugView==3 || debugView==4) {
         imageStore(lightImage,p,vec4(water ? hdr : vec3(0.),1.));

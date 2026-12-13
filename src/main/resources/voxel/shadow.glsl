@@ -1,3 +1,5 @@
+#include "actor_visibility.glsl"
+
 // Solar and lunar directions lie in world XY in the 26.3 Overworld.
 // Use the orthogonal heading in XY and exact Z to index light columns.
 // Quantized, unsigned, 1/384 m. 65535 is farther than the entire clip.
@@ -73,5 +75,5 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
         vec3 hard = kind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
         sum = mix(hard,sum,smoothstep(.35,3.4,nearest));
     }
-    return sum;
+    return sum*actorVisibility(p,n,lightDir);
 }

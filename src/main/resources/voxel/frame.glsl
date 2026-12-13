@@ -19,7 +19,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 deltaFar;
     vec4 positionTime;
     ivec4 sizeFlags;
-    vec4 timing; // wall-clock dt, view continuity, simulation dt, reserved
+    vec4 timing; // wall-clock dt, view continuity, simulation dt, actor shadow phase
     vec4 jitterPixels; // current xy, previous zw
 };
 layout(binding=4) uniform sampler2D history;

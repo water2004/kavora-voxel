@@ -82,6 +82,8 @@ abstract class LevelRendererMixin {
         var target = gameRenderer.mainRenderTarget();
         var renderer = HybridRenderer.INSTANCE;
         if (renderer.terrain.captured()) {
+            var state = gameRenderer.gameRenderState().levelRenderState;
+            ActorPass.INSTANCE.sun.render(state.cameraRenderState.pos, state.skyRenderState.sunAngle);
             ActorPass.INSTANCE.writeData(renderer.terrain.solidData(), target.getDepthTextureView());
         }
         renderer.copyOpaque(target);

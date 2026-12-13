@@ -135,7 +135,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
-                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas) {
+                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -152,7 +152,7 @@ public final class HybridCompute implements AutoCloseable {
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, blockAtlas, params, uniforms.remaining());
+            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, blockAtlas, actorSun, params, uniforms.remaining());
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -212,8 +212,8 @@ public final class HybridCompute implements AutoCloseable {
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
-                      GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 45);
+                      GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
+        var sets = kernels.descriptors(s, 46);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -232,6 +232,7 @@ public final class HybridCompute implements AutoCloseable {
             .buffer(worldBuffer).offset(worldBytes).range(FIELD_BYTES));
         image(s, sets.get(14), solidData == null ? color : ((VulkanGpuTextureView) solidData).vkImageView(), point);
         image(s, sets.get(15), translucentData == null ? color : ((VulkanGpuTextureView) translucentData).vkImageView(), point);
+        image(s, sets.get(45), actorSun == null ? depth : ((VulkanGpuTextureView)actorSun).vkImageView(), point);
         image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
         for (Target t : targets) {
             if (t.binding < 0) continue; // The history pair swaps roles each frame.

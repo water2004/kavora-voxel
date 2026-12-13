@@ -115,6 +115,7 @@ public final class HybridRenderer {
                 && state.skyRenderState.skybox == Skybox.OVERWORLD;
         copied = false;
         terrain.reset();
+        ActorPass.INSTANCE.sun.begin();
         if (!active) {
             history = false;
             return matrix;
@@ -186,14 +187,15 @@ public final class HybridRenderer {
         // whereas the exposure controller responds to wall-clock time.
         float advance = seconds - prevTime;
         uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
-                .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(0);
+                .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(ActorPass.INSTANCE.sun.phaseCode());
         prevTime = seconds;
         int sample = (frame-1)&7, last = (frame-2)&7;
         uniforms.putFloat(JITTER_X[sample]).putFloat(JITTER_Y[sample])
                 .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
-                Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView());
+                Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
+                ActorPass.INSTANCE.sun.depth());
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;
