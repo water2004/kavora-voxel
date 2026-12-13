@@ -32,6 +32,8 @@ public final class HybridCompute implements AutoCloseable {
 
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
+    // One uvec4 per irradiance sample, appended to the voxel allocation at an aligned offset.
+    private static final long FIELD_BYTES = 64 * 40 * 64 * 16;
     private final int worldBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
@@ -57,7 +59,7 @@ public final class HybridCompute implements AutoCloseable {
             linear = sampler(FilterMode.LINEAR);
             var handle = s.mallocLong(1);
             var allocation = s.mallocPointer(1);
-            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes)
+            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes + FIELD_BYTES)
                 .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
             var alloc = VmaAllocationCreateInfo.calloc(s).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
             var allocInfo = VmaAllocationInfo.calloc(s);
@@ -138,18 +140,19 @@ public final class HybridCompute implements AutoCloseable {
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 0, edge, null, null);
             if (profile != null) profile.mark(cmd, 2);
-            kernels.run(cmd, 0, (width + 1) / 2, (height + 1) / 2);
+            kernels.run(cmd, 0, 64, 64 * 40);
             edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
-            for (int pass = 1; pass < 3; ++pass) {
+            for (int pass = 1; pass < 4; ++pass) {
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     0, edge, null, null);
                 if (profile != null) profile.mark(cmd, 2 + pass);
-                kernels.run(cmd, pass, width, height);
+                if (pass == 1) kernels.run(cmd, pass, (width + 1) / 2, (height + 1) / 2);
+                else kernels.run(cmd, pass, width, height);
             }
             edge.dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 0, edge, null, null);
-            if (profile != null) profile.mark(cmd, 5);
+            if (profile != null) profile.mark(cmd, 6);
             var copy = VkImageCopy.calloc(1, stack);
             copy.extent().set(width, height, 1);
             copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
@@ -158,7 +161,7 @@ public final class HybridCompute implements AutoCloseable {
             vkCmdCopyImage(cmd, display.image(), VK_IMAGE_LAYOUT_GENERAL, destination, VK_IMAGE_LAYOUT_GENERAL, copy);
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
             if (profile != null) {
-                profile.mark(cmd, 6);
+                profile.mark(cmd, 7);
                 profile.record(width, height, bytes, allocatedBytes);
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
@@ -189,6 +192,8 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(10), lighting.view(), VK_NULL_HANDLE);
         image(s, sets.get(11), lighting.view(), smooth);
         image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
+        sets.get(13).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
+            .buffer(worldBuffer).offset(worldBytes).range(FIELD_BYTES));
         kernels.bind(cmd, sets);
     }
 

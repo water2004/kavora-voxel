@@ -70,7 +70,8 @@ public final class HybridRenderer {
             try {
                 String common = read("frame.glsl");
                 String optics = common + read("sky.glsl") + read("trace.glsl");
-                compute = new HybridCompute(device, VoxelWorld.BYTES, optics + read("volume.comp"),
+                compute = new HybridCompute(device, VoxelWorld.BYTES, optics + read("irradiance.comp"),
+                        optics + read("volume.comp"),
                         optics + read("lighting.comp"), common + read("resolve.comp"));
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
@@ -158,6 +159,7 @@ public final class HybridRenderer {
         uniforms.putInt(width).putInt(height).putInt(copied ? 1 : 0).putInt(0).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null);
+        if (!history) world = null;
         previous.set(current);
         prevEye = eye;
         prevSun = a;

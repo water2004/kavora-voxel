@@ -9,15 +9,16 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 import static org.lwjgl.vulkan.KHRPushDescriptor.*;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** The three passes share a single push descriptor layout on RenderPearl's graphics queue. */
+/** The compute passes share a single push descriptor layout on RenderPearl's graphics queue. */
 final class ComputeKernels {
     private static final int SAMPLED = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     private static final int STORAGE = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     private static final int[] TYPES = {
         SAMPLED, SAMPLED, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-        SAMPLED, STORAGE, STORAGE, STORAGE, SAMPLED, SAMPLED, STORAGE, SAMPLED, SAMPLED
+        SAMPLED, STORAGE, STORAGE, STORAGE, SAMPLED, SAMPLED, STORAGE, SAMPLED, SAMPLED,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
     };
-    private static final String[] NAMES = {"volume", "lighting", "resolve"};
+    private static final String[] NAMES = {"irradiance", "volume", "lighting", "resolve"};
 
     private final VkDevice device;
     private long setLayout;
@@ -26,7 +27,7 @@ final class ComputeKernels {
 
     ComputeKernels(VkDevice device, String[] sources) {
         this.device = device;
-        if (sources.length != NAMES.length) throw new IllegalArgumentException("Expected three compute shaders");
+        if (sources.length != NAMES.length) throw new IllegalArgumentException("Expected four compute shaders");
         try (MemoryStack s = MemoryStack.stackPush()) {
             var result = s.mallocLong(1);
             var bindings = VkDescriptorSetLayoutBinding.calloc(TYPES.length, s);

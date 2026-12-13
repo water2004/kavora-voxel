@@ -1,5 +1,5 @@
 // All outputs are scene linear. Sun and view vectors point away from the observer.
-// Use the same optical path approximation for direct light and the discMask disc.
+// Use the same optical path approximation for direct light and the solar disc.
 vec3 solarTransmission(float elevation) {
     float airMass = inversesqrt(elevation * elevation + 0.0025);
     return exp(-vec3(0.049, 0.112, 0.248) * (airMass - 1.0));
@@ -21,11 +21,11 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
     float glow = max(c, 0.0);
     glow *= glow;
     float slant = inversesqrt(y * y + 0.012);
-    vec3 rayleigh = 1.0 - exp(-vec3(0.111, 0.232, 0.51) * slant);
+    vec3 rayleigh = 1.0 - exp(-vec3(0.081, 0.189, 0.42) * slant);
     vec3 blue = rayleigh * (1.25 + 0.54 * c * c) * vec3(0.76, 0.99, 1.13);
     float haze = exp(-y * 7.0);
     vec3 daySky = mix(blue, vec3(0.83, 0.95, 1.02), haze * 0.79);
-    vec3 warm = mix(vec3(0.55, 0.35, 0.25), vec3(1.50, 0.57, 0.114), glow * glow);
+    vec3 warm = mix(vec3(0.55, 0.35, 0.25), vec3(1.74, 0.51, 0.078), glow * glow);
     float band = exp(-y * (6.6 - 2.8 * glow));
     vec3 twilight = mix(blue * vec3(0.49, 0.57, 0.48), warm, band);
     vec3 sky = mix(daySky, twilight, dusk);
@@ -37,7 +37,7 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
     // Finite-width aerosol aureoles around the sun and moon. Keep these
     // separate from their sharply bounded discs for cloud occlusion.
     float halo = 0.015 / (0.012 + (1.0 - c)) + 0.00095 / (0.00052 + (1.0 - c));
-    sky += halo * sunset * mix(vec3(1.55, 1.43, 1.20), vec3(2.8, 1.34, 0.30), dusk);
+    sky += halo * sunset * mix(vec3(1.55, 1.43, 1.20), vec3(2.65, 1.02, 0.24), dusk);
     sky += (1.0 - day) * vec3(0.091, 0.105, 0.143) * 0.014 / (1.014 + c);
     vec3 storm = mix(vec3(0.014, 0.019, 0.028), vec3(0.36, 0.397, 0.451), day);
     return mix(sky, storm * (1.52 - y * 0.52), rain * 0.88);
@@ -169,10 +169,10 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     float tr = 1.0;
     // All directions sample the same shells around the camera. Re-partitioning
     // the full cloud interval per ray causes visible bands near the horizon.
-    float increment = reflection ? 0.067 : 0.019;
+    float increment = reflection ? 0.067 : 0.015;
     float logStep = log2(1.0 + increment);
     float shell = exp2(floor(log2(limits.x + 380.0) / logStep) * logStep);
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 53; ++i) {
         float front = shell - 380.0;
         if (front >= limits.y) break;
         shell *= 1.0 + increment;
@@ -210,5 +210,3 @@ vec3 renderSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float
 vec3 reflectedSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float rain) {
     return cloudySky(dir, sunDir, cameraWorld, timeSeconds, rain, true);
 }
-
-

@@ -37,7 +37,11 @@ void main() {
     }
     imageStore(nextHistory,p,vec4(color,sky ? -1. : min(60000.,length(pos))));
     color += .008*bloom;
-    vec3 mapped = film(color*1.13);
+    float dusk = exp(-9.*abs(solarRain.y));
+    float exposure = mix(1.40,.87,smoothstep(-.19,.02,solarRain.y))*(1.-.20*dusk);
+    vec3 mapped = film(color*exposure);
+    mapped = mix(vec3(luminance(mapped)),mapped,1.045);
+    mapped *= 1.-.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
     imageStore(displayImage,p,vec4(mapped,1.));
 }

@@ -1,0 +1,52 @@
+// One deterministic diffuse bounce. Six axial beams visit the first reflecting face.
+// This is a coarse quadrature, with explicit visibility, not a converged path integral.
+vec3 beam(ivec3 start, ivec3 stepDir) {
+    ivec3 cell = start;
+    vec3 throughput = vec3(1.);
+    for (int i=1;i<=9;i++) {
+        cell += stepDir;
+        uvec2 v = voxel(cell);
+        uint k = kind(v);
+        if (k==0u) break;
+        if (k==1u || k==7u) continue;
+        if (k==5u) { throughput *= mix(vec3(.08),vec3(.98),pigment(v)); continue; }
+        if (k==3u) { throughput *= vec3(.75,.91,.93); continue; }
+        if (k==6u) { throughput *= .54; continue; }
+        vec3 n = -vec3(stepDir);
+        vec3 q = vec3(cell)+.5+.53*n;
+        uvec2 outside = voxel(cell-stepDir);
+        vec3 flux = localFlux(outside)*1.8;
+        float open = skyAccess(outside);
+        flux += diffuseSky()*open*open*(.65+.35*n.y);
+        float cosine = max(0.,dot(n,solar));
+        if (cosine>.0 && solar.y>-.025 && open>.02)
+            flux += sunColor(solar,weather)*cosine*visibilityAt(q,solar,40);
+        vec3 albedo = pigment(v);
+        vec3 outgoing = albedo*albedo*flux + albedo*emission(v)*.6;
+        return throughput*min(vec3(1.4),outgoing)*(.29/(1.+.13*float(i)));
+    }
+    return vec3(0.);
+}
+
+void main() {
+    ivec3 id = ivec3(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y/64u, gl_GlobalInvocationID.y%64u);
+    ivec3 cell = gridBase()+id;
+    uint k = kind(voxel(cell));
+    int outIndex = gridIndex(id);
+    if (k==2u || k==0u) {
+        field[outIndex] = uvec4(0);
+        return;
+    }
+    vec3 average = vec3(0.);
+    mat3 first;
+    for (int i=0;i<3;i++) {
+        ivec3 axis = ivec3(0);
+        axis[i]=1;
+        vec3 positive = beam(cell, axis);
+        vec3 negative = beam(cell,-axis);
+        average += positive+negative;
+        first[i] = positive-negative;
+    }
+    field[outIndex] = uvec4(packUnorm4x8(vec4(average,0.)),packSnorm4x8(vec4(first[0],0.)),
+        packSnorm4x8(vec4(first[1],0.)),packSnorm4x8(vec4(first[2],0.)));
+}

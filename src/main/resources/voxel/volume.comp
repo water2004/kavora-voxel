@@ -21,7 +21,7 @@ void main() {
         uvec2 sampleV = atPoint(q);
         float open = kind(sampleV)==0u ? 1. : skyAccess(sampleV);
         sky += open;
-        lamps += localFlux(sampleV);
+        lamps += localFlux(sampleV)+irradianceAt(ivec3(floor(q)),vec3(0.));
         if (solar.y>-.02 && open>.01)
             occlusion += open*luminance(visibilityAt(q,solar,12));
     }
@@ -29,6 +29,6 @@ void main() {
     float g = .62;
     float phase = (1.-g*g)*pow(max(.1,1.+g*g-2.*g*cosTheta),-1.5);
     vec3 ambient = diffuseSky()*.85;
-    vec3 fog = ambient*sky + lamps*.9 + sunColor(solar,weather)*occlusion*(.19*phase);
+    vec3 fog = ambient*sky + lamps*.9 + sunColor(solar,weather)*occlusion*(.15*phase);
     imageStore(volumeImage,p,vec4(fog/6.,dist));
 }
