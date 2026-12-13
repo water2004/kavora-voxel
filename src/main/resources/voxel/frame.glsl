@@ -30,7 +30,6 @@ layout(binding=8) uniform sampler2D volumeTex;
 layout(binding=9) uniform sampler2D solidDepth;
 // VOLUME borrows the upper-left quarter for sky coverage and depth
 // moments. HORIZON consumes them before WATER fills the full image.
-const vec2 CLOUD_WIND = vec2(8.,3.);
 layout(binding=10,rgba16f) uniform writeonly image2D lightImage;
 layout(binding=11) uniform sampler2D lightTex;
 layout(binding=12) uniform sampler2D solidColor;
@@ -61,6 +60,10 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define solar solarRain.xyz
 #define weather solarRain.w
 #define secondsNow positionTime.w
+
+const vec2 CLOUD_WIND = vec2(8.,3.);
+// Water absorption and extinction per metre, shared by all path types.
+const vec3 WATER_EXTINCTION = vec3(.568,.1173,.1298);
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }

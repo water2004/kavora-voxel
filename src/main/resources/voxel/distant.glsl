@@ -17,7 +17,7 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p) {
 
 // Shared lighting for a camera hit or an off-screen reflection. Return
 // surface radiance only. The caller knows the length and direction of air.
-vec3 distantSurface(TerrainHit hit, vec3 p, vec3 ray) {
+vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 L = solar.y<0. ? -solar : solar;
     vec3 n = hit.n;
     int type = hit.lower ? 2 : columnKind(hit.data);
@@ -33,19 +33,13 @@ vec3 distantSurface(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
     vec3 pigment = terrainAlbedo(hit,p);
     if (water) {
-        // A secondary water hit ends with a filtered environment. No
-        // recursive reflection or camera-path mist enters the response.
-        float mu = saturate(dot(n,-ray));
-        float f = .0204+.9796*pow(1.-mu,5.);
-        vec3 d = reflect(ray,n);
-        vec3 reflected = reflectedSky(d,.022+.022*weather);
-        vec3 body = (ambient+.5*sun*L.y)*vec3(.008,.047,.040);
-        if (!hit.lower && columnDrop(hit.data)<32.) {
-            vec3 bottom = unpackTerrain(hit.data.y>>16);
-            vec3 tint = exp(-vec3(.568,.1173,.1298)*1.65*max(1.,columnDrop(hit.data)));
-            body += tint*bottom*bottom*(ambient+sun*L.y);
-        }
-        return mix(body,reflected,f);
+        float depth = hit.lower ? 32. : max(.5,columnDrop(hit.data)-1./9.);
+        float path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
+        vec3 trans = exp(-WATER_EXTINCTION*path);
+        vec3 scatter = (ambient+.5*sun*L.y)*vec3(.008,.047,.040);
+        vec3 bottom = unpackTerrain(hit.data.y>>16);
+        vec3 body = mix(scatter,bottom*bottom*(ambient+sun*L.y),trans);
+        return body;
     }
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += (vec3(.22)+3.*pigment)*sqrt(pigment);
@@ -84,4 +78,27 @@ float terrainFade(vec3 p, vec3 ray, float meters) {
     float valid = knownBeyond(p.xz,heading);
     float fade = (1.-valid)*smoothstep(.1,.6,horizontal);
     return max(fade,smoothstep(1550.,1920.,meters*horizontal));
+}
+
+// Both the observed water itself and the local water surface query the
+// same landscape. Apply atmosphere to the reflected segment only.
+vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
+                       out float distanceToHit,out vec3 source) {
+    TerrainHit far = distantRay(origin,d,start,1920.,192);
+    if (far.t>=0.) {
+        source = vec3(.86,.06,.73);
+        distanceToHit = far.t;
+        vec3 p = origin+d*far.t;
+        vec3 surface = terrainDiffuse(far,p,d);
+        if (columnWater(far)) {
+            // A secondary water hit ends with a filtered environment.
+            float f = waterFresnel(saturate(dot(far.n,-d)));
+            surface = mix(surface,reflectedSky(reflect(d,far.n),.022+.022*weather),f);
+        }
+        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
+        return mix(radiance,skyAir(d,solar,weather),terrainFade(p,d,far.t));
+    }
+    source = vec3(.08,.22,.95);
+    distanceToHit = -1.;
+    return reflectedSky(d,sigma)*open;
 }

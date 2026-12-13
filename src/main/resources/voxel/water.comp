@@ -1,4 +1,4 @@
-#include "waves.glsl"
+#include "water_interface.glsl"
 #include "sky.glsl"
 #include "fog.glsl"
 #include "trace.glsl"
@@ -8,21 +8,6 @@
 #include "reflection.glsl"
 #include "glass.glsl"
 
-// Project the pixel onto the horizontal wave field. Filter more strongly
-// along the long direction, retaining cross-wave detail at grazing angles.
-vec4 filteredBand(sampler2D field,vec2 coord,vec2 axis,vec2 footprint,float period,float peak,out float retained) {
-    vec2 uv = coord/period;
-    vec4 center = textureLod(field,uv,0.);
-    float filterWidth = footprint.x/peak;
-    retained = exp(-1.3*filterWidth*filterWidth-4.*pow(footprint.y/peak,2.));
-    if (footprint.x*128.>period && retained>.002) {
-        vec2 offset = axis*(.31*min(footprint.x,peak*.71)/period);
-        vec4 sides = textureLod(field,uv+offset,0.) + textureLod(field,uv-offset,0.);
-        center += (sides-2.*center)*(.28*smoothstep(1.,3.,footprint.x*128./period));
-    }
-    return center*retained;
-}
-
 // Single scattering inside the water, separate from camera-path air.
 // Scattering is nearly neutral. Colour develops over the light and view
 // paths. An extra exponent accounts for the incident path to the surface.
@@ -31,7 +16,7 @@ vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
     ivec3 q = cell-gridBase();
     vec3 n = vec3(0.,1.,0.);
     vec3 sunlight = solar.y>0. ? solar : -solar;
-    const float eta = 1./1.333;
+    const float eta = WATER_ETA;
     float c = sunlight.y;
     float under = sqrt(1.-eta*eta*(1.-c*c));
     vec3 sunInWater = vec3(sunlight.x*eta,under,sunlight.z*eta);
@@ -53,18 +38,8 @@ vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
 
 vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float parallax) {
     parallax = 1.;
-    vec2 x = positionTime.xz+pos.xz;
-    float minor = length(inverseVP[1].xyz)*2.*dist/float(screen.y);
-    vec2 footprint = vec2(minor/max(.012,abs(dot(geometry,ray))),minor);
-    vec2 axis = normalize(ray.xz+vec2(.000001));
-    float longBand, shortBand;
-    vec4 a = filteredBand(swellTex,x,axis,footprint,64.,9.,longBand);
-    vec4 b = filteredBand(chopTex,x,axis,footprint,16.,2.2,shortBand);
-    float wind = waveStrength(x)*mix(.22,1.,open);
-    vec4 wave = (a+b)*wind;
-    vec2 slope = wave.zw;
-    vec3 n = normalize(geometry-vec3(slope.x,0.,slope.y));
-    float sigma = .004+wind*.031*sqrt(max(0.,2.-longBand*longBand-shortBand*shortBand));
+    float sigma;
+    vec3 n = waveNormal(pos,ray,dist,open,geometry,sigma);
     vec3 d = reflect(ray,n);
     if (geometry.y>.92) d.y = max(.002,d.y);
     d = normalize(d);
@@ -89,13 +64,8 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     }
     if (debugView==3) return source;
     if (debugView==4) return reflection;
-    float mu = saturate(dot(n,-ray));
-    float eta = 1./1.333;
-    float muT = sqrt(1.-eta*eta*(1.-mu*mu));
-    vec2 f = (vec2(eta*mu,mu)-vec2(muT,eta*muT))/(vec2(eta*mu,mu)+vec2(muT,eta*muT));
-    float fresnel = .5*dot(f,f);
-
-    vec3 dir = refract(ray,n,eta);
+    float fresnel = waterFresnel(saturate(dot(n,-ray)));
+    vec3 dir = refract(ray,n,WATER_ETA);
     float distanceInWater;
     vec4 refraction = screenRay(pos-.012*geometry,dir,true,distanceInWater);
     vec3 bottom = refraction.rgb;
@@ -148,6 +118,10 @@ void main() {
     }
     if (z<=0.) {
         vec4 sky = texelFetch(opaqueLightTex,p,0);
+        if (debugView==3 || debugView==4) {
+            imageStore(lightImage,p,vec4(0.));
+            return;
+        }
         if (sky.a>=5. && sky.a<129.) mist = fogAt(uv,sky.a-5.);
         imageStore(lightImage,p,vec4(sky.rgb*mist.a+mist.rgb,sky.a));
         return;

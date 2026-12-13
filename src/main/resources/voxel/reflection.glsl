@@ -21,18 +21,7 @@ vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
         return airPerspective(secondary(h,origin,d),d,h.t);
     }
     float start = max(1.,min(float(limit),h.t));
-    TerrainHit far = distantRay(origin,d,start,1920.,192);
-    if (far.t>=0.) {
-        source = vec3(.86,.06,.73);
-        distanceToHit = far.t;
-        vec3 p = origin+d*far.t;
-        vec3 surface = distantSurface(far,p,d);
-        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
-        return transmission(h)*mix(radiance,skyAir(d,solar,weather),terrainFade(p,d,far.t));
-    }
-    source = vec3(.08,.22,.95);
-    distanceToHit = -1.;
-    return reflectedSky(d,sigma)*open*transmission(h);
+    return transmission(h)*terrainReflection(origin,d,start,open,sigma,distanceToHit,source);
 }
 
 // Integer pixel coordinates in the packed min-distance hierarchy.
