@@ -117,7 +117,7 @@ final class OpticalPalette {
         }
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
-        data.putInt(start + 8, flags);
+        data.putInt(start + 8, flags | state.getLightEmission() << 28);
         data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16);
         return (kind << 24) | id;
     }

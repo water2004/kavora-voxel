@@ -51,6 +51,9 @@ public final class DistantWindow implements DistantTerrain.Sink {
     private final IntBuffer data = page.asIntBuffer();
     private final int[] columns = new int[DistantColumns.WORDS];
     private final int[] heights = new int[16];
+    // Four occupancy bits per 2x2 chunk group. Header words 1032..1063
+    // contain one bit per nonempty group for sparse light queries.
+    private final byte[] lights = new byte[32*32];
     private final DistantTerrain archive;
     private final BiConsumer<Integer,ByteBuffer> upload;
     private int id, centerX, centerZ;
@@ -74,6 +77,8 @@ public final class DistantWindow implements DistantTerrain.Sink {
         minX = minZ = Integer.MAX_VALUE;
         maxX = maxZ = Integer.MIN_VALUE;
         top = EMPTY;
+        Arrays.fill(lights, (byte)0);
+        for (int row = 0; row < 32; row++) regions.put(1032+row, 0);
         for (int i = 0; i < 256; i++) regions.put(11+4*i, 0);
     }
 
@@ -133,11 +138,23 @@ public final class DistantWindow implements DistantTerrain.Sink {
         }
     }
 
+    private void updateLights(int x, int z, boolean lit) {
+        int col = (x&63)>>1, row = (z&63)>>1;
+        int index = col+32*row;
+        int member = 1 << ((x&1) + 2*(z&1));
+        int before = lights[index];
+        int after = lit ? before | member : before & ~member;
+        if (before == after) return;
+        lights[index] = (byte)after;
+        int bits = regions.get(1032+row);
+        regions.put(1032+row, after == 0 ? bits & ~(1<<col) : bits | (1<<col));
+    }
+
     @Override
     public void chunk(int x, int z, int[] words, int[] materials) {
         int first = detail(x >> 4,z >> 4,centerX,centerZ);
         if (first == LEVELS) return;
-        int highest = EMPTY;
+        int highest = EMPTY, emitters = 0;
         Arrays.fill(heights,EMPTY);
         for (int i = 0; i < 256; i++) {
             int v = words[2*i];
@@ -145,9 +162,12 @@ public final class DistantWindow implements DistantTerrain.Sink {
             int y = Math.ceilDiv(DistantColumns.ninths(v),9);
             int index = ((i >> 2) & 3) + ((i >> 4) & 12);
             heights[index] = Math.max(heights[index],y);
+            if (DistantColumns.kind(v) == DistantColumns.EMISSIVE) emitters |= 1 << index;
             highest = Math.max(highest,y);
         }
-        data.put(0,x).put(1,z).put(2,id).put(3,highest);
+        if (first == 0) updateLights(x,z,emitters != 0);
+        // Signed metre ceiling and the same 4x4 tile layout used above.
+        data.put(0,x).put(1,z).put(2,id).put(3,(highest & 65535) | (emitters << 16));
         for (int i = 0; i < 8; i++)
             data.put(4+i, (heights[2*i] & 65535) | (heights[2*i+1] << 16));
 

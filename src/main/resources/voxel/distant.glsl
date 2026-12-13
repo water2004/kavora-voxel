@@ -49,7 +49,76 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
 
 vec3 terrainEmitter(uint materials,vec3 base) {
     uint id = materials&65535u;
-    return id==0u ? base : unpackUnorm4x8(palette[id].info.x).rgb;
+    if (id==0u) return base;
+    float level = float(palette[id].info.z>>28)/15.;
+    return unpackUnorm4x8(palette[id].info.x).rgb*level;
+}
+
+// Two by two chunks always cover a radius of eight metres. Empty groups
+// reject the entire query with two words from the small header. The tag
+// and height still have to match before any old toroidal slot is used.
+uint lightRow(int chunkZ) {
+    int row = (chunkZ&63)>>1;
+    return terrain.lightRows[row>>1][row&1];
+}
+
+vec3 distantLights(vec3 p,vec3 n) {
+    ivec2 start = (ivec2(floor(p.xz))+originFrame.xz-8)>>4;
+    uint cols = (1u<<((start.x&63)>>1)) | (1u<<(((start.x+1)&63)>>1));
+    if (((lightRow(start.y)|lightRow(start.y+1))&cols)==0u) return vec3(0.);
+    float y = p.y+float(originFrame.y);
+    vec3 sum = vec3(0.);
+    for (int i=0;i<4;i++) {
+        ivec2 chunk = start+ivec2(i&1,i>>1);
+        int at = fineSlot(chunk);
+        if (at<0) continue;
+        uint mask = terrain.pages[at+1].y>>16;
+        while (mask!=0u) {
+            int k = findLSB(mask);
+            mask &= mask-1u;
+            ivec2 tile = ivec2(4*(k&3),k&12);
+            vec2 offset = vec2(chunk*16+tile-originFrame.xz)-p.xz;
+            vec2 dist = max(vec2(0.),abs(offset+2.)-1.5);
+            if (dot(dist,dist)>=64.) continue;
+            for (int j=0;j<16;j++) {
+                ivec2 d = ivec2(j&3,j>>2);
+                int index = tile.x+d.x+16*(tile.y+d.y);
+                uvec2 c = terrain.pages[at+FULL_HEADER+index];
+                if (columnKind(c)!=7) continue;
+                float top = columnTop(c);
+                float floorY = ((c.x>>19)&15u)==15u && columnDrop(c)<255. ?
+                    columnGround(c) : columnBase(c);
+                vec3 delta = vec3(offset+vec2(d)+.5,clamp(y,floorY,top)-y).xzy;
+                float r2 = dot(delta,delta);
+                if (r2>=64.) continue;
+                float inv = inversesqrt(.75+r2);
+                float cosine = .53+.47*max(0.,(dot(n,delta)+.5)*inv);
+                // Reject light crossing solid walls. Use the midpoint
+                // of the finite segment, omitting the emitting column.
+                if (r2>2.) {
+                    ivec2 middle = ivec2(floor(p.xz+.5*delta.xz))+originFrame.xz;
+                    int other = fineSlot(middle>>4);
+                    if (other>=0) {
+                        uvec2 wall = terrain.pages[other+FULL_HEADER+(middle.x&15)+16*(middle.y&15)];
+                        float middleY = y+.5*delta.y;
+                        float drop = columnDrop(wall);
+                        bool solid = columnKind(wall)>1 && columnKind(wall)!=7
+                                && blockerTop(wall)>middleY+.03
+                                && (columnBase(wall)<middleY || drop==0.
+                                    || (drop<255. && columnGround(wall)>middleY));
+                        if (solid) cosine *= columnKind(wall)==4 ? .56 : .16;
+                    }
+                }
+                float span = min(max(1.,top-floorY),2.25/inv);
+                float w = (1.-r2/64.)*inv;
+                vec3 flux = terrainEmitter(terrain.pages[at+FULL_MATERIALS+(index>>1)][index&1],unpackTerrain(c.y));
+                sum += (w*w*span)*cosine*flux;
+            }
+        }
+    }
+    float peak = max(sum.r,max(sum.g,sum.b));
+    // Saturate dense cascades, including their hidden interior columns.
+    return .68*sum/(1.+.37*peak);
 }
 
 // Integrate the nearby rim of the visible hemisphere. Use the column
@@ -109,6 +178,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
         return body;
     }
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
+    if (hit.lod==0 && type!=7) ambient += distantLights(p,n);
     vec3 pigment = terrainAlbedo(hit,p,ray);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += (vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));

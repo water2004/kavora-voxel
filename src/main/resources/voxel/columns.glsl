@@ -4,7 +4,8 @@ layout(std430,binding=46) readonly buffer Distant {
     ivec4 ring;   // centre chunk XZ, generation, highest possible surface
     ivec4 known;  // minimum and exclusive maximum observed chunks
     ivec4 sectors[256]; // region XZ, ceiling, 4x4 groups of four chunks
-    uvec2 padding[28];
+    uvec2 lightRows[16]; // 32x32 groups in the 1 m ring
+    uvec2 padding[12];
     uvec2 pages[];
 } terrain;
 
@@ -32,21 +33,35 @@ float columnGround(uvec2 data) {
     return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
 }
 
+const int FULL_HEADER = 6;
+const int FULL_MATERIALS = FULL_HEADER+256;
+const int FULL_STRIDE = FULL_MATERIALS+128;
+
+// Local lights don't need fallback to a reduced page. Specializing this
+// path also avoids extending the lifetime of the traversal's LOD state.
+int fineSlot(ivec2 c) {
+    if (any(greaterThanEqual(uvec2(c-terrain.ring.xy+32),uvec2(64)))) return -1;
+    int at = FULL_STRIDE*((c.x&63)+64*(c.y&63));
+    if (any(notEqual(ivec2(terrain.pages[at]),c)) ||
+            int(terrain.pages[at+1].x)!=terrain.ring.z) return -1;
+    return at;
+}
+
 // The chunk remains addressable through the coarser page while a new
 // high-resolution strip is being restored from the archive.
 ColumnPage pageAtLevel(ivec2 chunk,int lod) {
     ivec2 dc = chunk-terrain.ring.xy;
     int radius = max(max(dc.x,-1-dc.x),max(dc.y,-1-dc.y));
     int first = radius<32 ? 0 : radius<64 ? 1 : radius<128 ? 2 : 3;
-    const ivec3 base = ivec3(0,390*4096,390*4096+70*16384);
-    const ivec3 stride = ivec3(390,70,18);
+    const ivec3 base = ivec3(0,FULL_STRIDE*4096,FULL_STRIDE*4096+70*16384);
+    const ivec3 stride = ivec3(FULL_STRIDE,70,18);
     for (int i=max(first,lod);i<3;i++) {
         int size = 64<<i;
         ivec2 slot = chunk & (size-1);
         int at = base[i]+stride[i]*(slot.x+size*slot.y);
         if (any(notEqual(ivec2(terrain.pages[at]),chunk))) continue;
         ivec2 tag = ivec2(terrain.pages[at+1]);
-        if (tag.x==terrain.ring.z) return ColumnPage(at,i,float(tag.y));
+        if (tag.x==terrain.ring.z) return ColumnPage(at,i,float(bitfieldExtract(tag.y,0,16)));
     }
     return ColumnPage(-1,2,-32768.);
 }
@@ -55,14 +70,14 @@ ColumnPage pageAt(ivec2 chunk) { return pageAtLevel(chunk,0); }
 
 uvec2 columnAt(ColumnPage page,ivec2 column) {
     ivec2 p = (column&15)>>page.lod;
-    int start = page.base+(page.lod<2 ? 6 : 2);
+    int start = page.base+(page.lod<2 ? FULL_HEADER : 2);
     return terrain.pages[start+p.x+p.y*(16>>page.lod)];
 }
 
 uint columnMaterials(ColumnPage page,ivec2 column) {
     if (page.lod!=0) return 0u;
     int i = (column.x&15)+16*(column.y&15);
-    return terrain.pages[page.base+262+(i>>1)][i&1];
+    return terrain.pages[page.base+FULL_MATERIALS+(i>>1)][i&1];
 }
 
 float columnCeiling(ColumnPage page,ivec2 column) {
