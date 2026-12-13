@@ -1,0 +1,177 @@
+package dev.voxel;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.voxel.vk.HybridCompute;
+import dev.voxel.world.VoxelWorld;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.world.level.dimension.DimensionType.Skybox;
+import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+
+import static dev.voxel.VoxelRenderer.LOG;
+
+/** Owns resources for one RenderPearl device. All methods run on the render thread. */
+public final class HybridRenderer {
+    public static final HybridRenderer INSTANCE = new HybridRenderer();
+    private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
+    private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(288).order(ByteOrder.nativeOrder());
+    private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
+    private HybridCompute compute;
+    private TextureTarget opaque, neutral;
+    private ClientLevel level;
+    private VoxelWorld world;
+    private Vec3 prevEye = Vec3.ZERO;
+    private Matrix4f projection;
+    private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
+    private int frame, width, height;
+    private float prevSun, prevRain;
+
+    private HybridRenderer() {}
+
+    public boolean active() { return active; }
+    public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
+
+    private static String read(String name) throws IOException {
+        try (var in = HybridRenderer.class.getResourceAsStream("/voxel/" + name)) {
+            if (in == null) throw new IOException("Missing shader " + name);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8) + "\n";
+        }
+    }
+
+    public void beginFrame() {
+        var client = Minecraft.getInstance();
+        if (level != client.level) {
+            if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
+            world = null;
+            level = client.level;
+            history = false;
+        }
+        if (disabled) return;
+        if (compute == null && level != null) {
+            var device = RenderSystem.getDevice();
+            if (!HybridCompute.supported(device)) {
+                LOG.warn("Hybrid lighting needs Vulkan. Keeping the current renderer.");
+                disabled = true;
+                return;
+            }
+            try {
+                String common = read("frame.glsl");
+                String optics = common + read("sky.glsl") + read("trace.glsl");
+                compute = new HybridCompute(device, VoxelWorld.BYTES, optics + read("volume.comp"),
+                        optics + read("lighting.comp"), common + read("resolve.comp"));
+                neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
+                device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
+                LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
+            } catch (IOException | RuntimeException e) {
+                LOG.error("Could not initialize hybrid lighting, keeping base rendering", e);
+                close();
+                disabled = true;
+                return;
+            }
+        }
+        if (compute != null) compute.beginFrame();
+    }
+
+    public void endFrame() {
+        if (compute != null) compute.endFrame();
+    }
+
+    public Matrix4f prepare(GameRenderer renderer, Matrix4f matrix) {
+        var state = renderer.gameRenderState().levelRenderState;
+        var camera = state.cameraRenderState;
+        var target = renderer.mainRenderTarget();
+        active = compute != null && level != null && !renderer.useImprovedTransparency()
+                && camera.fogType == FogType.NONE && !camera.isPanoramicMode
+                && !state.renderWireframeTerrain && target.hasDepth()
+                && state.skyRenderState.skybox == Skybox.OVERWORLD;
+        copied = false;
+        if (!active) {
+            history = false;
+            return matrix;
+        }
+        state.cloudColor = 0;
+        int sample = frame & 7;
+        projection = matrix;
+        return matrix.m20(matrix.m20() + 2 * JITTER_X[sample] / target.width)
+                .m21(matrix.m21() + 2 * JITTER_Y[sample] / target.height);
+    }
+
+    public void copyOpaque(RenderTarget target) {
+        if (opaque == null) {
+            opaque = new TextureTarget("Opaque world", target.width, target.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+        } else if (target.width != opaque.width || target.height != opaque.height) {
+            opaque.resize(target.width, target.height);
+        }
+        opaque.copyDepthFrom(target);
+        opaque.copyColorFrom(target);
+        copied = true;
+    }
+
+    public void shade(GameRenderer renderer) {
+        if (!active) return;
+        active = false;
+        var target = renderer.mainRenderTarget();
+        var state = renderer.gameRenderState().levelRenderState;
+        var camera = state.cameraRenderState;
+        var sky = state.skyRenderState;
+        var eye = camera.pos;
+        var block = camera.blockPos;
+        if (world == null) world = new VoxelWorld();
+        long revision = world.editRevision();
+        world.update(level, block.getX(), block.getY(), block.getZ(), compute::upload);
+
+        current.set(projection).mul(camera.viewRotationMatrix);
+        current.invert(inverse);
+        float a = sky.sunAngle, rain = 1 - sky.rainBrightness;
+        boolean valid = history && width == target.width && height == target.height
+                && eye.distanceToSqr(prevEye) < 16 && world.editRevision() == revision
+                && Math.abs(prevSun - a) < .04f && Math.abs(prevRain - rain) < .25f;
+        width = target.width;
+        height = target.height;
+        uniforms.clear();
+        inverse.get(0, uniforms);
+        current.get(64, uniforms);
+        previous.get(128, uniforms);
+        uniforms.position(192);
+        // Local floating-point coordinates are relative to the integer clipmap origin.
+        uniforms.putFloat((float)(eye.x-world.minX())).putFloat((float)(eye.y-world.minY()))
+                .putFloat((float)(eye.z-world.minZ())).putFloat(valid ? 1 : 0);
+        uniforms.putInt(world.minX()).putInt(world.minY()).putInt(world.minZ()).putInt(frame++);
+        uniforms.putFloat((float)-Math.sin(a)).putFloat((float)Math.cos(a)).putFloat(0).putFloat(rain);
+        uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
+                .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
+        uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
+                .putFloat((state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
+        uniforms.putInt(width).putInt(height).putInt(copied ? 1 : 0).putInt(0).flip();
+        history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
+                copied ? opaque.getColorTextureView() : null);
+        previous.set(current);
+        prevEye = eye;
+        prevSun = a;
+        prevRain = rain;
+    }
+
+    public void close() {
+        if (compute != null) compute.close();
+        if (opaque != null) opaque.destroyBuffers();
+        if (neutral != null) neutral.destroyBuffers();
+        compute = null;
+        opaque = neutral = null;
+        active = history = false;
+        world = null;
+        level = null;
+    }
+}

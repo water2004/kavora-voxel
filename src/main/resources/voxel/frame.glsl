@@ -1,0 +1,44 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2D scene;
+layout(binding=1) uniform sampler2D depthTex;
+layout(std430,binding=2) readonly buffer World { uvec2 cells[]; };
+layout(std140,binding=3) uniform Camera {
+    mat4 inverseVP;
+    mat4 vp;
+    mat4 previousVP;
+    vec4 eyeHistory;
+    ivec4 originFrame;
+    vec4 solarRain;
+    vec4 deltaFar;
+    vec4 positionTime;
+    ivec4 sizeFlags;
+};
+layout(binding=4) uniform sampler2D history;
+layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
+layout(binding=6,rgba8) uniform writeonly image2D displayImage;
+layout(binding=7,rgba16f) uniform writeonly image2D volumeImage;
+layout(binding=8) uniform sampler2D volumeTex;
+layout(binding=9) uniform sampler2D solidDepth;
+layout(binding=10,rgba16f) uniform writeonly image2D lightImage;
+layout(binding=11) uniform sampler2D lightTex;
+layout(binding=12) uniform sampler2D solidColor;
+
+#define screen sizeFlags.xy
+#define eye eyeHistory.xyz
+#define solar solarRain.xyz
+#define weather solarRain.w
+#define secondsNow positionTime.w
+
+float saturate(float x) { return clamp(x, 0.0, 1.0); }
+float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }
+vec2 pixelUv(ivec2 p) { return (vec2(p)+.5) / vec2(screen); }
+
+vec3 reconstruct(vec2 uv, float z) {
+    vec4 p = inverseVP * vec4(uv*2.0-1.0, z, 1.0);
+    return p.xyz / max(p.w, .00001);
+}
+
+float noise(vec2 pixel) {
+    return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));
+}

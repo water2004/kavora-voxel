@@ -1,0 +1,219 @@
+vec3 difference(vec3 center, ivec2 p, ivec2 stepPx) {
+    ivec2 a = clamp(p+stepPx,ivec2(0),screen-1);
+    ivec2 b = clamp(p-stepPx,ivec2(0),screen-1);
+    vec3 v = reconstruct(pixelUv(a),texelFetch(depthTex,a,0).r)-center;
+    vec3 w = center-reconstruct(pixelUv(b),texelFetch(depthTex,b,0).r);
+    return dot(v,v)<dot(w,w) ? v : w;
+}
+
+vec3 surfaceNormal(ivec2 p,vec3 pos) {
+    vec3 dx = difference(pos,p,ivec2(1,0));
+    vec3 dy = difference(pos,p,ivec2(0,1));
+    vec3 n = cross(dx,dy);
+    if (dot(n,n)<1e-18) return -normalize(pos);
+    n = normalize(n);
+    return dot(n,pos)>0. ? -n : n;
+}
+
+vec4 sampleLight(vec3 p) {
+    vec3 f = fract(p-.5);
+    ivec3 base = ivec3(floor(p-.5));
+    vec4 light = vec4(0.);
+    float sum = 0.;
+    for (int i=0;i<8;i++) {
+        ivec3 delta = (ivec3(i)>>ivec3(0,1,2))&1;
+        uvec2 c = voxel(base+delta);
+        vec3 w = mix(1.-f,f,vec3(delta));
+        float k = kind(c)==2u || kind(c)==0u ? 0. : w.x*w.y*w.z;
+        light += vec4(localFlux(c),skyAccess(c))*k;
+        sum += k;
+    }
+    return light/max(.001,sum);
+}
+
+vec3 bounce(vec3 p, vec3 d, inout float ao) {
+    Hit h = trace(p,d,9,false);
+    if (kind(h.data)==0u) return vec3(0.);
+    ao -= .19*exp(-1.2*h.t);
+    return secondary(h,p,d)*(.18/(1.+.23*h.t));
+}
+
+vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity) {
+    vec3 start = p+n*.024;
+    uvec2 block = atPoint(p-n*.025);
+    uvec2 outside = atPoint(start);
+    if (kind(outside)==0u) proximity = 0.;
+    vec3 trans = vec3(1.);
+    vec3 indirect = vec3(0.);
+    vec4 light = vec4(0.,0.,0.,1.);
+    float ao = 1.;
+    float cosine = max(0.,dot(n,solar));
+    bool leaves = kind(block)==4u || kind(block)==7u;
+    if (leaves) cosine = .23+.63*abs(dot(n,solar));
+    if (proximity > .0) {
+        light = sampleLight(p+n*.44);
+        if (cosine>.0 && solar.y>-.025)
+            trans = visibilityAt(start,solar,54);
+        vec3 t = normalize(cross(n,abs(n.y)<.8 ? vec3(0,1,0) : vec3(0,0,1)));
+        vec3 b = cross(t,n);
+        // Fixed low-discrepancy directions in the local hemisphere. No history dependencies.
+        indirect += bounce(start,normalize(n*.78+t+.26*b),ao);
+        indirect += bounce(start,normalize(n*.64-t*.72+.79*b),ao);
+        indirect += bounce(start,normalize(n*.86-t*.13-b),ao);
+        light = mix(vec4(0.,0.,0.,1.),light,proximity);
+        trans = mix(vec3(1.),trans,proximity);
+    }
+    float open = light.a;
+    vec3 direct = sunColor(solar,weather)*cosine*trans*mix(.05,1.,smoothstep(.01,.64,open));
+    vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
+    vec3 irradiance = (sky+light.rgb*2.6+indirect*proximity)*mix(1.,ao,proximity)+direct;
+    vec3 glow = pigment(block)*emission(block);
+    // Sodium bakes AO and face shade into vertex color, even with the neutral lightmap.
+    vec3 albedo = base*base*mix(1.53,1.,abs(n.y));
+    return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
+}
+
+vec3 reflectedMaterial(vec3 q, vec3 n, vec3 albedo) {
+    uvec2 a = atPoint(q+.075*n);
+    uvec2 m = atPoint(q-.075*n);
+    float open = kind(a)==0u ? 1. : skyAccess(a);
+    vec3 lighting = diffuseSky()*(.6+.28*n.y)*open + localFlux(a)*2.;
+    lighting += max(dot(n,solar),0.)*sunColor(solar,weather)*smoothstep(.45,1.,open);
+    return albedo*albedo*(lighting*1.25+3.*emission(m))+.18*emission(m)*pigment(m);
+}
+
+// Project an expanding ray segment against the opaque, reversed-Z depth field.
+// Never feed scene fog, translucent water or previous reflections back into the ray.
+vec4 screenReflection(vec3 pos,vec3 d) {
+    vec4 start = vp*vec4(pos,1.);
+    vec4 axis = vp*vec4(d,0.);
+    float t = .18;
+    for (int i=0;i<39;i++) {
+        float last = t;
+        t = t*1.144+.095;
+        vec4 h = start+t*axis;
+        vec2 uv = .5*h.xy/h.w+.5;
+        if (h.w<.01 || any(greaterThan(abs(uv-.5),vec2(.5)))) break;
+        float z = textureLod(solidDepth,uv,0.).r;
+        if (z<=h.z/h.w) continue;
+        for (int j=0;j<5;j++) {
+            float mid = (t+last)*.5;
+            h = start+axis*mid;
+            uv = h.xy/h.w*.5+.5;
+            if (textureLod(solidDepth,uv,0.).r > h.z/h.w) t=mid;
+            else last=mid;
+        }
+        h = start+t*axis;
+        uv = .5*h.xy/h.w+.5;
+        vec3 hit = reconstruct(uv,textureLod(solidDepth,uv,0.).r);
+        float error = length(hit-(pos+t*d));
+        float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
+        float confidence = smoothstep(0.,.072,edge)*(1.-smoothstep(.12,.47+t*.025,error));
+        vec3 n = surfaceNormal(ivec2(uv*screen),hit);
+        vec3 color = reflectedMaterial(hit+eye,n,textureLod(solidColor,uv,0.).rgb);
+        return vec4(color,confidence);
+    }
+    return vec4(0.);
+}
+
+vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open) {
+    vec2 x = positionTime.xz+pos.xz;
+    float time = secondsNow;
+    // Dispersive deep-water waves. Fade bands once their projected footprint is too large.
+    vec2 slope = vec2(0.);
+    vec2 axis = vec2(.925,.38);
+    float k = 1.36;
+    for (int i=0;i<7;i++) {
+        float band = 1.-smoothstep(.65,3.,k*dist/float(screen.y));
+        slope += axis*(.012*band*cos(k*dot(x,axis)-sqrt(9.81*k)*time));
+        axis = mat2(.44,.898,-.898,.44)*axis;
+        k *= 1.93;
+    }
+    slope *= 1.+weather*1.65;
+    vec3 n = normalize(vec3(slope.x,1.,slope.y));
+    vec3 d = reflect(ray,n);
+    d.y = max(.002,d.y);
+    d = normalize(d);
+    vec4 ssr = screenReflection(pos+.025*n,d);
+    vec3 reflection = ssr.rgb;
+    if (ssr.w<.999) {
+        Hit h = trace(eye+pos+.06*n,d,65,false);
+        vec3 fallback;
+        if (kind(h.data)!=0u) fallback = secondary(h,eye+pos+.06*n,d);
+        else fallback = reflectedSky(d,solar,positionTime.xyz,secondsNow,weather)*open*h.trans;
+        reflection = mix(fallback,reflection,ssr.w);
+    }
+    float mu = saturate(dot(n,-ray));
+    float fresnel = .021+.979*pow(1.-mu,5.);
+    // Approximate the background intersection with one depth reprojection. Reject foreground pulls.
+    float thickness = max(length(reconstruct(uv,textureLod(solidDepth,uv,0.).r))-dist,0.);
+    vec3 transmitted = refract(ray,n,1./1.333);
+    vec4 projected = vp*vec4(pos+transmitted*min(4.,thickness*.42),1.);
+    vec2 behind = .5+.5*projected.xy/projected.w;
+    vec3 back = reconstruct(behind,textureLod(solidDepth,behind,0.).r);
+    if (length(back)<dist || any(greaterThan(abs(behind-.5),vec2(.499)))) behind=uv;
+    vec3 floorColor = textureLod(solidColor,behind,0.).rgb;
+    vec3 beer = exp(-vec3(.47,.145,.126)*min(thickness,60.));
+    vec3 scatter = vec3(.009,.108,.113)*(.08+.92*daylight())*open;
+    vec3 bottom = floorColor*floorColor*(diffuseSky()+sunColor(solar,weather)*max(.0,solar.y)*.68)*open;
+    return mix(mix(scatter,bottom,beer),reflection,fresnel);
+}
+
+// Cross-bilateral reconstruction prevents bright sky leaking into branch silhouettes.
+vec3 volumeAt(vec2 uv,float distanceToSurface,vec3 ray) {
+    vec2 p = uv*textureSize(volumeTex,0)-.5;
+    vec2 f = fract(p);
+    vec3 sum = vec3(0.);
+    float weight = 0.;
+    for (int i=0;i<4;i++) {
+        ivec2 delta = ivec2(i&1,i>>1);
+        ivec2 id = clamp(ivec2(floor(p))+delta,ivec2(0),textureSize(volumeTex,0)-1);
+        vec4 v = texelFetch(volumeTex,id,0);
+        if ((v.w<0.) != (distanceToSurface<0.)) continue;
+        vec2 bilinear = mix(1.-f,f,vec2(delta));
+        float w = bilinear.x*bilinear.y / (1.+abs(v.w-min(distanceToSurface,64.)));
+        sum += v.rgb*w;
+        weight += w;
+    }
+    if (weight>1e-6) return sum/weight;
+    return distanceToSurface<0. ? fastSky(ray,solar,weather) : diffuseSky();
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    vec2 uv = pixelUv(p);
+    float z = texelFetch(depthTex,p,0).r;
+    vec3 pos = reconstruct(uv,z);
+    float dist = length(pos);
+    vec3 ray = pos/dist;
+    if (z<=0.) {
+        imageStore(lightImage,p,vec4(volumeAt(uv,-1.,ray),-1.));
+        return;
+    }
+
+    vec3 n = surfaceNormal(p,pos);
+    vec3 q = eye+pos;
+    float prox = coverage(q);
+    vec3 raw = texelFetch(scene,p,0).rgb;
+    uvec2 m = atPoint(q-.07*n);
+    bool water = n.y>.86 && (kind(m)==3u ||
+        (prox<.01 && z>texelFetch(solidDepth,p,0).r && raw.b>raw.r*1.18));
+    vec3 hdr;
+    if (water) {
+        uvec2 above = atPoint(q+vec3(0,.4,0));
+        hdr = waterSurface(pos,ray,uv,dist,kind(above)==0u ? 1. : skyAccess(above));
+    } else {
+        hdr = shadeSurface(raw,q,n,prox);
+    }
+
+    float dawn = exp(-12.*abs(solar.y));
+    float density = .0024+.011*weather+.006*dawn;
+    float tau = min(dist,75.)*density*exp(-.013*max(0.,positionTime.y+pos.y*.5-67.));
+    hdr = mix(hdr,volumeAt(uv,dist,ray),1.-exp(-tau));
+    float horizontal = max(abs(pos.x),abs(pos.z));
+    float edge = smoothstep(.70,1.,horizontal/max(48.,deltaFar.w));
+    float air = 1.-exp(-max(0.,dist-32.)*(.0027+.006*weather));
+    hdr = mix(hdr,skyAir(ray,solar,weather),mix(air,1.,edge));
+    imageStore(lightImage,p,vec4(hdr,water ? 2. : 1.));
+}

@@ -1,0 +1,50 @@
+package dev.voxel.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.voxel.HybridRenderer;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.fog.FogData;
+import org.joml.Matrix4f;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(GameRenderer.class)
+abstract class GameRendererMixin {
+    // Capture the mutable local before Sodium copies it. Minecraft subsequently appends bob and hurt.
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "org/joml/Matrix4f"))
+    private Matrix4f voxel$projection(Matrix4f matrix) {
+        return HybridRenderer.INSTANCE.prepare((GameRenderer)(Object)this, matrix);
+    }
+
+    @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/fog/FogRenderer;updateBuffer(Lnet/minecraft/client/renderer/fog/FogData;)V"))
+    private FogData voxel$deferFog(FogData original) {
+        if (!HybridRenderer.INSTANCE.active()) return original;
+        var fog = new FogData();
+        fog.color.set(original.color);
+        fog.environmentalStart = fog.renderDistanceStart = 100000;
+        fog.environmentalEnd = fog.renderDistanceEnd = fog.skyEnd = fog.cloudEnd = 200000;
+        return fog;
+    }
+
+    @Inject(method = {"lightmap", "levelLightmap"}, at = @At("HEAD"), cancellable = true)
+    private void voxel$material(CallbackInfoReturnable<GpuTextureView> cir) {
+        if (HybridRenderer.INSTANCE.active()) cir.setReturnValue(HybridRenderer.INSTANCE.lightmap());
+    }
+
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
+    private void voxel$shade(CallbackInfo ci) {
+        HybridRenderer.INSTANCE.shade((GameRenderer)(Object)this);
+    }
+
+    @Inject(method = "close", at = @At("HEAD"))
+    private void voxel$close(CallbackInfo ci) {
+        HybridRenderer.INSTANCE.close();
+    }
+}
