@@ -32,6 +32,7 @@ public final class Capture {
     private static Scene[] scenes;
     private static Path world;
     private static CompletableFuture<Void> preparing;
+    private static boolean built;
     private static int index, stableFrames, readyTicks, motion;
     private static long lastStep;
 
@@ -41,6 +42,8 @@ public final class Capture {
             if (mc.gui.overlay() != null || mc.level != null) return;
             scenes = switch (MODE) {
                 case "smoke" -> new Scene[]{Scene.DAYLIGHT, Scene.WATER, Scene.TORCH};
+                case "inlet" -> new Scene[]{Scene.PRISM, Scene.BAFFLE, Scene.APERTURE, Scene.CABIN,
+                    Scene.GLIDE, Scene.RAINDECK, Scene.PINES, Scene.DUSK};
                 case "full" -> Scene.values();
                 default -> Arrays.stream(MODE.split(","))
                     .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
@@ -83,15 +86,26 @@ public final class Capture {
         if (mc.level.dimension() != scene.dimension()) return;
         if (mc.player.distanceToSqr(scene.x, scene.y, scene.z) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
-            if (Math.abs(mc.level.getRainLevel(1) - (scene == Scene.RAIN ? 1 : 0)) > 0.02) return;
+            if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
             if (mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
-        int radius = Math.min(3, mc.options.renderDistance().get() - 1);
+        int radius = Math.clamp((mc.options.renderDistance().get() - 1) / 2, 1, 3);
         for (int z = cz - radius; z <= cz + radius; z++) {
             for (int x = cx - radius; x <= cx + radius; x++) {
-                if (!mc.level.hasChunk(x, z)) return;
+                // ClientLevel.hasChunk() always returns true on 26.3.
+                if (mc.level.getChunkSource().getChunkNow(x, z) == null) return;
             }
+        }
+        if (scene.needsLakeHouse()) {
+            // The whole fixture fits within one chunk of each camera. Never synchronously
+            // generate server chunks by writing blocks immediately after a far teleport.
+            if (!built) {
+                built = true;
+                preparing = server.submit(() -> LakeHouse.build(server.overworld(), scene));
+                return;
+            }
+            if (!LakeHouse.ready(mc.level, scene)) return;
         }
         readyTicks++;
     }
@@ -150,7 +164,7 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         PENDING.incrementAndGet();
-        boolean sequence = scene == Scene.MOTION || scene == Scene.SHOREPAN;
+        boolean sequence = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
         Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
             LOG.info("Voxel capture {}", result.getString());
@@ -158,7 +172,10 @@ public final class Capture {
         });
         if (sequence && ++motion < 60) {
             float t = motion / 59f;
-            if (scene == Scene.SHOREPAN) {
+            if (scene == Scene.GLIDE) {
+                // The eaves and lamps stay above the top edge while their reflection crosses the image.
+                mc.player.snapTo(scene.x, scene.y, scene.z + 10 * t, scene.yaw, scene.pitch);
+            } else if (scene == Scene.SHOREPAN) {
                 mc.player.snapTo(scene.x, scene.y, scene.z, scene.yaw + 24 * t, scene.pitch);
             } else {
                 mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
@@ -167,6 +184,7 @@ public final class Capture {
         }
         index++;
         stableFrames = readyTicks = motion = 0;
+        built = false;
         preparing = null;
         lastStep = System.nanoTime();
     }

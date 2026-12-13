@@ -40,7 +40,21 @@ enum Scene {
     NETHER(0, 65, 0, 30, 5, 6000),
     END(52, 87, 22, 111, 6, 6000),
     FLIGHT(-418, 96, -478, -56, 17, 3000),
-    OCEAN(6, 64, -76, -78, 3, 23500);
+    OCEAN(6, 64, -76, -78, 3, 23500),
+
+    BACKLIGHT(-444, 81, -462, 103, -13, 11200),
+    SUNPATH(-402, 64, -366, 106, 0, 12370),
+
+    // Seed 57, a sheltered river inlet in the taiga far from the original sites.
+    PRISM(903, 65.9, 930, -6, 14, 1520),
+    BAFFLE(903, 65.9, 930, -6, 14, 18000),
+    APERTURE(903, 65.9, 930, -6, 14, 18000),
+    CABIN(922, 64, 943, 108, -4, 13100),
+    GLIDE(922, 64.5, 931, 90, 37, 13100),
+    RAINDECK(914, 65.5, 946, 145, 8, 8800),
+    PINES(780, 80, 1030, -98, -6, 600),
+    GROVE(795, 79, 1025, -82, -8, 670),
+    DUSK(899, 86, 919, 109, -14, 12970);
 
     final double x, y, z;
     final float yaw, pitch;
@@ -57,6 +71,17 @@ enum Scene {
 
     Scene(int time) {
         this(-332, 74.8, -465, 0, 5, time);
+    }
+
+    boolean needsLakeHouse() {
+        return switch (this) {
+            case PRISM, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK -> true;
+            default -> false;
+        };
+    }
+
+    boolean raining() {
+        return this == RAIN || this == RAINDECK;
     }
 
     ResourceKey<Level> dimension() {
@@ -81,7 +106,7 @@ enum Scene {
         var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         server.clockManager().setPaused(clock, true);
         server.clockManager().setTotalTicks(clock, time);
-        server.setWeatherParameters(this == RAIN ? 0 : 100000, 100000, this == RAIN, false);
+        server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
         player.setGameMode(GameType.SPECTATOR);
         player.teleportTo(server.getLevel(dimension()), x, y, z, Set.of(), yaw, pitch, true);
         switch (this) {
