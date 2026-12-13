@@ -13,7 +13,7 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     weight *= smoothstep(.026,.20,-ray.y);
     if (weight<.001) return vec2(0.);
     vec2 x = positionTime.xz+ray.xz*t;
-    vec3 L = solar.y<0. ? -solar : solar;
+    vec3 L = mainLight();
     float distanceToDeck = (CLOUD_BASE+128.-64.)/max(.08,L.y);
     vec2 shadow = x+distanceToDeck*L.xz-CLOUD_WIND*secondsNow;
     vec4 moist = textureLod(cloudWeatherTex,(shadow-vec2(.27,.095)*128.)/32768.,0.);

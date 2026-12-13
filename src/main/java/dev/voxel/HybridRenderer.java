@@ -35,7 +35,7 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(320).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -221,8 +221,9 @@ public final class HybridRenderer {
         uniforms.putFloat((float)(eye.x-world.minX())).putFloat((float)(eye.y-world.minY()))
                 .putFloat((float)(eye.z-world.minZ())).putFloat(valid ? 1 : 0);
         uniforms.putInt(world.minX()).putInt(world.minY()).putInt(world.minZ()).putInt(frame++);
-        float sx = (float)-Math.sin(a), sy = (float)Math.cos(a);
-        uniforms.putFloat(sx).putFloat(sy).putFloat(0).putFloat(rain);
+        var light = Daylight.at(a);
+        uniforms.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
+        uniforms.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon() ? 1 : 0).putFloat(light.weight());
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
         float seconds = fixedTime >= 0 ? fixedTime + captureOffset
@@ -247,7 +248,7 @@ public final class HybridRenderer {
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(sy<0 ? -sx : sx, Math.abs(sy)));
+                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()));
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;

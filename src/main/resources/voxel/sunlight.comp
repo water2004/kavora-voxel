@@ -11,7 +11,7 @@ void main() {
     vec3 trans = vec3(0.);
     if (open>.0 && kind(data)!=2u) {
         vec3 p = vec3(cell)+.5;
-        vec3 dir = solar.y<0. ? -solar : solar;
+        vec3 dir = mainLight();
         trans = columnVisibility(p,dir);
         if (dir.y>.04 && any(greaterThan(trans,vec3(.01)))) {
             trans *= cloudLight(positionTime.xyz+(p-eye),dir,secondsNow,weather);

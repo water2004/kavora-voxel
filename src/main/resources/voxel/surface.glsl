@@ -29,7 +29,7 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
 vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
                      float ao, float proximity, bool leaves, bool secondaryRay) {
     float open = light.a;
-    vec3 lightDir = solar.y<0. ? -solar : solar;
+    vec3 lightDir = mainLight();
     float cosine = max(0.,dot(n,lightDir));
     if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
     vec3 direct = vec3(0.);
@@ -40,7 +40,7 @@ vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 
                 : filteredShadow(p+n*.015,n,lightDir);
             trans = mix(trans,transmittance,proximity);
         }
-        vec3 flux = solar.y<0. ? moonColor() : sunColor(solar,weather);
+        vec3 flux = directLight();
         direct = flux*cosine*trans*smoothstep(.0,.64,open);
         if (lightDir.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),lightDir,secondsNow,weather);
     }

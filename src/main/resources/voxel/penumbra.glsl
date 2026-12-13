@@ -15,7 +15,7 @@ vec4 shadowAverage(float center,float radius) {
 }
 
 void main() {
-    float sine = abs(solar.y);
+    float sine = mainLight().y;
     if (sine<=.04) return;
     int lane = int(gl_LocalInvocationIndex);
     int line = int(gl_WorkGroupID.x);

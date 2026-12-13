@@ -82,8 +82,8 @@ void main() {
         }
     }
     if (debugView!=8 && border*low.x>.001) {
-        vec3 direct = solar.y<0. ? moonColor() : sunColor(solar,weather);
-        vec3 scatter = .84*airLight(6)+.56*direct*abs(solar.y);
+        vec3 direct = directLight();
+        vec3 scatter = .84*airLight(6)+.56*direct*mainLight().y;
         vec3 change = scatter*low.y-skyAir(ray,solar,weather)*low.x;
         result.rgb = max(vec3(0.),result.rgb+border*change);
     }

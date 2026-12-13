@@ -6,7 +6,7 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = imageSize(cloudShadowOut);
     if (any(greaterThanEqual(p,res))) return;
-    vec3 light = solar.y<0. ? -solar : solar;
+    vec3 light = mainLight();
     if (light.y<=.04) {
         imageStore(cloudShadowOut,p,vec4(1.));
         return;

@@ -55,7 +55,7 @@ void main() {
     float open = mix(1.,skyAccess(v),nearby);
     float extinction = extinctionAt(world,v,nearby,open);
     float g = .45;
-    vec3 lightDir = solar.y<0. ? -solar : solar;
+    vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
     vec3 trans = vec3(open);
     if (open>.01) {
@@ -70,7 +70,7 @@ void main() {
             trans *= cloudLight(world,lightDir,secondsNow,weather);
         if (coarse>0.) trans = mix(trans,unpackUnorm4x8(beams[gridIndex(q)]).rgb,coarse);
     } else trans = vec3(0.);
-    vec3 beam = solar.y<0. ? moonColor() : sunColor(solar,weather);
+    vec3 beam = directLight();
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
     float beamPath = exp(-max(0.,extinction-.001)*12./max(.075,lightDir.y));
     vec3 radiance = (lobe*beamPath)*beam*trans;

@@ -15,7 +15,7 @@ vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
     ivec3 cell = ivec3(floor(at+vec3(0.,.4,0.)));
     ivec3 q = cell-gridBase();
     vec3 n = vec3(0.,1.,0.);
-    vec3 sunlight = solar.y>0. ? solar : -solar;
+    vec3 sunlight = mainLight();
     const float eta = WATER_ETA;
     float c = sunlight.y;
     float under = sqrt(1.-eta*eta*(1.-c*c));
@@ -25,7 +25,7 @@ vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
     float phase = .84*pow(1.16-.8*cosine,-1.5);
     vec3 visibility = vec3(open*open);
     if (inGrid(q)) visibility = mix(visibility,unpackUnorm4x8(beams[gridIndex(q)]).rgb,gridCoverage(q));
-    vec3 beam = solar.y>0. ? sunColor(solar,weather) : moonColor();
+    vec3 beam = directLight();
     // Refractive compression of solid angle and loss at grazing incidence.
     float fresnel = .0204+.9796*pow(1.-c,5.);
     vec3 sun = beam*visibility*(.25*phase*(1.-fresnel)*c/under);
@@ -77,8 +77,8 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
             uvec2 water = columnAt(ColumnPage(at,0,0.),col);
             float h = q.y+float(originFrame.y);
             if (columnKind(water)==3 && abs(columnTop(water)-h)<.21) {
-                vec3 L = solar.y<0. ? -solar : solar;
-                vec3 flux = solar.y<0. ? moonColor() : sunColor(solar,weather);
+                vec3 L = mainLight();
+                vec3 flux = directLight();
                 float vis = ridgeLight(q+.026*geometry,L,0.);
                 if (L.y>.04 && vis>0.) vis *= cloudLight(positionTime.xyz+pos,L,secondsNow,weather);
                 farBody = columnBody(water,false,ray,L,.92*airDiffuse(),flux*vis,farPath);

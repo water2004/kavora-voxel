@@ -9,7 +9,7 @@
 void main() {
     ivec2 index = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(index,imageSize(shadowAtlas)))) return;
-    vec3 L = solar.y<0. ? -solar : solar;
+    vec3 L = mainLight();
     vec3 d = -L;
     vec2 lateral = vec2(L.y,-L.x);
     vec2 uv = (vec2(index)+.5)/shadowDensity();

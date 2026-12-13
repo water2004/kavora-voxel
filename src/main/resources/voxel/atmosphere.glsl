@@ -7,10 +7,9 @@ vec3 airLight(int index) {
     return texelFetch(skyView,ivec2(index,0),0).rgb;
 }
 
-// The view table is built once per frame with solar and weather from Camera.
-// Keep the old signatures for the terrain, reflection and volumetric paths.
-vec3 sunColor(vec3 sun, float rain) { return airLight(0)/AIR_PI; }
-vec3 moonColor() { return airLight(1)/AIR_PI; }
+// The disc can remain partially visible when its centre is below the
+// horizon. Only the single shadowed beam fades out during handoff.
+vec3 directLight() { return airLight(int(keyBeam.z))*(keyBeam.w/AIR_PI); }
 vec3 airDiffuse() { return airLight(6); }
 vec3 moonTint() { return airLight(1)/vec3(.157,.244,.322); }
 
@@ -40,7 +39,7 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
 // Radiance reference for the sky and the angular footprint integral on
 // glossy interfaces. Bound the disc for a finite presentation range.
 vec3 solarDisc(vec3 sun,float rain) {
-    return 56.*sunColor(sun,rain)*(1.-rain);
+    return (56./AIR_PI)*airLight(0)*(1.-rain);
 }
 
 vec3 skyDiscs(vec3 d, vec3 sun, float rain) {

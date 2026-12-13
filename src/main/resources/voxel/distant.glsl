@@ -164,14 +164,14 @@ vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out 
 // Shared lighting for a camera hit or an off-screen reflection. Return
 // surface radiance only. The caller knows the length and direction of air.
 vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
-    vec3 L = solar.y<0. ? -solar : solar;
+    vec3 L = mainLight();
     vec3 n = hit.n;
     int type = hit.lower ? 2 : columnKind(hit.data);
     bool leaves = type==4;
     bool water = columnWater(hit);
     float cosine = max(dot(n,L),0.);
     if (leaves) cosine = .23+.63*abs(dot(n,L));
-    vec3 light = solar.y<0. ? moonColor() : sunColor(solar,weather);
+    vec3 light = directLight();
     float visibility = ridgeLight(p+.026*n,L,0.);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;

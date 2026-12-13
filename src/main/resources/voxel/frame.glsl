@@ -15,7 +15,8 @@ layout(std140,binding=3) uniform Camera {
     mat4 previousVP;
     vec4 eyeHistory;
     ivec4 originFrame;
-    vec4 solarRain;
+    vec4 solarRain; // sun.xy, disc half-width, rain
+    vec4 keyBeam; // shadow direction, skyView light index, strength
     vec4 deltaFar;
     vec4 positionTime;
     ivec4 sizeFlags;
@@ -57,9 +58,12 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz
-#define solar solarRain.xyz
+#define solar vec3(solarRain.xy,0.)
+#define SUN_RADIUS solarRain.z
 #define weather solarRain.w
 #define secondsNow positionTime.w
+
+vec3 mainLight() { return vec3(keyBeam.xy,0.); }
 
 const float CLOUD_PITCH = 8.;
 const float CLOUD_BASE = 960.;

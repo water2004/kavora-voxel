@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.voxel.Daylight;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.OptionalDouble;
@@ -54,8 +55,8 @@ public final class ActorSun implements AutoCloseable {
     // Project horizontal-to-light at 16 texels/m, world Z at 16 texels/m, depth along L.
     // The two fractional texel phases fit exactly in a single 32-bit float.
     static int projection(Matrix4f matrix, Vec3 eye, float angle) {
-        float x = (float)-Math.sin(angle), y = (float)Math.cos(angle);
-        if (y < 0f) { x = -x; y = -y; }
+        var light = Daylight.at(angle);
+        float x = light.lightX(), y = light.lightY();
         int u = phase(eye.x*y - eye.y*x), v = phase(eye.z);
         matrix.zero()
                 .m00(y/16f).m10(-x/16f).m30((u/1024f)/256f)
