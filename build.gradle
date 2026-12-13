@@ -56,3 +56,23 @@ loom {
     }
 }
 
+// New capture directories must get past the first-launch accessibility screen.
+// Never replace existing options or write to the user's normal game directory.
+tasks.named('runScenes') {
+    doFirst {
+        def options = file('run/options.txt')
+        if (!options.exists()) {
+            options.parentFile.mkdirs()
+            options.setText('''version:5023
+onboardAccessibility:false
+pauseOnLostFocus:false
+enableVsync:false
+graphicsPreset:"custom"
+renderDistance:10
+simulationDistance:5
+improvedTransparency:false
+soundCategory_master:0.0
+''', 'UTF-8')
+        }
+    }
+}
