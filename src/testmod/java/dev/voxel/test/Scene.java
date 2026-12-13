@@ -95,7 +95,12 @@ enum Scene {
     RAINDECK(914, 65.5, 946, 145, 8, 8800),
     PINES(780, 80, 1030, -98, -6, 600),
     GROVE(795, 79, 1025, -82, -8, 670),
-    DUSK(899, 86, 919, 109, -14, 12970);
+    DUSK(899, 86, 919, 109, -14, 12970),
+
+    // Deterministic accelerated sun tracks. Only the test client changes
+    // the extracted light angle, leaving the world clock at the listed tick.
+    DAWN_SCAN(6, 64, -76, -78, 3, 23500),
+    DUSK_SCAN(-402, 64, -366, 110, 3, 12370);
 
     final double x, y, z;
     final float yaw, pitch;

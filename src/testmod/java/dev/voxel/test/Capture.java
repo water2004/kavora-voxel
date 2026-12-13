@@ -231,6 +231,18 @@ public final class Capture {
             Pasture.pose(mc, scenes[index] == Scene.STROLL ? motion : -1);
     }
 
+    public static void afterExtract(Minecraft mc) {
+        if (scenes == null || index >= scenes.length || mc.level == null) return;
+        Scene shot = scenes[index];
+        if (shot != Scene.DAWN_SCAN && shot != Scene.DUSK_SCAN) return;
+        // 0.1 degree per captured pose. Include both horizon crossings
+        // and the transfer of the directional light to or from the moon.
+        float angle = (shot == Scene.DAWN_SCAN ? 258f : 78f) + .1f * motion;
+        var sky = mc.gameRenderer.gameRenderState().levelRenderState.skyRenderState;
+        sky.sunAngle = (float)Math.toRadians(angle);
+        sky.moonAngle = sky.sunAngle + (float)Math.PI;
+    }
+
     public static void afterRender(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
@@ -266,12 +278,14 @@ public final class Capture {
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
+            case DAWN_SCAN, DUSK_SCAN -> 240;
             case STROLL, CROSSING -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
         boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
-                || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING;
+                || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
+                || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;
