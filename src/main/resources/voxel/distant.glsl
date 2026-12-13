@@ -29,16 +29,19 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     float visibility = ridgeLight(p+.026*n,L,0.);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
-    float open = hit.lower ? .52 : leaves ? .80 : 1.;
+    float thickness = 1.+float((hit.data.x>>19)&15u);
+    bool overhead = hit.lower && columnDrop(hit.data)>thickness;
+    float open = overhead ? .58 : leaves ? .69 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
     vec3 pigment = terrainAlbedo(hit,p);
     if (water) {
         float depth = hit.lower ? 32. : max(.5,columnDrop(hit.data)-1./9.);
         float path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
         vec3 trans = exp(-WATER_EXTINCTION*path);
-        vec3 scatter = (ambient+.5*sun*L.y)*vec3(.008,.047,.040);
+        vec3 incident = exp(-WATER_EXTINCTION*(depth*1.24));
+        vec3 scatter = (ambient+.5*sun*L.y)*vec3(.004,.02,.018);
         vec3 bottom = unpackTerrain(hit.data.y>>16);
-        vec3 body = mix(scatter,bottom*bottom*(ambient+sun*L.y),trans);
+        vec3 body = mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
         return body;
     }
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
