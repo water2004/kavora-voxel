@@ -107,8 +107,8 @@ void main() {
     float nearby = type==0u ? 0. : coverage(p);
     if (inNether) {
         vec4 medium = cinderAir(p,world);
-        vec3 field = scatteredAt(cell,ray,0.,.18)+lampScatter(p,v,ray,.18);
-        imageStore(fogAtlas,index,vec4(medium.rgb+.53*field,medium.w*(b-a)));
+        vec3 field = .052*scatteredAt(cell,ray,0.,.18)+.13*lampScatter(p,v,ray,.18);
+        imageStore(fogAtlas,index,vec4(medium.rgb+field,medium.w*(b-a)));
         return;
     }
     float open = mix(1.,skyAccess(v),nearby);

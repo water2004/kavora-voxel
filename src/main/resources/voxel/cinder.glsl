@@ -2,11 +2,11 @@
 // volcanic aerosol. Local emitters and their bounce enter separately.
 vec4 ashAt(ivec3 quart) {
     uint tag = (lightBrick(quart)>>27)&7u;
-    if (tag==1u) return vec4(.0015,.0125,.019,.027);
-    if (tag==2u) return vec4(.039,.0024,.0028,.033);
-    if (tag==3u) return vec4(.004,.006,.018,.028);
-    if (tag==4u) return vec4(.021,.015,.020,.046);
-    return vec4(.028,.005,.003,.023);
+    if (tag==1u) return vec4(.0006,.0085,.013,.022);
+    if (tag==2u) return vec4(.020,.0008,.0014,.016);
+    if (tag==3u) return vec4(.0016,.0028,.011,.016);
+    if (tag==4u) return vec4(.010,.0065,.006,.024);
+    return vec4(.009,.0010,.0008,.010);
 }
 
 vec4 cinderAir(vec3 p,vec3 world) {
@@ -22,6 +22,7 @@ vec4 cinderAir(vec3 p,vec3 world) {
     }
     vec3 drift = world-vec3(.25,.34,-.5)*secondsNow;
     float ash = cloudNoise(drift/32.,2048,true);
-    medium.w *= .64+.72*ash;
+    float dust = cloudNoise((drift+ash*5.)/8.,8192,true);
+    medium.w *= .36+.83*ash+.43*dust;
     return medium;
 }
