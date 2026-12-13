@@ -2,13 +2,17 @@
 vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec3 point = p + dir*hit.t;
     float lod = clamp(log2(max(1.,length(point-eye)*32./float(screen.y))),0.,3.);
-    vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
-    vec3 albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
+    bool thin = isSheet(hit.data);
+    vec3 albedo = hit.sheet;
+    if (!thin) {
+        vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
+        albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
+    }
     if ((hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
-    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true,diffuseOnly());
+    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao,1.,thin || kind(hit.data)==4u,true,diffuseOnly());
     albedo *= albedo;
     return transmission(hit)*(albedo*field.total+emitted(hit.data,albedo,1.));
 }

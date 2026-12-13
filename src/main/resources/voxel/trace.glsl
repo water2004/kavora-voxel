@@ -28,6 +28,7 @@ struct Hit {
     vec3 trans;
     vec3 normal;
     float t;
+    vec3 sheet;
     float wet; // metres in water, independent of the number of cell faces crossed
 };
 
@@ -73,15 +74,20 @@ bool shapeHit(uvec2 v, vec3 o, vec3 inv, float end, inout Hit h) {
 
 // Brick addresses use the same XZY page swizzle as the full-resolution
 // cells. An unloaded brick is never classified as empty.
-int flatLayers(ivec3 p) {
+int brickInfo(ivec3 p) {
     ivec3 a = (p+originFrame.xyz)&(extent-1);
     int page = (a.x>>4) | ((a.z>>4)<<3) | ((a.y>>4)<<6);
     int brick = (page<<6) | ((a.x>>2)&3) | (a.z&12) | ((a.y&12)<<2);
     return bricks[brick];
 }
 
+// Visibility and volume queries only need contiguous water boundaries.
+int flatLayers(ivec3 p) { return brickInfo(p)&~8; }
+
+#include "sheets.glsl"
+
 Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
-    Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,0.);
+    Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,vec3(0.),0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
@@ -92,8 +98,8 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         if (target.x>=0 && all(equal(p,target))) break;
         if (limit>=20 && target.x<0) {
             if (any(greaterThanEqual(uvec3(p),uvec3(extent)))) break;
-            int layers = flatLayers(p);
-            if (layers>=0) {
+            int layers = visibility ? flatLayers(p) : brickInfo(p);
+            if (uint(layers)<=4u) {
                 ivec3 brick = p & ~3;
                 precise vec3 exitAt = (vec3(brick+4*edge)-origin)*inv;
                 float t = min(exitAt.x,min(exitAt.y,exitAt.z));
@@ -121,6 +127,7 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         uint k = kind(v);
         if (k == 0u) break;
         float t = min(tMax.x,min(tMax.y,tMax.z));
+        if (!visibility && isSheet(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) return h;
         bool stop = k == 2u;
         if (k == 4u) {
             float alpha = surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a;

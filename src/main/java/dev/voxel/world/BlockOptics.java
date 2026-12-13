@@ -17,8 +17,9 @@ import java.util.IdentityHashMap;
 /** Secondary-ray proxies. The rasterizer still draws each model with its own textures. */
 final class BlockOptics {
     static final int AIR = 1, SOLID = 2, WATER = 3, LEAVES = 4, GLASS = 5, PARTIAL = 6, THIN = 7;
-    // Bit 15 sits between the palette index and the fog affinity byte.
+    // Local-only flags sit between the palette index and the mist affinity.
     static final int AREA = 1 << 15;
+    static final int SHEETS = 1 << 16;
     final OpticalPalette palette = new OpticalPalette();
     private final IdentityHashMap<BlockState, Integer> cache = new IdentityHashMap<>();
 

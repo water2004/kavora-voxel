@@ -68,6 +68,8 @@ final class OpticalPalette {
         var model = models.get(state);
         var fallback = model.particleMaterial().sprite();
         BakedQuad[] faces = new BakedQuad[6];
+        boolean thin = kind == BlockOptics.THIN || (kind == BlockOptics.WATER && !state.is(Blocks.WATER));
+        PlantSheets sheets = thin && state.getLightEmission() == 0 ? new PlantSheets(state) : null;
         TextureAtlasSprite overlay = null;
         if (state.is(Blocks.WATER) || state.is(Blocks.LAVA)) {
             fallback = client.getModelManager().getFluidStateModelSet().get(state.getFluidState()).stillMaterial().sprite();
@@ -77,6 +79,7 @@ final class OpticalPalette {
             for (var part : parts) {
                 for (int i = 0; i <= 6; i++) {
                     for (var q : part.getQuads(i == 6 ? null : FACES[i])) {
+                        if (sheets != null) sheets.add(q);
                         int f = q.direction().get3DDataValue();
                         if (kind == BlockOptics.SOLID && state.is(Blocks.GRASS_BLOCK) && f >= 2
                                 && q.materialInfo().isTinted()) {
@@ -119,11 +122,13 @@ final class OpticalPalette {
         // cell's area bit. Carry the same fluid emission law to them.
         if (state.is(Blocks.LAVA)) flags |= 1 << 26;
         if (kind == BlockOptics.WATER && state.getFluidState().isSource()) flags |= 1 << 25;
+        int planes = sheets == null ? 0 : sheets.write(data, start);
+        flags |= planes << 22;
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
         data.putInt(start + 8, flags | state.getLightEmission() << 28);
         data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16);
-        return (kind << 24) | id;
+        return (kind << 24) | (planes > 0 ? BlockOptics.SHEETS : 0) | id;
     }
 
     private static float area(BakedQuad quad) {

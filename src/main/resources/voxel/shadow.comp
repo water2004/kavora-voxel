@@ -70,7 +70,7 @@ void main() {
                 tr *= mix(vec3(1.),vec3(.26,.43,.16),alpha);
             }
         } else if (k>=5u && k!=7u) {
-            Hit h = Hit(v,vec3(1.),vec3(0.),t,0.);
+            Hit h = Hit(v,vec3(1.),vec3(0.),t,vec3(0.),0.);
             if (shapeHit(v,o-vec3(cell),vec3(inv,1.e20),next,h)) {
                 if (k!=5u) {
                     solid=h.t;

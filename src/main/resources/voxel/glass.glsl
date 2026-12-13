@@ -60,7 +60,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
                 break;
             }
         } else if (k==5u && i!=0) {
-            Hit h = Hit(data,vec3(1.),n,t,0.);
+            Hit h = Hit(data,vec3(1.),n,t,vec3(0.),0.);
             if (shapeHit(data,p-vec3(cell),inv,min(next,reach),h))
                 result.transmittance *= .96*mix(vec3(1.),pigment(data),.64);
         }

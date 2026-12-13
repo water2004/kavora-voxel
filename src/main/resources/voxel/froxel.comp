@@ -45,7 +45,7 @@ float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
     float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.26-.26*smoothstep(.07,.30,solar.y));
     morning *= smoothstep(-.19,.04,solar.y);
     float wet = max(morning,.82*weather);
-    float humidity = mix(.43,float((v.x>>16)&255u)/255.,nearby);
+    float humidity = mix(.43,float((v.x>>16)&254u)/254.,nearby);
     float mist = 0.;
     if (wet>.01) {
         vec2 p = world.xz-vec2(.31,.13)*secondsNow;

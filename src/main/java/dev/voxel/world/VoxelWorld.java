@@ -25,7 +25,7 @@ import java.util.function.BiConsumer;
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 carries type (high byte), mist affinity (bits 16..23), area flag (15) and palette index.
+ * Word 0 carries type (high byte), mist affinity (bits 17..23), sheets (16), area (15) and palette index.
  * Word 1 is 0xSEBBGGRR sky, emission and local light.
  * Type zero denotes unknown data, distinct from loaded air.
  */
@@ -223,7 +223,7 @@ public final class VoxelWorld {
         if (geometry) {
             for (int i = 0; i < 64; i++) {
                 int mist = section == null ? 109 : mistAffinity(section.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3));
-                climate[i] = mist << 16;
+                climate[i] = (mist & 254) << 16;
             }
         }
         boolean changed = false;
