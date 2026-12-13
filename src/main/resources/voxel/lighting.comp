@@ -43,5 +43,9 @@ void main() {
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
     vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),data.a) : vec4(0.,0.,0.,1.);
     vec3 hdr = shadeSurface(base.rgb,q,n,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback);
+    if (id!=16 && id!=0 && overlapWeight(pos)>.002) {
+        vec4 overlap = imageLoad(opaqueLightImage,p);
+        hdr = mix(hdr,overlap.rgb,overlap.a);
+    }
     imageStore(opaqueLightImage,p,vec4(hdr,actor ? .5 : 1.));
 }

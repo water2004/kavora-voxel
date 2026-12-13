@@ -36,7 +36,7 @@ layout(binding=12) uniform sampler2D solidColor;
 layout(binding=14) uniform sampler2D solidMaterial;
 layout(binding=15) uniform sampler2D translucentMaterial;
 
-layout(binding=16,rgba16f) uniform writeonly image2D opaqueLightImage;
+layout(binding=16,rgba16f) uniform image2D opaqueLightImage;
 layout(binding=17) uniform sampler2D opaqueLightTex;
 layout(binding=18,r32f) uniform writeonly image2D hierarchyImage;
 layout(binding=19) uniform sampler2D hierarchyTex;
@@ -100,4 +100,11 @@ float vertexOcclusion(vec4 data) { return float(materialByte(data)>>4)/15.; }
 
 float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));
+}
+
+// Match Sodium's horizontal and vertical visibility limits. Only the
+// final strip can sample the registered light from the other renderer.
+float overlapWeight(vec3 pos) {
+    float range = max(abs(pos.y),length(pos.xz));
+    return smoothstep(0.865,1.020,range/max(48.,deltaFar.w));
 }
