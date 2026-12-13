@@ -38,6 +38,8 @@ public final class HybridCompute implements AutoCloseable {
     private final VulkanCommandEncoder encoder;
     // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
     private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
+    // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
+    private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
     private final int worldBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
@@ -173,6 +175,7 @@ public final class HybridCompute implements AutoCloseable {
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
+                    case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
                     case SKYVIEW -> kernels.run(cmd, pass, sets, 192, 112);
                     case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
@@ -210,7 +213,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 44);
+        var sets = kernels.descriptors(s, 45);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -267,6 +270,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 40, (w+3)/4, (h+3)/4, hdr, linear);             // glare
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
+        create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

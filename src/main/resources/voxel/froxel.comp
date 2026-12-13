@@ -1,5 +1,6 @@
 #include "sky.glsl"
 #include "trace.glsl"
+#include "shadow.glsl"
 #include "fog.glsl"
 
 float hg(float mu,float g) {
@@ -60,7 +61,7 @@ void main() {
         ivec3 q = cell-gridBase();
         float coarse = inGrid(q) ? gridCoverage(q)*(1.-smoothstep(.55,.8,mu)) : 0.;
         if (nearby>0. && coarse<.999) {
-            vec3 incident = visibilityAt(p,lightDir,32);
+            vec3 incident = columnVisibility(p,lightDir);
             trans = mix(trans,incident,nearby);
         }
         if (lightDir.y>.04 && solar.y>0. && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)

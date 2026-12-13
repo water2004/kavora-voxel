@@ -1,0 +1,61 @@
+// Solar and lunar directions lie in world XY in the 26.3 Overworld.
+// Use the orthogonal heading in XY and exact Z to index light columns.
+// Quantized, unsigned, 1/384 m. 65535 is farther than the entire clip.
+layout(binding=44,rgba16ui) uniform uimage2D shadowAtlas;
+const float shadowUnits = 384.;
+
+vec3 shadowSpace(vec3 p,vec3 lightDir) {
+    vec2 off = p.xy - vec2(64.,32.);
+    return vec3(72.+dot(off,vec2(lightDir.y,-lightDir.x)),p.z,72.-dot(off,lightDir.xy));
+}
+
+uint packVisibility(vec3 tr) {
+    uvec3 c = uvec3(round(sqrt(clamp(tr,vec3(0.),vec3(1.)))*vec3(31.,63.,31.)));
+    return c.x | (c.y<<5u) | (c.z<<11u);
+}
+
+vec3 unpackVisibility(uint word) {
+    vec3 c = vec3((uvec3(word)>>uvec3(0,5,11))&uvec3(31,63,31))/vec3(31.,63.,31.);
+    return c*c;
+}
+
+vec3 evaluateColumn(uvec4 entry, float depth) {
+    float z = depth*shadowUnits;
+    if (float(entry.x)<z) return vec3(0.);
+    if (float(entry.y)>=z) return vec3(1.);
+    vec3 tr = unpackVisibility(entry.w);
+    if (float(entry.z)<=z) return tr;
+    float fraction = (z-float(entry.y))/max(float(entry.z)-float(entry.y),1.);
+    return pow(max(tr,vec3(.0001)),vec3(fraction));
+}
+
+float shadowDensity() { return float(imageSize(shadowAtlas).y)/128.; }
+
+vec3 columnVisibility(vec3 p,vec3 lightDir) {
+    vec3 c = shadowSpace(p,lightDir);
+    ivec2 texel = ivec2(floor(c.xy*shadowDensity()));
+    if (any(greaterThanEqual(uvec2(texel),uvec2(imageSize(shadowAtlas))))) return vec3(1.);
+    return evaluateColumn(imageLoad(shadowAtlas,texel),c.z-.004);
+}
+
+// Reproject onto the receiving plane at each PCF sample to avoid slope
+// acne. The adjustment is bounded at silhouette and near-parallel faces.
+vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
+    vec3 c = shadowSpace(p,lightDir);
+    float density = shadowDensity();
+    vec2 texel = c.xy*density-.5;
+    ivec2 at = ivec2(floor(texel));
+    vec2 f = fract(texel);
+    float angle = dot(n,lightDir);
+    vec2 slope = vec2(dot(n.xy,vec2(lightDir.y,-lightDir.x)),n.z) * (sign(angle)/max(abs(angle),.17));
+    vec3 sum = vec3(0.);
+    for (int i=0;i<4;i++) {
+        ivec2 offset = ivec2(i&1,i>>1);
+        vec2 uv = vec2(offset)-f;
+        vec2 w = 1.-abs(uv);
+        ivec2 q = clamp(at+offset,ivec2(0),imageSize(shadowAtlas)-1);
+        float correction = clamp(dot(slope,uv)/density,-.28,.28);
+        sum += (w.x*w.y)*evaluateColumn(imageLoad(shadowAtlas,q),c.z+correction-.008);
+    }
+    return sum;
+}

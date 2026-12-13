@@ -1,0 +1,90 @@
+#include "atmosphere.glsl"
+#include "trace.glsl"
+#include "shadow.glsl"
+
+// One ordered walk per light-space texel. Track a hard termination plus
+// the extent and colour of the preceding thin/absorbing material. A stone
+// receiver behind coloured glass reads the full transmittance. Inside a
+// stack of translucent cells optical depth is interpolated over its span.
+void main() {
+    ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(index,imageSize(shadowAtlas)))) return;
+    vec3 L = solar.y<0. ? -solar : solar;
+    vec3 d = -L;
+    vec2 lateral = vec2(L.y,-L.x);
+    vec2 uv = (vec2(index)+.5)/shadowDensity();
+    vec3 o = vec3(vec2(64.,32.)+lateral*(uv.x-72.)+72.*L.xy,uv.y);
+    ivec2 s = mix(ivec2(-1),ivec2(1),greaterThanEqual(d.xy,vec2(0.)));
+    ivec2 edge = max(s,ivec2(0));
+    vec2 inv = vec2(s)/max(abs(d.xy),vec2(1e-20));
+    vec2 a = -o.xy*inv;
+    vec2 b = (vec2(extent.xy)-o.xy)*inv;
+    vec2 entry = min(a,b), exitAt = max(a,b);
+    float t = max(entry.x,entry.y);
+    float end = min(exitAt.x,exitAt.y);
+
+    vec3 tr = vec3(1.);
+    float wet = 0.;
+    float first = 180., last = 0., solid = 180.;
+    ivec3 cell = ivec3(clamp(ivec2(floor(o.xy+t*d.xy)),ivec2(0),extent.xy-1),int(o.z));
+    for (int i=0;i<194;i++) {
+        if (t>=end || any(greaterThanEqual(uvec2(cell.xy),uvec2(extent.xy)))) break;
+        int layers = flatLayers(cell);
+        if (layers>=0) {
+            ivec2 brick = cell.xy & ~3;
+            vec2 farPlane = (vec2(brick+edge*4)-o.xy)*inv;
+            float next = min(farPlane.x,farPlane.y);
+            if (layers!=0) {
+                float surface = float(brick.y+layers);
+                float lo = clamp((surface-o.y)*inv.y,t,next);
+                if (next>lo) {
+                    first = min(first,lo);
+                    last = next;
+                    wet += next-lo;
+                }
+            }
+            cell.xy = clamp(ivec2(floor(o.xy+next*d.xy)),brick,brick+3);
+            cell.xy += ivec2(lessThanEqual((vec2(cell.xy+edge)-o.xy)*inv,vec2(next)))*s;
+            t = next;
+            continue;
+        }
+        uvec2 v = voxel(cell);
+        uint k = kind(v);
+        vec2 planes = (vec2(cell.xy+edge)-o.xy)*inv;
+        float next = min(planes.x,planes.y);
+        if (k==2u) {
+            solid = t;
+            break;
+        }
+        if (k==3u) {
+            first = min(first,t);
+            wet += next-t;
+            last = next;
+        } else if (k==4u) {
+            vec2 near = (vec2(cell.xy+1-edge)-o.xy)*inv;
+            vec3 n = near.x>near.y ? vec3(-s.x,0,0) : vec3(0,-s.y,0);
+            float alpha = surfaceTexel(v,o+t*d-vec3(cell),n,0.).a;
+            if (alpha>.1) {
+                first = min(first,t);
+                last = t;
+                tr *= mix(vec3(1.),vec3(.26,.43,.16),alpha);
+            }
+        } else if (k>=5u && k!=7u) {
+            Hit h = Hit(v,vec3(1.),vec3(0.),t,0.);
+            if (shapeHit(v,o-vec3(cell),vec3(inv,1.e20),next,h)) {
+                if (k!=5u) {
+                    solid=h.t;
+                    break;
+                }
+                tr *= mix(vec3(.08),vec3(.98),pigment(v));
+                first = min(first,h.t);
+                last = h.t;
+            }
+        }
+        cell.xy += ivec2(lessThanEqual(planes,vec2(next)))*s;
+        t = next;
+    }
+    tr *= exp(-WATER_EXTINCTION*wet);
+    uvec3 depths = uvec3(round(min(vec3(solid,first,last)*shadowUnits,vec3(65535.))));
+    imageStore(shadowAtlas,index,uvec4(depths,packVisibility(tr)));
+}

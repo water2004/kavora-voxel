@@ -1,3 +1,4 @@
+#include "shadow.glsl"
 #include "emitters.glsl"
 
 // Resolve irradiance on the receiving side of the surface. Cells touching
@@ -35,9 +36,9 @@ vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 
     if (cosine>.0 && open>.0) {
         vec3 trans = vec3(1.);
         if (proximity>.0) {
-            vec3 start = p+n*.022;
-            if (leaves) start += .036*lightDir;
-            trans = mix(vec3(1.),visibilityAt(start,lightDir,secondaryRay ? 30 : 54),proximity);
+            vec3 transmittance = secondaryRay ? columnVisibility(p+n*.034,lightDir)
+                : filteredShadow(p+n*.015,n,lightDir);
+            trans = mix(vec3(1.),transmittance,proximity);
         }
         vec3 flux = solar.y<0. ? moonColor() : sunColor(solar,weather);
         direct = flux*cosine*trans*smoothstep(.0,.64,open);

@@ -1,5 +1,6 @@
 #include "sky.glsl"
 #include "trace.glsl"
+#include "shadow.glsl"
 #include "emitters.glsl"
 
 void main() {
@@ -11,7 +12,7 @@ void main() {
     if (open>.0 && kind(data)!=2u) {
         vec3 p = vec3(cell)+.5;
         vec3 dir = solar.y<0. ? -solar : solar;
-        trans = visibilityAt(p,dir,60);
+        trans = columnVisibility(p,dir);
         if (solar.y>.04 && any(greaterThan(trans,vec3(.01)))) {
             trans *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
         }
