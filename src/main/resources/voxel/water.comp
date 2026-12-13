@@ -164,7 +164,8 @@ void main() {
     bool translucent = z>opaqueZ;
     vec4 base = texelFetch(scene,p,0);
     vec4 data = translucent ? texelFetch(translucentMaterial,p,0) : texelFetch(solidMaterial,p,0);
-    int id = hasMaterials && (translucent || base.a<.98) ? surfaceId(data) : 0;
+    int id = hasMaterials && (translucent || base.a<.98)
+            ? (translucent ? transparentSurfaceId(data) : solidSurfaceId(data)) : 0;
     vec4 opaque = texelFetch(opaqueLightTex,p,0);
     if (!translucent && opaque.a==.5) id = 16;
     if (debugView==7) {

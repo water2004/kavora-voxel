@@ -105,6 +105,8 @@ bool previousActorPosition(ivec2 p, inout vec3 before) {
 int surfaceId(vec4 data) { return materialByte(data)&15; }
 float vertexOcclusion(vec4 data) { return float(materialByte(data)>>4)/15.; }
 
+#include "material.glsl"
+
 float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));
 }

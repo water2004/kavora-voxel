@@ -37,11 +37,12 @@ void main() {
     vec4 data = texelFetch(solidMaterial,p,0);
     int alpha = int(round(base.a*255.));
     bool actor = hasMaterials && alpha==242 && surfaceId(data)==0;
-    int id = actor ? 16 : hasMaterials && alpha<=240 ? surfaceId(data) : 0;
-    vec3 n = id != 0 ? decodeNormal(data.xy) : surfaceNormal(solidDepth,p,pos);
+    int id = actor ? 16 : hasMaterials && alpha<=240 ? solidSurfaceId(data) : 0;
+    vec3 ns = id != 0 ? decodeNormal(data.xy) : surfaceNormal(solidDepth,p,pos);
+    vec3 n = geometricNormal(data,id,ns);
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
-    vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),data.a) : vec4(0.,0.,0.,1.);
+    vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),solidSky(data)) : vec4(0.,0.,0.,1.);
     vec3 hdr = shadeSurface(base.rgb,q,n,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback);
     if (id!=16 && id!=0 && overlapWeight(pos)>.002) {
         vec4 overlap = imageLoad(opaqueLightImage,p);
