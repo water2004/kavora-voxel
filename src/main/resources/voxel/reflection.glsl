@@ -1,0 +1,63 @@
+// Integer pixel coordinates in the packed min-distance hierarchy.
+ivec2 shelf(int lod) {
+    ivec2 size = ((screen+15)/16)*8;
+    int x = lod==2 ? 0 : lod==3 ? size.x/2 : 3*size.x/4;
+    return lod==1 ? ivec2(0) : ivec2(x,size.y);
+}
+
+// Perspective divides map a ray to a straight NDC segment. Parameterize it
+// by the dominant pixel component, keeping reverse Z affine along the line.
+// Advance to tile boundaries only when the complete interval lies in front.
+vec4 screenReflection(vec3 pos,vec3 d) {
+    vec4 a = vp*vec4(pos,1.);
+    vec4 b = vp*vec4(d,0.);
+    float reach = min(192., (a.w-.06)/max(.00001,-b.w));
+    if (reach<.08) return vec4(0.);
+    vec4 end = a+reach*b;
+    vec3 start = a.xyz/a.w;
+    vec3 delta = end.xyz/end.w-start;
+    start.xy = (.5+.5*start.xy)*screen;
+    delta.xy *= .5*screen;
+    float lengthPx = max(abs(delta.x),abs(delta.y));
+    if (lengthPx < 1.) return vec4(0.);
+    delta /= lengthPx;
+    vec2 advance = step(vec2(0.),delta.xy);
+    vec2 inv = (advance*2.-1.)/max(abs(delta.xy),vec2(1e-6));
+    float t = .65;
+    int lod = 2;
+    for (int i=0;i<72;i++) {
+        vec3 cur = start+t*delta;
+        if (t>=lengthPx || any(lessThan(cur.xy,vec2(0.))) || any(greaterThanEqual(cur.xy,vec2(screen)))) break;
+        ivec2 tile = ivec2(cur.xy)>>lod;
+        vec2 exitAt = ((vec2(tile)+advance)*float(1<<lod)-start.xy)*inv;
+        float finish = min(lengthPx,min(exitAt.x,exitAt.y));
+        float closest = lod==0 ? texelFetch(solidDepth,tile,0).r : texelFetch(hierarchyTex,tile+shelf(lod),0).r;
+        float zFar = min(cur.z,start.z+finish*delta.z);
+        if (closest<=zFar) {
+            t = max(t,finish)+.004;
+            lod = min(4,lod+1);
+            continue;
+        }
+        if (lod>0) {
+            lod--;
+            continue;
+        }
+        vec2 uv = pixelUv(tile);
+        vec3 hit = reconstruct(uv,closest);
+        float travel = dot(hit-pos,d);
+        float error = length(hit-(pos+travel*d));
+        float pixelWorld = length(hit)/float(screen.y);
+        float thickness = max(.09,pixelWorld*3.5);
+        if (travel < .055 && t < 4.) {
+            t = max(t,finish)+.004;
+            continue;
+        }
+        if (travel < .03 || error>3.*thickness) break;
+        float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
+        float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
+        vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
+        color = mix(color,skyAir(d,solar,weather),1.-exp(-(.0016+.009*weather)*travel));
+        return vec4(color,confidence);
+    }
+    return vec4(0.);
+}

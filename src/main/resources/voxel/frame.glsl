@@ -25,6 +25,11 @@ layout(binding=12) uniform sampler2D solidColor;
 layout(binding=14) uniform sampler2D solidMaterial;
 layout(binding=15) uniform sampler2D translucentMaterial;
 
+layout(binding=16,rgba16f) uniform writeonly image2D opaqueLightImage;
+layout(binding=17) uniform sampler2D opaqueLightTex;
+layout(binding=18,r32f) uniform writeonly image2D hierarchyImage;
+layout(binding=19) uniform sampler2D hierarchyTex;
+
 #define hasMaterials (sizeFlags.z != 0)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
