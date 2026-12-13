@@ -6,6 +6,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -33,6 +35,10 @@ enum Scene {
     MOTION(-414, 65, -448, 134, 2, 8400),
     SHORE(-402, 64, -366, 110, 3, 11935),
     SHOREPAN(-402, 64, -366, 94, 3, 11935),
+    EDIT(18000),
+    UNDERWATER(6, 56, -76, -78, -9, 6000),
+    NETHER(0, 65, 0, 30, 5, 6000),
+    END(52, 87, 22, 111, 6, 6000),
     FLIGHT(-418, 96, -478, -56, 17, 3000),
     OCEAN(6, 64, -76, -78, 3, 23500);
 
@@ -53,6 +59,14 @@ enum Scene {
         this(-332, 74.8, -465, 0, 5, time);
     }
 
+    ResourceKey<Level> dimension() {
+        return switch (this) {
+            case NETHER -> Level.NETHER;
+            case END -> Level.END;
+            default -> Level.OVERWORLD;
+        };
+    }
+
     void prepare(MinecraftServer server, UUID id) {
         ServerLevel level = server.overworld();
         var player = server.getPlayerList().getPlayer(id);
@@ -69,9 +83,9 @@ enum Scene {
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(this == RAIN ? 0 : 100000, 100000, this == RAIN, false);
         player.setGameMode(GameType.SPECTATOR);
-        player.teleportTo(level, x, y, z, Set.of(), yaw, pitch, true);
+        player.teleportTo(server.getLevel(dimension()), x, y, z, Set.of(), yaw, pitch, true);
         switch (this) {
-            case WINDOW, DARK, TORCH, REMOVED -> lodge(level, this == TORCH);
+            case WINDOW, DARK, TORCH, REMOVED, EDIT -> lodge(level, this == TORCH);
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
@@ -81,7 +95,7 @@ enum Scene {
 
     // Broad windows, a single-block dividing wall and two colored light sources.
     // The room remains identical between DARK, TORCH and REMOVED.
-    private static void lodge(ServerLevel level, boolean light) {
+    static void lodge(ServerLevel level, boolean light) {
         var corner = new BlockPos(-332, 73, -466);
         for (int z = 0; z <= 11; z++) {
             for (int x = -6; x <= 6; x++) {

@@ -80,9 +80,12 @@ public final class Capture {
             LOG.info("Waiting for {} at {}, time {}, rain {}, ready ticks {}", scene, mc.player.position(),
                 mc.level.getOverworldClockTime(), mc.level.getRainLevel(1), readyTicks);
         }
+        if (mc.level.dimension() != scene.dimension()) return;
         if (mc.player.distanceToSqr(scene.x, scene.y, scene.z) > 1) return;
-        if (Math.abs(mc.level.getRainLevel(1) - (scene == Scene.RAIN ? 1 : 0)) > 0.02) return;
-        if (mc.level.getOverworldClockTime() != scene.time) return;
+        if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+            if (Math.abs(mc.level.getRainLevel(1) - (scene == Scene.RAIN ? 1 : 0)) > 0.02) return;
+            if (mc.level.getOverworldClockTime() != scene.time) return;
+        }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
         int radius = Math.min(3, mc.options.renderDistance().get() - 1);
         for (int z = cz - radius; z <= cz + radius; z++) {
@@ -131,6 +134,12 @@ public final class Capture {
             System.setProperty("voxel.scene", name);
         }
         if (stableFrames <= SAMPLES) {
+            if (scene == Scene.EDIT && (stableFrames == SAMPLES/4 || stableFrames == 3*SAMPLES/4)) {
+                var server = mc.getSingleplayerServer();
+                boolean light = stableFrames == SAMPLES/4;
+                LOG.info("Editing both torches at sample {}, enabled {}", stableFrames, light);
+                server.execute(() -> Scene.lodge(server.overworld(), light));
+            }
             // Exercise page recycling and section upload without screenshot readbacks in the sample.
             if (scene == Scene.FLIGHT) {
                 float t = stableFrames / (float) SAMPLES;
