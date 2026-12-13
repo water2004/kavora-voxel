@@ -268,7 +268,7 @@ public final class Capture {
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
-        if (WAIT_HORIZON && stableFrames==0 && scene.dimension()==net.minecraft.world.level.Level.OVERWORLD &&
+        if (WAIT_HORIZON && stableFrames==0 &&
                 !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.

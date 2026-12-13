@@ -71,7 +71,9 @@ public final class HybridRenderer {
     public boolean hasKeyLight() { return skybox != Skybox.NONE; }
     public float sunAngle() { return sunAngle; }
     public boolean replacedWeather() { return replacedWeather; }
-    public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
+    public boolean horizonReady() {
+        return (world == null || world.bricksReady()) && (horizon == null || distant.caughtUp());
+    }
     public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
 

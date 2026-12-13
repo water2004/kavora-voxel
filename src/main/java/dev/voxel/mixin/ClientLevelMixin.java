@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,7 +27,8 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
 
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
     private void voxel$block(BlockPos pos, BlockState oldState, BlockState state, CallbackInfo ci) {
-        if (voxel$observer != null) voxel$observer.blockChanged(pos);
+        if (voxel$observer != null)
+            voxel$observer.blockChanged(pos,oldState.getLightEmission() > 0 || state.getLightEmission() > 0);
     }
 
     // Replace only the blue rain sprite. Leave weather sounds, smoke
@@ -36,6 +38,11 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
     private boolean voxel$rainSprite(ClientLevel level, ParticleOptions particle, double x, double y, double z,
                                      double vx, double vy, double vz) {
         return particle != ParticleTypes.RAIN || !HybridRenderer.INSTANCE.replacedWeather();
+    }
+
+    @Inject(method = "unload", at = @At("HEAD"))
+    private void voxel$unloaded(LevelChunk chunk, CallbackInfo ci) {
+        if (voxel$observer != null) voxel$observer.chunkUnloaded(chunk.getPos());
     }
 
     @Inject(method = "onChunkLoaded", at = @At("HEAD"))

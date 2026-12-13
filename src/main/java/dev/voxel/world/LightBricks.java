@@ -1,0 +1,213 @@
+package dev.voxel.world;
+
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.function.BiConsumer;
+
+/**
+ * Four-metre emitter and aerosol summaries in a 512 × 256 × 512 m window.
+ * Each 16³ section takes 256 bytes. A page contains no triangles or duplicate
+ * block states. Its dominant emitter points into the live optical palette.
+ * Vertical neighbours are contiguous so a chunk replacement is one upload.
+ */
+final class LightBricks {
+    private static final int COUNT = 32 * 32 * 16;
+    private static final int STRIDE = 64;
+    private static final int BYTES_PER_PAGE = STRIDE * 4;
+    static final int BYTES = COUNT * BYTES_PER_PAGE;
+    private static final byte[] EMPTY = new byte[BYTES_PER_PAGE];
+    private static final int BASE = VoxelWorld.BYTES - BYTES;
+    private final BlockOptics optics;
+    private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
+    private final IntBuffer words = data.asIntBuffer();
+    private final int[] result = new int[STRIDE], priority = new int[STRIDE];
+    private final BitSet occupied = new BitSet(COUNT), dirty = new BitSet(COUNT);
+    private final BitSet pending = new BitSet(COUNT), edits = new BitSet(COUNT);
+    private int minX, minY, minZ, cursor;
+    private boolean first = true;
+
+    LightBricks(BlockOptics optics) {
+        this.optics = optics;
+    }
+
+    private static int slot(int x, int y, int z) {
+        return (y & 15) | (x & 31) << 4 | (z & 31) << 9;
+    }
+
+    private boolean contains(int x, int z) {
+        return ((x-minX | z-minZ) & ~31) == 0;
+    }
+
+    void edit(int x, int y, int z) {
+        if (contains(x,z) && (y-minY & ~15) == 0) edits.set(slot(x,y,z));
+    }
+
+    void chunk(int x, int z, boolean loaded) {
+        if (!contains(x,z)) return;
+        int base = slot(x,0,z);
+        pending.set(base,base+16,loaded);
+        if (!loaded) {
+            edits.clear(base,base+16);
+            for (int p=base; p<base+16; p++) clear(p);
+        }
+    }
+
+    boolean ready() {
+        return pending.isEmpty() && edits.isEmpty();
+    }
+
+    private void clear(int p) {
+        if (!occupied.get(p)) return;
+        data.slice(p * BYTES_PER_PAGE, BYTES_PER_PAGE).put(EMPTY);
+        occupied.clear(p);
+        dirty.set(p);
+    }
+
+    // Match the fine window's hysteresis. Retire departing tags immediately,
+    // even if the replacing section cannot be reduced until a later frame.
+    void move(int x, int y, int z) {
+        int a = (x>>4)-12, b = (y>>4)-6, c = (z>>4)-12;
+        if (!first && minX == a && minY == b && minZ == c) return;
+        for (int cz=c; cz<c+32; cz++) {
+            for (int cx=a; cx<a+32; cx++) {
+                boolean sameColumn = !first && contains(cx,cz);
+                if (sameColumn && b == minY) continue;
+                for (int cy=b; cy<b+16; cy++) {
+                    if (sameColumn && (cy-minY & ~15) == 0) continue;
+                    int p = slot(cx,cy,cz);
+                    clear(p);
+                    pending.set(p);
+                    edits.clear(p);
+                }
+            }
+        }
+        minX = a;
+        minY = b;
+        minZ = c;
+    }
+
+    // Slot, XZY subcell, population minus one, biome code and lava bit.
+    // A small lamp must remain identifiable next to a broad lava sheet.
+    // Ties retain the first source in the section's native scan order.
+    void source(int j, int intensity, int id, boolean lava) {
+        if (id == 0) return;
+        int i = (j >> 2 & 3) | (j >> 4 & 12) | (j >> 6 & 48);
+        int loc = (j & 3) | (j >> 2 & 12) | (j >> 4 & 48);
+        int rank = intensity + (lava ? 0 : 16);
+        if (rank > priority[i]) {
+            priority[i] = rank;
+            result[i] = id | loc << 15 | (lava ? 1 << 30 : 0);
+        } else if ((result[i] & 32767) == id) {
+            result[i] += 1 << 21;
+        }
+    }
+
+    void beginPage() {
+        Arrays.fill(result,0);
+        Arrays.fill(priority,0);
+    }
+
+    // Reuse the exact state and biome reads of the near capture.
+    void local(int x, int y, int z, int[] climate, boolean volcanic) {
+        int p = slot(x,y,z);
+        pending.clear(p);
+        edits.clear(p);
+        if (climate == null) {
+            clear(p);
+            return;
+        }
+        if (volcanic) {
+            for (int i=0;i<64;i++) result[i] |= (climate[i]>>17 & 7) << 27;
+        }
+        publish(p);
+    }
+
+    private void reduce(ClientLevel level, int p) {
+        int y = minY + (p - minY & 15);
+        int index = level.getSectionIndexFromSectionY(y);
+        if (index < 0 || index >= level.getSectionsCount()) {
+            clear(p);
+            return;
+        }
+        int x = minX + ((p>>4) - minX & 31);
+        int z = minZ + ((p>>9) - minZ & 31);
+        var chunk = level.getChunkSource().getChunk(x,z,ChunkStatus.FULL,false);
+        if (chunk == null) {
+            clear(p);
+            return;
+        }
+        LevelChunkSection section = chunk.getSection(index);
+        boolean volcanic = level.dimension() == Level.NETHER;
+        boolean luminous = !section.hasOnlyAir() && section.maybeHas(s -> s.getLightEmission() > 0);
+        if (!volcanic && !luminous) {
+            clear(p);
+            return;
+        }
+        beginPage();
+        if (luminous) {
+            for (int j=0;j<4096;j++) {
+                var state = section.getBlockState(j & 15,j >> 8,j >> 4 & 15);
+                int intensity = state.getLightEmission();
+                if (intensity == 0) continue;
+                source(j,intensity,optics.distantSlot(state),state.is(Blocks.LAVA));
+            }
+        }
+        if (volcanic) {
+            for (int i=0;i<64;i++) {
+                var biome = section.getNoiseBiome(i & 3,i>>4,i>>2 & 3);
+                result[i] |= VoxelWorld.volcanicBiome(biome) << 27;
+            }
+        }
+        publish(p);
+    }
+
+    private void publish(int p) {
+        boolean any = false, changed = false;
+        for (int i=0;i<64;i++) {
+            any |= result[i] != 0;
+            changed |= words.get(p*STRIDE+i) != result[i];
+        }
+        if (!changed) return;
+        occupied.set(p,any);
+        words.put(p*STRIDE,result);
+        dirty.set(p);
+    }
+
+    void flush(ClientLevel level, BiConsumer<Integer,ByteBuffer> upload) {
+        long until = System.nanoTime()+650_000;
+        int steps = 0;
+        while (!ready()) {
+            int p = edits.nextSetBit(0);
+            if (p >= 0) edits.clear(p);
+            else {
+                p = pending.nextSetBit(cursor);
+                if (p < 0) p = pending.nextSetBit(0);
+                cursor = p+1;
+            }
+            pending.clear(p);
+            reduce(level,p);
+            if ((++steps & 3)==0 && System.nanoTime() >= until) break;
+        }
+        if (first) {
+            // The device may still contain the previous dimension's volume.
+            dirty.set(0,COUNT);
+            first = false;
+        }
+        for (int p=dirty.nextSetBit(0); p>=0;) {
+            int end = dirty.nextClearBit(p);
+            int offset = p * BYTES_PER_PAGE;
+            upload.accept(BASE+offset,data.slice(offset,(end-p)*BYTES_PER_PAGE));
+            p = dirty.nextSetBit(end);
+        }
+        dirty.clear();
+    }
+}

@@ -47,11 +47,7 @@ vec3 spreadLamps(uvec2 data) {
     const float decay = 212./256.;
     const float offset = (3./255.)/(1.-decay);
     float hops = log((peak+offset)/(1.+offset))/log(decay);
-    float d = .79*hops;
-    float r2 = d*d;
-    float edge = max(0.,1.-r2/196.);
-    float falloff = 2.03*edge*edge/(r2+.9);
-    return color*(falloff/peak);
+    return color*(lampFalloff(.79*hops)/peak);
 }
 
 vec3 lampEstimate(ivec3 cell,uvec2 data) {

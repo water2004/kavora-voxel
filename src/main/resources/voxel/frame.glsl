@@ -10,6 +10,7 @@ layout(std430,binding=2) readonly buffer World {
     uint lights[2048*26]; // 8³ tiles, two header words and 24 emitter positions
     uint precipitation[8192];
     uint patches[256*17]; // exposed lava faces per receiving section
+    uint quarters[1048576]; // 4 m emitter and medium summaries in a 32 x 16 x 32 section ring
 };
 layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;

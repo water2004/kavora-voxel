@@ -40,6 +40,8 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
         appearance = vec4(molten(base*base),0.);
         return appearance.rgb;
     }
+    if (kind(atPoint(p+.025*n))==0u) proximity = 0.;
+    if (proximity<1. && id!=0) fallback.rgb = brickLighting(p+.03*n,fallback.r);
     // A luminous sheet (lichen, vines) may lie within its model's
     // backing face. Only consult the air side for a tagged emitter.
     if (id==9 && emission(block)==0.) block = atPoint(p+n*.025);
@@ -47,12 +49,12 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec3 indirect = vec3(0.);
     vec4 incident = fallback;
     float ao = vertexAo;
-    if (proximity>0. && kind(atPoint(p+.025*n))!=0u) {
+    if (proximity>0.) {
         float contacts;
         vec4 light = sampleLight(p+n*.499,n,indirect,contacts);
         incident = mix(fallback,light,proximity);
         ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
-    } else proximity = 0.;
+    }
     vec3 albedo = base*base;
     DryMaterial mat = dryMaterial(id,albedo);
     film = moisten(p,n,id,albedo,mat);
@@ -64,6 +66,16 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     Highlight h = Highlight(ns,v,mat.f0,r*r*r*r);
     Lighting field = incidentLight(block,p,n,incident,indirect,ao,proximity,leaves,false,h);
     vec3 emission = emitted(block,albedo,proximity);
+    if (id==9 && proximity<1.) {
+        uint code = lightBrick(ivec3(floor((p-.025*n)*.25)));
+        if (brickLamp(code)==0u || lavaBrick(code)) code = lightBrick(ivec3(floor((p+.025*n)*.25)));
+        uint slotId = brickLamp(code);
+        if (slotId!=0u && !lavaBrick(code)) {
+            uint e = palette[slotId].info.z>>28;
+            uvec2 source = uvec2((7u<<24)|slotId,e<<24);
+            emission += emitted(source,albedo,1.-proximity);
+        }
+    }
 
     vec4 integral = lobe(nv,r);
     vec3 energy = reflectedFraction(integral,mat.f0);
@@ -97,7 +109,7 @@ void main() {
     vec3 n = geometricNormal(data,id,ns);
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
-    vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),solidSky(data)) : vec4(0.,0.,0.,1.);
+    vec4 fallback = id!=0 ? vec4(blockLight,0.,0.,solidSky(data)) : vec4(0.,0.,0.,1.);
     if (!terrestrial) fallback.a = inEnd ? 1. : 0.;
     vec4 appearance;
     float film;

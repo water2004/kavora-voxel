@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     static final int CELL_BYTES = 256 * PAGE_BYTES;
-    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES + LavaSurfaces.BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES + LavaSurfaces.BYTES + LightBricks.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);
@@ -54,6 +54,7 @@ public final class VoxelWorld {
     private final RainColumns rain = new RainColumns();
     private final EmitterGrid emitters = new EmitterGrid(cells);
     private final BlockOptics optics = new BlockOptics();
+    private final LightBricks bricks = new LightBricks(optics);
     private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
     private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(CELL_BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer uploadWords = uploadBytes.asIntBuffer();
@@ -97,14 +98,22 @@ public final class VoxelWorld {
         return slot(x, y, z);
     }
 
-    public void blockChanged(BlockPos pos) {
+    public boolean bricksReady() { return bricks.ready(); }
+
+    public void blockChanged(BlockPos pos, boolean emitter) {
+        if (emitter) bricks.edit(pos.getX() >> 4,pos.getY() >> 4,pos.getZ() >> 4);
         if (distant != null) distant.blockChanged(pos);
         rain.invalidate(pos.getX() >> 4, pos.getZ() >> 4);
         int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
         if (p >= 0) edits.set(p);
     }
 
+    public void chunkUnloaded(ChunkPos pos) {
+        bricks.chunk(pos.x(),pos.z(),false);
+    }
+
     public void chunkLoaded(ChunkPos pos) {
+        bricks.chunk(pos.x(),pos.z(),true);
         if (distant != null) distant.chunkLoaded(pos);
         rain.invalidate(pos.x(), pos.z());
         // The client can apply an entire packet to an existing chunk object in place.
@@ -141,6 +150,7 @@ public final class VoxelWorld {
         minX = origin(camX, minX, 64);
         minY = origin(camY, minY, 32);
         minZ = origin(camZ, minZ, 64);
+        bricks.move(minX,minY,minZ);
         var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
         boolean edited = false;
         for (int x = minX >> 4; x < (minX >> 4) + 8; x++) {
@@ -162,7 +172,10 @@ public final class VoxelWorld {
                     if (reload.get(p) || edits.get(p) || page.sky != skyLayer || resampleSky.get(p)) {
                         page.sky = skyLayer;
                         edited |= capture(p, page, sky);
-                        if (reload.get(p) || edits.get(p)) emitters.capture(p, chunk == null, upload);
+                        if (reload.get(p) || edits.get(p)) {
+                            emitters.capture(p, chunk == null, upload);
+                            bricks.local(x,y,z,chunk == null ? null : climate,level.dimension() == Level.NETHER);
+                        }
                     }
                 }
             }
@@ -189,6 +202,7 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
+        bricks.flush(level,upload);
         if (raining) rain.flush(upload);
         emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
@@ -207,7 +221,7 @@ public final class VoxelWorld {
 
     // The same quart lattice stores aerosol composition below the roof.
     // Each biome is a category. Blend physical coefficients on the GPU.
-    private static int volcanicBiome(Holder<Biome> biome) {
+    static int volcanicBiome(Holder<Biome> biome) {
         if (biome.is(Biomes.SOUL_SAND_VALLEY)) return 1;
         if (biome.is(Biomes.CRIMSON_FOREST)) return 2;
         if (biome.is(Biomes.WARPED_FOREST)) return 3;
@@ -232,6 +246,7 @@ public final class VoxelWorld {
         boolean empty = section == null || section.hasOnlyAir();
         boolean geometry = reset || edits.get(p);
         if (geometry) {
+            bricks.beginPage();
             boolean volcanic = level.dimension() == Level.NETHER;
             if (section == null) Arrays.fill(climate, volcanic ? 0 : 54 << 17);
             else for (int i = 0; i < 64; i++) {
@@ -258,6 +273,7 @@ public final class VoxelWorld {
                 int material = empty ? BlockOptics.AIR << 24 : optics.material(state);
                 material |= climate[(x >> 2) | (z & 12) | (y & 12) << 2];
                 int emission = empty ? 0 : state.getLightEmission();
+                if (emission != 0) bricks.source(j,emission,material & 32767,(material & BlockOptics.AREA) != 0);
                 packed = skyValue << 28 | emission << 24 | (reset ? 0 : current & 0xffffff);
                 if (reset || material != cells[2 * i] || (current >>> 24 & 15) != emission) {
                     cells[2 * i] = material;

@@ -26,6 +26,13 @@ float coverage(vec3 p) {
 float daylight() { return smoothstep(-.14,.2,solar.y); }
 vec3 diffuseSky() { return airDiffuse(); }
 
+float lampFalloff(float d) {
+    float r2 = d*d;
+    float edge = max(0.,1.-r2/196.);
+    return 2.03*edge*edge/(r2+.9);
+}
+
+#include "light_bricks.glsl"
 #include "field.glsl"
 
 struct Hit {
