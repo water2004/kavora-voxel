@@ -24,7 +24,7 @@ vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
     // Henyey-Greenstein g = 0.4, omitting 1/(4 pi).
     float phase = .84*pow(1.16-.8*cosine,-1.5);
     vec3 visibility = vec3(open*open);
-    if (inGrid(q)) visibility = mix(visibility,unpackUnorm4x8(beams[gridIndex(q)]).rgb,gridCoverage(q));
+    if (inGrid(q)) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,gridCoverage(q));
     vec3 beam = directLight();
     // Refractive compression of solid angle and loss at grazing incidence.
     float fresnel = .0204+.9796*pow(1.-c,5.);

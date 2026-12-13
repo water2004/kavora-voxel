@@ -17,7 +17,7 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
         if (k<.0005) continue;
         uvec2 c = voxel(base+delta);
         if (kind(c)==2u || kind(c)==0u) continue;
-        light += vec4(lampEstimate(base+delta,c),skyAccess(c))*k;
+        light += vec4(lampIrradiance(base+delta,c,n),skyAccess(c))*k;
         sum += k;
         bounce += irradianceAt(base+delta,n,skyAccess(c))*k;
     }
@@ -58,8 +58,8 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         if (h.alpha2>0.) specular = flux*shading*ggx(h,lightDir,SUN_RADIUS*SUN_RADIUS);
     }
     vec3 ambient = mix(exteriorSky(n,open),indirect,proximity)*ao;
-    vec3 localSpec;
-    vec3 local = localRadiance(p,n,light.rgb,proximity,!secondaryRay,h,localSpec);
+    vec3 localSpec = vec3(0.);
+    vec3 local = secondaryRay ? light.rgb : localRadiance(p,n,light.rgb,proximity,true,h,localSpec);
     vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
     return Lighting(irradiance+vec3(.0035),ambient,specular+localSpec);

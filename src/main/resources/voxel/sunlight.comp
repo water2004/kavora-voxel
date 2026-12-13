@@ -17,7 +17,7 @@ void main() {
             trans *= cloudLight(positionTime.xyz+(p-eye),dir,secondsNow,weather);
         }
     }
-    vec3 local = vec3(0.);
+    vec3 local = vec3(0.), first = vec3(0.);
     if (kind(data)!=0u && kind(data)!=2u) {
         vec3 center = vec3(cell)+.5;
         int tile = lightTile(center);
@@ -26,11 +26,12 @@ void main() {
             if (lights[tile]>8u) local = allLights;
             else {
                 vec3 unused;
-                local = lampRays(center,vec3(0.),true,tile,false,diffuseOnly(),unused);
-                local = mix(local,allLights,crowdCoverage(tile,center));
+                local = lampRays(center,vec3(0.),true,tile,false,diffuseOnly(),unused,first);
+                float weight = crowdCoverage(tile,center);
+                local = mix(local,allLights,weight);
+                first *= 1.-weight;
             }
         }
     }
-    lamps[gridIndex(q)] = packEnergy(local);
-    beams[gridIndex(q)] = packUnorm4x8(vec4(trans,open));
+    directCells[gridIndex(q)] = packDirect(trans,local,first);
 }

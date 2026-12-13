@@ -1,8 +1,9 @@
 // For each world-space sample, cache a collimated light transmittance and
 // E/pi for the +/- hemispheres on each axis. Never wrap across the outer edge.
 layout(std430,binding=13) buffer LightGrid {
-    uint beams[163840];
-    uint lamps[163840];
+    // Two RGB8 values. Store a signed 5:5:5 first moment in their
+    // unused high bytes. Beam transmittance and lamp energy stay distinct.
+    uvec2 directCells[163840];
     uvec2 lobes[491520];
     uvec2 draft[491520];
 };
@@ -30,8 +31,35 @@ vec3 lampEstimate(ivec3 cell,uvec2 data) {
     ivec3 q = cell-gridBase();
     vec3 distant = localFlux(data)*1.4;
     if (!inGrid(q)) return distant;
-    return mix(distant,energy(lamps[gridIndex(q)]),gridCoverage(q));
+    return mix(distant,energy(directCells[gridIndex(q)].y),gridCoverage(q));
 }
+uvec2 packDirect(vec3 trans,vec3 local,vec3 first) {
+    vec3 m = clamp(first/max(1e-6,luminance(local)),vec3(-1.),vec3(1.));
+    uvec3 s = uvec3(ivec3(round(m*15.)))&31u;
+    uint code = s.x|(s.y<<5u)|(s.z<<10u);
+    return uvec2(packUnorm4x8(vec4(trans,0.))|(code<<24u),
+                 packEnergy(local)|((code>>8u)<<24u));
+}
+
+vec3 lampMoment(uvec2 probe) {
+    int code = int((probe.x>>24u)|((probe.y>>24u)<<8u));
+    return vec3(bitfieldExtract(code,0,5),bitfieldExtract(code,5,5),bitfieldExtract(code,10,5))/15.;
+}
+
+// The grid stores the mean over 4 pi. Reconstruct the cosine response
+// as a blend between isotropic illumination and one dominant direction.
+// This preserves unit mean over all normals, including opposed emitters.
+vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
+    ivec3 q = cell-gridBase();
+    vec3 distant = localFlux(data)*1.4;
+    if (!inGrid(q)) return distant;
+    uvec2 entry = directCells[gridIndex(q)];
+    vec3 moment = lampMoment(entry);
+    float w = length(moment);
+    float gain = 1.-min(w,1.)+4.*max(0.,dot(moment,n))/max(1.,w);
+    return mix(distant,energy(entry.y)*gain,gridCoverage(q));
+}
+
 vec3 exteriorSky(vec3 n,float open) {
     return diffuseSky()*(.59+.33*n.y)*open*open;
 }

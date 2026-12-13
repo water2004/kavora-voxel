@@ -97,7 +97,8 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
     return kind(center.data)==0u ? transmission(center)*visible : vec3(0.);
 }
 
-vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out vec3 specular) {
+vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out vec3 specular,out vec3 first) {
+    first = vec3(0.);
     specular = vec3(0.);
     vec3 sum = vec3(0.);
     for (int i=0;i<8;i++) {
@@ -119,6 +120,7 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
         vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
         vec3 source = trans*pigment(emitter)*intensity;
         sum += source*factor;
+        if (isotropic) first += d*(luminance(source)*factor);
         if (h.alpha2>0.) {
             float size = kind(emitter)==2u ? .46 : kind(emitter)==7u ? .083 : .16;
             float radius2 = size*size/(r2+size*size);
@@ -136,7 +138,8 @@ vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area,Highligh
     float detail = coverage*(1.-crowdCoverage(tile,origin));
     if (detail<=0.) return estimate;
     vec3 lit = vec3(0.);
-    if (lights[tile]!=0u) lit = lampRays(origin,n,false,tile,area,h,specular);
+    vec3 unused;
+    if (lights[tile]!=0u) lit = lampRays(origin,n,false,tile,area,h,specular,unused);
     specular *= detail;
     return mix(estimate,lit,detail);
 }

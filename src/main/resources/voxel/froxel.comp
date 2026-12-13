@@ -68,7 +68,7 @@ void main() {
         }
         if (lightDir.y>.04 && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)
             trans *= cloudLight(world,lightDir,secondsNow,weather);
-        if (coarse>0.) trans = mix(trans,unpackUnorm4x8(beams[gridIndex(q)]).rgb,coarse);
+        if (coarse>0.) trans = mix(trans,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,coarse);
     } else trans = vec3(0.);
     vec3 beam = directLight();
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
