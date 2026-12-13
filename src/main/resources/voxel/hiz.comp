@@ -1,31 +1,4 @@
-// One workgroup covers 16x16 opaque pixels. Workgroup reductions build a
-// reverse-Z upper bound at four scales in a single dispatch, including odd edges.
-shared float nearest[64];
+#include "shelf.glsl"
+#include "depth_reduction.glsl"
 
-float depthTap(ivec2 p) {
-    return texelFetch(solidDepth, min(p,screen-1),0).r;
-}
-
-void main() {
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
-    ivec2 me = ivec2(gl_LocalInvocationID.xy);
-    ivec2 base = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 p = base*2;
-    float z = max(max(depthTap(p),depthTap(p+ivec2(1,0))),
-                  max(depthTap(p+ivec2(0,1)),depthTap(p+ivec2(1))));
-    imageStore(hierarchyImage,base,vec4(z));
-    int index = me.x + me.y*8;
-    nearest[index] = z;
-    ivec2 size = ivec2(gl_NumWorkGroups.xy)*8;
-    ivec2 offset = ivec2(0,size.y);
-    for (int i=1; i<=4; i*=2) {
-        barrier();
-        if (((me.x|me.y)&(i*2-1))==0) {
-            z = max(max(z,nearest[index+i]),max(nearest[index+8*i],nearest[index+9*i]));
-            // No other writer reads this invocation's entry in this reduction.
-            nearest[index] = z;
-            imageStore(hierarchyImage,offset+base/(i*2),vec4(z));
-        }
-        offset.x += size.x/(i*2);
-    }
-}
+void main() { reduceDepth(0); }

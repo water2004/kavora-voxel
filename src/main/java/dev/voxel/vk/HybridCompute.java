@@ -244,6 +244,7 @@ public final class HybridCompute implements AutoCloseable {
                         }
                     }
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    case SPAN -> kernels.run(cmd, pass, sets, (width + 31) / 32, (height + 31) / 32);
                     case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
                     case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
@@ -324,7 +325,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 7, (w + 1) / 2, (h + 1) / 2, hdr, linear);     // volume
         create(cmd, s, 10, w, h, hdr, linear);                        // HDR composite
         create(cmd, s, 16, w, h, hdr, linear);                        // opaque radiance
-        // Depth: 2x2 on top, 4x4, 8x8 and 16x16 side by side on the lower shelf.
+        // Reverse Z maxima. The rightmost free strip next to 16x16 holds 32..256.
         create(cmd, s, 18, ((w+15)/16)*8, ((h+15)/16)*12, VK_FORMAT_R32_SFLOAT, nearest);
         create(cmd, s, 20, 512, 160, hdr, linear);                    // sky environment
         create(cmd, s, 22, 128, 256, hdr, null);                      // FFT scratch

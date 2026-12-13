@@ -1,0 +1,4 @@
+#include "shelf.glsl"
+#include "depth_reduction.glsl"
+
+void main() { reduceDepth(4); }

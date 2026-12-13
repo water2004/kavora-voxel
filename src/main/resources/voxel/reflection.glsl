@@ -26,12 +26,7 @@ vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
     return transmission(h)*terrainReflection(origin,d,start,open,sigma,distanceToHit,source);
 }
 
-// Integer pixel coordinates in the packed min-distance hierarchy.
-ivec2 shelf(int lod) {
-    ivec2 size = ((screen+15)/16)*8;
-    int x = lod==2 ? 0 : lod==3 ? size.x/2 : 3*size.x/4;
-    return lod==1 ? ivec2(0) : ivec2(x,size.y);
-}
+#include "shelf.glsl"
 
 // Perspective divides map a ray to a straight NDC segment. Parameterize it
 // by the dominant pixel component, keeping reverse Z affine along the line.
@@ -53,7 +48,7 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
     vec2 advance = step(vec2(0.),delta.xy);
     vec2 inv = (advance*2.-1.)/max(abs(delta.xy),vec2(1e-6));
     float t = .65;
-    int lod = transmission ? 3 : 2;
+    int lod = 5;
     for (int i=0;i<(transmission ? 45 : 72);i++) {
         vec3 cur = start+t*delta;
         if (t>=lengthPx || any(lessThan(cur.xy,vec2(0.))) || any(greaterThanEqual(cur.xy,vec2(screen)))) break;
@@ -64,7 +59,7 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
         float zFar = min(cur.z,start.z+finish*delta.z);
         if (closest<=zFar) {
             t = max(t,finish)+.004;
-            lod = min(4,lod+1);
+            lod = min(8,lod+1);
             continue;
         }
         if (lod>0) {
