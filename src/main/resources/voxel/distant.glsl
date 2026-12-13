@@ -92,14 +92,25 @@ vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
     return mix(source,a,transmission);
 }
 
-// Keep terrain visible through the raster cutoff where the player has
-// observed more chunks. Near an unknown edge, retain the atmospheric fade.
+vec3 boundaryLight(vec3 ray) {
+    if (ray.y>=.001) return reflectedSky(ray,.0005);
+    return skyAir(ray,solar,weather);
+}
+
+// The coverage distance is measured in chunks. Use the same world-space
+// boundary for the raster cutoff, distant surfaces and reflected rays.
 float knownBeyond(vec2 localXZ,vec2 dir) {
     if (terrain.ring.z==0) return 0.;
-    ivec2 cx = (ivec2(floor(localXZ+dir*19.))+originFrame.xz)>>4;
-    if (pageAt(cx).base<0) return 0.;
-    cx = (ivec2(floor(localXZ+dir*47.))+originFrame.xz)>>4;
-    return pageAt(cx).base<0 ? .46 : 1.;
+    vec2 q = (localXZ+dir*4.+vec2(originFrame.xz-terrain.ring.xy*16))/16.+127.5;
+    if (any(greaterThan(abs(q-127.5),vec2(127.5)))) return 0.;
+    ivec2 c = min(ivec2(q),ivec2(254));
+    vec2 f = q-vec2(c);
+    vec4 v = vec4(imageLoad(ridgeImage,marginAt(c)).r,
+                  imageLoad(ridgeImage,marginAt(c+ivec2(1,0))).r,
+                  imageLoad(ridgeImage,marginAt(c+ivec2(0,1))).r,
+                  imageLoad(ridgeImage,marginAt(c+ivec2(1,1))).r);
+    float margin = mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);
+    return smoothstep(.5,3.85,margin);
 }
 
 float terrainFade(vec3 p, vec3 ray, float meters) {
@@ -126,7 +137,8 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
             surface = mix(surface,reflectedSky(reflect(d,far.n),.022+.022*weather),f);
         }
         vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
-        return mix(radiance,skyAir(d,solar,weather),terrainFade(p,d,far.t));
+        float fade = terrainFade(p,d,far.t);
+        return fade>.001 ? mix(radiance,boundaryLight(d),fade) : radiance;
     }
     source = vec3(.08,.22,.95);
     distanceToHit = -1.;

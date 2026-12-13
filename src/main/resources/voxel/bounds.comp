@@ -1,0 +1,35 @@
+#include "ridge.glsl"
+
+// Exact distance to an unobserved chunk centre, truncated at 8 chunks.
+// Load a 24x24 footprint including the halo, reduce along X then along Z.
+// Moving the camera within its current ring does not invalidate this map.
+shared int vacant[24*24];
+shared int horizontal[24*8];
+
+void main() {
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    for (int y=0;y<24;y+=8) {
+        for (int x=0;x<24;x+=8) {
+            ivec2 delta = ivec2(x,y);
+            ivec2 chunk = terrain.ring.xy-128+p+delta-8;
+            ColumnPage page = pageAtLevel(chunk,2);
+            ivec2 at = local+delta;
+            vacant[at.x+24*at.y] = page.base<0 ? 0 : 64;
+        }
+    }
+    barrier();
+    for (int y=0;y<24;y+=8) {
+        int q = local.x+8+24*(local.y+y);
+        int best = vacant[q];
+        for (int i=1;i<8;i++)
+            best = min(best,min(vacant[q-i],vacant[q+i])+i*i);
+        horizontal[local.x+8*(local.y+y)] = best;
+    }
+    barrier();
+    int q = local.x+8*(local.y+8);
+    int best = horizontal[q];
+    for (int i=1;i<8;i++)
+        best = min(best,min(horizontal[q-i*8],horizontal[q+i*8])+i*i);
+    imageStore(ridgeImage,marginAt(p),vec4(sqrt(float(best))));
+}

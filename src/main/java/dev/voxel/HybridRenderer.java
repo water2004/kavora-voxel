@@ -100,7 +100,7 @@ public final class HybridRenderer {
                 return;
             }
             try {
-                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.BYTES);
+                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.BYTES, DistantWindow.ENABLED);
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
                 LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
@@ -245,7 +245,7 @@ public final class HybridRenderer {
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skyStride);
+                ActorPass.INSTANCE.sun.depth(), skyStride, a!=prevSun);
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;

@@ -34,13 +34,13 @@ float columnGround(uvec2 data) {
 
 // The chunk remains addressable through the coarser page while a new
 // high-resolution strip is being restored from the archive.
-ColumnPage pageAt(ivec2 chunk) {
+ColumnPage pageAtLevel(ivec2 chunk,int lod) {
     ivec2 dc = chunk-terrain.ring.xy;
     int radius = max(max(dc.x,-1-dc.x),max(dc.y,-1-dc.y));
     int first = radius<32 ? 0 : radius<64 ? 1 : radius<128 ? 2 : 3;
     const ivec3 base = ivec3(0,390*4096,390*4096+70*16384);
     const ivec3 stride = ivec3(390,70,18);
-    for (int i=first;i<3;i++) {
+    for (int i=max(first,lod);i<3;i++) {
         int size = 64<<i;
         ivec2 slot = chunk & (size-1);
         int at = base[i]+stride[i]*(slot.x+size*slot.y);
@@ -50,6 +50,8 @@ ColumnPage pageAt(ivec2 chunk) {
     }
     return ColumnPage(-1,2,-32768.);
 }
+
+ColumnPage pageAt(ivec2 chunk) { return pageAtLevel(chunk,0); }
 
 uvec2 columnAt(ColumnPage page,ivec2 column) {
     ivec2 p = (column&15)>>page.lod;

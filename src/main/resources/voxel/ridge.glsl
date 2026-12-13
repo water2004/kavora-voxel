@@ -3,8 +3,12 @@
 #include "columns.glsl"
 
 // The 26.3 directional light moves in XY. The cache stores the upper
-// shadow boundary at the light-facing X edge of every one-metre column.
+// shadow boundary at the light-facing X edge of each 1, 2 or 4 metre column.
 layout(binding=47,r32f) uniform image2D ridgeImage;
+
+ivec2 marginAt(ivec2 c) {
+    return ivec2(c.x+256*(c.y&3),3072+(c.y>>2));
+}
 
 float blockerTop(uvec2 data) {
     int material = columnKind(data);
@@ -18,18 +22,28 @@ float blockerTop(uvec2 data) {
 
 float ridgeSlope(vec3 L) { return min(512.,L.y/max(.001,abs(L.x))); }
 
-ivec2 ridgeOrigin() { return (terrain.ring.xy-32)*16-originFrame.xz; }
-
 float ridgeLight(vec3 p, vec3 L, float skipX) {
-    if (terrain.ring.z==0 || p.y+float(originFrame.y)>=float(terrain.ring.w)) return 1.;
+    float h = p.y+float(originFrame.y);
+    float highest = float(terrain.ring.w);
+    if (terrain.ring.z==0 || h>=highest) return 1.;
     float signX = L.x<0. ? -1. : 1.;
     float k = ridgeSlope(L);
-    vec2 xz = p.xz+vec2(skipX*signX,0.);
-    ivec2 cell = ivec2(floor(xz))-ridgeOrigin();
-    float h = p.y+float(originFrame.y)+skipX*k;
-    if (any(greaterThanEqual(uvec2(cell),uvec2(1024)))) return 1.;
-    float gap = signX<0. ? fract(xz.x) : 1.-fract(xz.x);
-    float edge = imageLoad(ridgeImage,cell).r - gap*k;
+    vec2 xz = p.xz-vec2(terrain.ring.xy*16-originFrame.xz);
+    float edge = -32768.;
+    // Query finer pages first. The last internal cell of a coarser
+    // ring carries only the shadow reaching us from beyond that edge.
+    for (int i=0;i<3;i++) {
+        if (h+skipX*k>=highest) break;
+        float side = float(1<<i);
+        vec2 q = (xz+vec2(skipX*signX,0.))/side;
+        ivec2 cell = ivec2(floor(q))+512;
+        if (any(greaterThanEqual(uvec2(cell),uvec2(1024)))) continue;
+        float gap = signX<0. ? fract(q.x) : 1.-fract(q.x);
+        float boundary = imageLoad(ridgeImage,cell+ivec2(0,1024*i)).r;
+        edge = max(edge,boundary-(skipX+gap*side)*k);
+        if (edge>h+.11+.11*k) return 0.;
+        skipX = 512.*side-signX*xz.x-.001;
+    }
     float width = .06+.11*k;
     return smoothstep(-width,width,h+.04-edge);
 }

@@ -41,6 +41,7 @@ public final class HybridCompute implements AutoCloseable {
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
     private final int worldBytes, localBytes;
+    private final boolean horizon;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
     private ComputeKernels kernels;
@@ -49,16 +50,17 @@ public final class HybridCompute implements AutoCloseable {
     private int width, height, historyIndex;
     private StorageImage display;
     private GpuProfile profile;
-    private boolean closed, atmosphereDirty;
+    private boolean closed, atmosphereDirty, distantDirty;
 
     public static boolean supported(GpuDevice gpu) {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
     }
 
-    public HybridCompute(GpuDevice gpu, int localBytes, int distantBytes) throws IOException {
+    public HybridCompute(GpuDevice gpu, int localBytes, int distantBytes, boolean horizon) throws IOException {
         device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
         encoder = device.createCommandEncoder();
         this.localBytes = localBytes;
+        this.horizon = horizon;
         worldBytes = localBytes + distantBytes;
         kernels = new ComputeKernels(device.vkDevice(), null);
         try (MemoryStack s = MemoryStack.stackPush()) {
@@ -135,6 +137,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public void uploadDistant(int offset, ByteBuffer data) {
         upload(localBytes + offset, data);
+        distantDirty = true;
     }
 
     private int copyWorld(VkCommandBuffer cmd, MemoryStack stack) {
@@ -153,7 +156,8 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
-                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun, int skyStride) {
+                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
+                          int skyStride, boolean sunChanged) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -202,7 +206,13 @@ public final class HybridCompute implements AutoCloseable {
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
-                    case RIDGE -> kernels.run(cmd, pass, sets, 128*8, 8*8);
+                    case BOUNDS -> {
+                        if (horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
+                    }
+                    case RIDGE -> {
+                        if (horizon && (atmosphereDirty || distantDirty || sunChanged))
+                            kernels.run(cmd, pass, sets, 128*8, 24*8);
+                    }
                     case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
                     case SKYVIEW -> {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
@@ -236,7 +246,7 @@ public final class HybridCompute implements AutoCloseable {
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
             encoder.execute(cmd);
-            atmosphereDirty = false;
+            atmosphereDirty = distantDirty = false;
             historyIndex ^= 1;
             return true;
         }
@@ -306,7 +316,8 @@ public final class HybridCompute implements AutoCloseable {
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
         create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
-        create(cmd, s, 47, 1024, 1024, VK_FORMAT_R32_SFLOAT, null); // terrain light horizon
+        // Three terrain shadow boundaries, followed by 256² coverage distances.
+        create(cmd, s, 47, horizon ? 1024 : 1, horizon ? 3136 : 1, VK_FORMAT_R32_SFLOAT, null);
         // VulkanGpuSampler in 26.3 sets U/V and leaves the calloc'd W
         // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);

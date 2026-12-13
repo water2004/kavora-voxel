@@ -45,12 +45,14 @@ void main() {
         }
         vec3 lit = aerialTerrain(surface,ray,hit.t,positionTime.y);
         float fade = terrainFade(p,ray,hit.t);
-        lit = mix(lit,skyAir(ray,solar,weather),fade);
         // At altitude the observed terrain lies below the cloud deck.
         // Replace only the transmitted clear atmosphere behind the layer.
         bool throughCloud = positionTime.y>CLOUD_BASE && ray.y<0.;
         if (throughCloud) lit = max(vec3(0.),result.rgb+clear*(lit-skyAir(ray,solar,weather)));
-        float tag = throughCloud && clear<.5 ? result.a : 5.+hit.t;
+        // Blend to the sky actually seen down this ray, including the
+        // cloud layer and discs. Clear air alone cuts holes in the deck.
+        lit = mix(lit,result.rgb,fade);
+        float tag = (throughCloud && clear<.5) || fade>.5 ? result.a : 5.+hit.t;
         result = vec4(lit,tag);
         if (debugView==8) {
             vec3 label = hit.lod==0 ? vec3(.2,.76,.53) : hit.lod==1 ? vec3(1.,.62,.09) : vec3(.62,.36,1.);

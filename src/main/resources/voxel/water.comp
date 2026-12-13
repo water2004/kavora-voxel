@@ -212,8 +212,8 @@ void main() {
         hdr = aerialTerrain(hdr,ray,dist,positionTime.y);
         if (edge>0.) {
             vec2 heading = pos.xz/max(.1,horizontal);
-            float known = knownBeyond(eye.xz+heading*deltaFar.w,heading);
-            hdr = mix(hdr,skyAir(ray,solar,weather),edge*(1.-known));
+            float known = knownBeyond(eye.xz+pos.xz,heading);
+            if (known<.999) hdr = mix(hdr,boundaryLight(ray),edge*(1.-known));
         }
     }
     vec3 transmitted = (hdr*mist.a+mist.rgb)*transmissionToEye;
