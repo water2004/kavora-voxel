@@ -40,7 +40,7 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
     sky += halo * sunset * mix(vec3(1.55, 1.43, 1.20), vec3(2.65, 1.02, 0.14), dusk);
     sky += (1.0 - day) * vec3(0.091, 0.105, 0.143) * 0.014 / (1.014 + c);
     vec3 storm = mix(vec3(0.014, 0.019, 0.028), vec3(0.36, 0.397, 0.451), day);
-    return mix(sky, storm * (1.52 - y * 0.52), rain * 0.88);
+    return mix(sky, storm * (1.52 - y * 0.52), rain * 0.88) * mix(0.88, 0.31, day);
 }
 
 vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
@@ -108,24 +108,24 @@ float cloudDensity(vec3 p, float rain, float footprint) {
     float pattern = cloudNoise(vec3(p.x / 1024.0, 31.0, p.z / 1024.0), 64, false);
     mat2 twist = mat2(3, 2, -2, 3);
     vec2 plane = twist * (p.xz + p.y * vec2(0.22, 0.11));
-    float body = cloudNoise(vec3(plane.x / 1024.0, 52.0 + h * 1.3, plane.y / 1024.0), 64, true);
-    float shape = pattern * 0.40 + body * 0.60 + rain * 0.27;
-    float profile = 0.20 * h + 0.25 * h * h + 0.19 * (1.0 - smoothstep(0.0, 0.15, h));
-    float density = shape - profile - 0.507;
-    if (density <= -0.18) return 0.0;
+    float body = cloudNoise(vec3(plane.x / 1024.0, 52.0 + h * 1.06, plane.y / 1024.0), 64, true);
+    float shape = pattern * 0.43 + body * 0.57 + rain * 0.27;
+    float profile = 0.43 * h * h + 0.26 * (1.0 - smoothstep(0.0, 0.19, h));
+    float density = shape - profile - 0.564;
+    if (density <= -0.25) return 0.0;
     if (footprint < 168.0) {
-        vec3 billow = vec3(p.x, p.y * 1.28, p.z) / 64.0;
-        density += (0.22 - 0.22 * smoothstep(47.0, 168.0, footprint)) * (cloudNoise(billow, 1024, true) - 0.5);
+        vec3 billow = vec3(p.x, p.y * 1.52, p.z) * (1.0 / 64.0) + vec3(0.48, 0.0, -0.56) * body;
+        density += (0.24 - 0.24 * smoothstep(47.0, 168.0, footprint)) * (cloudNoise(billow, 1024, true) - 0.5);
     }
     if (footprint < 64.0) {
         float fine = cloudNoise(vec3(plane.x, p.y * 5.0, plane.y) / 128.0, 512, true);
-        density += 0.109 * (1.0 - smoothstep(17.0, 64.0, footprint)) * (fine - 0.5);
+        density += 0.146 * (1.0 - smoothstep(17.0, 64.0, footprint)) * (fine - 0.5);
     }
     if (footprint < 32.0) {
-        float whorl = cloudNoise(p / 16.0, 4096, true);
-        density += 0.043 * (1.0 - smoothstep(13.0, 32.0, footprint)) * (whorl - 0.5);
+        float whorl = cloudNoise(vec3(p.x + 0.2 * p.y, p.y * 0.61, p.z - 0.15 * p.y) / 8.0, 8192, true);
+        density += 0.061 * (1.0 - smoothstep(10.0, 32.0, footprint)) * (whorl - 0.5);
     }
-    return smoothstep(0.0, 0.20, density) * smoothstep(0.0, 0.07, h);
+    return smoothstep(0.0, 0.166, density) * smoothstep(0.0, 0.07, h);
 }
 
 // Sample the same advected density as the visible deck at two broad footprints.
@@ -137,6 +137,48 @@ float cloudLight(vec3 worldPos,vec3 sunDir,float time,float rain) {
     float a = cloudDensity(origin+sunDir*max(nearT,0.),rain,124.);
     float b = cloudDensity(origin+sunDir*farT,rain,164.);
     return 1.-.55*smoothstep(.045,.21,sunDir.y)*smoothstep(0.,1.4,a+b);
+}
+
+// Fit of the liquid water OPAC phase over a uniform disc with the apparent
+// solid angle of the square sun (r = 0.0299 rad). Result is per steradian.
+// The first component is single scattering. The other three parameterize
+// a positive fit of Kavora's disc-averaged, higher order solar source.
+// Compute once per ray. Changing the disc radius requires a new fit.
+vec4 cloudAngularResponse(float cosine, float lightY) {
+    float q = 1.0 - cosine;
+    float w = 1.0 + cosine;
+    vec4 power = vec4(-5.05253, -18.95255, -270.89, -1581.21 - 98377.4 * q) * q;
+    float phase = 0.000595455 + dot(vec4(0.28277, 0.422446, 3.33745, 104.231), exp(power));
+    vec2 bow = cosine + vec2(0.78997, 0.90311);
+    phase += dot(vec4(0.030357, 0.012670, 0.015966, 0.002219),
+                 exp(vec4(vec2(-338.204, -3.31662) * w, vec2(-259.67, -1774.04) * bow * bow)));
+    vec4 orders = exp(vec4(-925.192, -12.5151, -144.19, -3.80139) * q);
+    vec4 response = vec4(phase,
+                dot(orders.xy, vec2(26.2883, 0.62779)),
+                0.007293 + dot(orders.zw, vec2(0.424445, 0.187763 * (1.0 + 0.34077 * lightY))),
+                0.009001 + 0.065041 * lightY);
+    // The higher-order forward source drops as the sun approaches the horizon.
+    response.yzw *= 1.0 - 0.31 * (1.0 - smoothstep(0.025, 0.19, lightY)) * smoothstep(0.22, 0.98, cosine);
+    return response;
+}
+
+// Optical depths on a bounded ray towards the solar or lunar source.
+// Sample widths sum to the segment length, exact for a uniform medium.
+float cloudBeamDepth(vec3 p, float rho, vec3 lightDir, float rain, float footprint, bool reflection) {
+    float span = min(440.0, (220.0 - p.y) / max(0.001, lightDir.y));
+    vec3 ray = span * lightDir;
+    float a = cloudDensity(p + ray * 0.117, rain, max(footprint, 68.0));
+    float b = cloudDensity(p + ray * (reflection ? 0.60 : 0.45), rain, 172.0);
+    float density = 0.053 * rho;
+    if (reflection) density += 0.274 * a + 0.673 * b;
+    else density += 0.192 * a + 0.400 * b + 0.355 * cloudDensity(p + ray * 0.84, rain, 200.0);
+    return 0.036 * span * density;
+}
+
+float cloudBeamSource(vec4 response, float tau, float rho) {
+    vec4 atten = exp(vec4(-1.0, -0.832942, -0.286279, -0.238789) * tau
+                     - vec4(0.0, 0.0, 0.0, 0.719213 * rho));
+    return response.x * atten.x + tau * dot(response.yz, atten.yz) + response.w * (1.0 - atten.w);
 }
 
 vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
@@ -167,20 +209,24 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     float day = smoothstep(-0.15, 0.12, sun.y);
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
-    float phase = 0.37 + 0.33 * c * c + 0.093 / (1.021 - c);
+    float lightY = max(lightDir.y, 0.0);
+    vec4 response = cloudAngularResponse(c, lightY);
     float gold = 1.0 - smoothstep(0.0, 0.36, abs(sun.y));
-    vec3 beam = mix(vec3(1.92, 1.80, 1.63), vec3(2.66, 1.08, 0.15), gold)
+    vec3 beam = mix(vec3(6.4, 6.08, 5.57), vec3(5.55, 2.38, 0.46), gold)
               * smoothstep(-0.068, 0.076, sun.y);
-    beam += vec3(0.042, 0.051, 0.069) * smoothstep(0.09, 0.24, -sun.y);
+    beam += vec3(0.078, 0.093, 0.124) * smoothstep(0.09, 0.24, -sun.y);
     beam *= 1.0 - 0.93 * rain;
-    vec3 ambient = mix(vec3(0.013, 0.020, 0.035),
-                       mix(vec3(0.41, 0.47, 0.57), vec3(0.58, 0.27, 0.095), gold), day);
-    ambient *= 1.0 - 0.43 * rain;
+
+    // Diffuse transport uses complementary sky and terrain weights.
+    vec3 upper = mix(vec3(0.016, 0.026, 0.046),
+                     mix(vec3(0.45, 0.53, 0.63), vec3(0.58, 0.28, 0.10), gold), day);
+    upper *= 1.0 - 0.43 * rain;
+    vec3 lower = (upper + beam * (0.17 * lightY)) * vec3(0.198, 0.179, 0.134);
     vec3 radiance = vec3(0.0);
     float tr = 1.0;
     // All directions sample the same shells around the camera. Re-partitioning
     // the full cloud interval per ray causes visible bands near the horizon.
-    float increment = reflection ? 0.067 : 0.015;
+    float increment = reflection ? 0.053 : 0.015;
     float logStep = log2(1.0 + increment);
     float shell = exp2(floor(log2(limits.x + 380.0) / logStep) * logStep);
     for (int i = 0; i < 53; ++i) {
@@ -191,24 +237,25 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
         float farT = min(shell - 380.0, limits.y);
         float ds = farT - nearT;
         float t = (nearT + farT) * 0.5;
-        float footprint = increment * (380.0 + front);
+        float footprint = (reflection ? 0.026 : increment) * (380.0 + front);
         vec3 p = origin + t * d;
         p.y += t * t * (0.5 / radius);
         float rho = cloudDensity(p, rain, footprint);
         if (rho < 0.0002) continue;
-        float shadow = cloudDensity(p + lightDir * 38.0, rain, max(footprint, 68.0));
-        if (!reflection) shadow += 1.65 * cloudDensity(p + lightDir * 112.0, rain, 172.0);
-        else shadow *= 2.2;
-        // Single scattering and a broad, less attenuated higher-order lobe.
-        float tau = 1.38 * shadow + 0.45 * rho;
-        float source = phase * exp(-tau) + 0.34 * exp(-0.31 * tau);
-        vec3 scatter = ambient * (0.70 + 0.68 * p.y / 220.0) + beam * source;
+        float tau = cloudBeamDepth(p, rho, lightDir, rain, footprint, reflection);
+        float source = cloudBeamSource(response, tau, rho);
+        // Broader directional diffuse contribution to the upper boundary.
+        float cap = exp(-0.54 * tau);
+        float broad = (0.077 + 0.045 * c) * cap;
+        float skyWeight = clamp(0.551 + 0.269 * d.y + 0.900 * p.y / 220.0 - 0.225 * rho - 0.115 * rain, 0.0, 1.0);
+        // Limit peaks to match the stylized solar disc before bloom and TAA.
+        vec3 scatter = mix(lower, upper, skyWeight) + beam * (broad + source / (1.0 + 0.235 * source));
         float alpha = 1.0 - exp(-0.036 * ds * rho);
         radiance += tr * alpha * scatter;
         tr *= 1.0 - alpha;
         if (tr < 0.008) break;
     }
-    float visibility = exp(-limits.x * (0.000167 + 0.00019 * rain))
+    float visibility = exp(-limits.x * (0.000229 + 0.00019 * rain))
                      * (1.0 - smoothstep(5000.0, 10900.0, limits.x));
     return mix(air, radiance + tr * air, visibility)
          + (background - air) * mix(1.0, tr, smoothstep(0.005, 0.07, d.y));
