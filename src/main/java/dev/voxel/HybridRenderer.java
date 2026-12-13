@@ -177,6 +177,7 @@ public final class HybridRenderer {
         var sky = state.skyRenderState;
         var eye = camera.pos;
         var block = camera.blockPos;
+        compute.beginWorldUpdate();
         if (world == null || !world.currentModels()) {
             if (distant == null && DistantWindow.ENABLED) {
                 distant = new DistantTerrain(level);
@@ -189,6 +190,7 @@ public final class HybridRenderer {
         long revision = world.editRevision();
         world.update(level, block.getX(), block.getY(), block.getZ(), compute::upload);
 
+        compute.beginDistantUpdate();
         if (horizon != null) {
             horizon.update(world, block.getX(), block.getZ());
             if (!archiveWarning && distant.failure() != null) {
@@ -196,6 +198,8 @@ public final class HybridRenderer {
                 archiveWarning = true;
             }
         }
+
+        compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
         current.set(projection).mul(camera.viewRotationMatrix);
         current.invert(inverse);

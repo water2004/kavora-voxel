@@ -110,6 +110,18 @@ public final class HybridCompute implements AutoCloseable {
         if (profile != null) profile.end();
     }
 
+    public void beginWorldUpdate() {
+        if (profile != null) profile.beginWorld();
+    }
+
+    public void beginDistantUpdate() {
+        if (profile != null) profile.beginDistant();
+    }
+
+    public void endWorldUpdate(int pending) {
+        if (profile != null) profile.endWorld(pending);
+    }
+
     /** Stage disjoint dirty ranges immediately. Call render before the next command submission. */
     public void upload(int byteOffset, ByteBuffer data) {
         int size = data.remaining();
@@ -134,6 +146,7 @@ public final class HybridCompute implements AutoCloseable {
             copy.srcOffset(src.offset()).dstOffset(upload.offset).size(upload.size);
             vkCmdCopyBuffer(cmd, ((VulkanGpuBuffer) src.buffer()).vkBuffer(), worldBuffer, copy);
             bytes += upload.size;
+            if (profile != null && upload.offset >= localBytes) profile.distantBytes += upload.size;
         }
         uploads.clear();
         return bytes;

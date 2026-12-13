@@ -33,6 +33,9 @@ final class GpuProfile extends VulkanQueryPool {
     private int sequence, base = -1, width, height, uploaded;
     private long persistent, cpuBegin, interval;
     private boolean rendered, closed;
+    private long worldStart, localTime, distantTime;
+    private int pending;
+    int distantBytes;
 
     static GpuProfile open(VulkanDevice device) {
         if (!Boolean.getBoolean("voxel.profile")) return null;
@@ -85,7 +88,8 @@ final class GpuProfile extends VulkanQueryPool {
         csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
         for (Pass pass : Pass.ORDER) csv.print(pass.name + "_ms,");
         csv.println("copy_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
-            + "driver_local_usage_bytes,driver_local_budget_bytes,isolated");
+            + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
+            + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");
     }
 
     void begin() {
@@ -101,6 +105,24 @@ final class GpuProfile extends VulkanQueryPool {
         base = slot * MARKS;
         vkResetQueryPool(device.vkDevice(), vkQueryPool(), base + 1, MARKS - 2);
         device.createCommandEncoder().writeTimestamp(this, base);
+    }
+
+    // CPU intervals include client extraction, recoloring and upload
+    // staging. Archive compression and disk I/O run on their own thread.
+    void beginWorld() {
+        worldStart = System.nanoTime();
+        distantBytes = 0;
+    }
+
+    void beginDistant() {
+        long now = System.nanoTime();
+        localTime = now - worldStart;
+        worldStart = now;
+    }
+
+    void endWorld(int pending) {
+        this.pending = pending;
+        distantTime = System.nanoTime() - worldStart;
     }
 
     void mark(VkCommandBuffer cmd, int id) {
@@ -138,7 +160,8 @@ final class GpuProfile extends VulkanQueryPool {
             return;
         }
         var row = new Row(sequence, System.currentTimeMillis(), System.getProperty("voxel.scene", "game"),
-            width, height, interval, System.nanoTime() - cpuBegin, uploaded, persistent);
+            width, height, interval, System.nanoTime() - cpuBegin, uploaded, persistent,
+            localTime, distantTime, distantBytes, pending);
         encoder.queueForDestroy(() -> {
             inFlight[slot] = false;
             if (!closed) write(offset, row);
@@ -146,7 +169,7 @@ final class GpuProfile extends VulkanQueryPool {
     }
 
     private record Row(int id, long ms, String scene, int width, int height, long interval, long record,
-                       int uploadBytes, long ownedBytes) {}
+                       int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending) {}
 
     private void write(int offset, Row row) {
         var ticks = getValues(offset, MARKS);
@@ -185,9 +208,12 @@ final class GpuProfile extends VulkanQueryPool {
             long delta = (ticks[i].getAsLong() - ticks[i - 1].getAsLong()) & validMask;
             millis(delta * periodMs);
         }
-        csv.println(line.append(',').append(row.uploadBytes).append(',').append(row.ownedBytes)
+        line.append(',').append(row.uploadBytes).append(',').append(row.ownedBytes)
             .append(',').append(allocated).append(',').append(reserved)
-            .append(',').append(heapUsage).append(',').append(heapBudget).append(',').append(isolated));
+            .append(',').append(heapUsage).append(',').append(heapBudget).append(',').append(isolated);
+        millis(row.localTime * 1e-6);
+        millis(row.distantTime * 1e-6);
+        csv.println(line.append(',').append(row.distantBytes).append(',').append(row.pending));
         if (row.id % 32 == 0) csv.flush();
     }
 
