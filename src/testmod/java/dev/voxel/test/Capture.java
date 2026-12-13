@@ -48,6 +48,7 @@ public final class Capture {
             if (mc.gui.overlay() != null || mc.level != null) return;
             scenes = switch (MODE) {
                 case "smoke" -> new Scene[]{Scene.DAYLIGHT, Scene.WATER, Scene.TORCH};
+                case "survey" -> Arrays.copyOfRange(Scene.values(),Scene.HEADLAND.ordinal(),Scene.AERIE.ordinal()+1);
                 case "inlet" -> new Scene[]{Scene.PRISM, Scene.BAFFLE, Scene.APERTURE, Scene.CABIN,
                     Scene.GLIDE, Scene.RAINDECK, Scene.PINES, Scene.DUSK};
                 case "full" -> Scene.values();

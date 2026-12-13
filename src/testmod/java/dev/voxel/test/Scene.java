@@ -44,6 +44,24 @@ enum Scene {
     FLIGHT(-418, 96, -478, -56, 17, 3000),
     OCEAN(6, 64, -76, -78, 3, 23500),
 
+    // Scouted via seed 57 base terrain columns and structure bounds.
+    HEADLAND(-1471, 65, -2945, -71, -7, 23880),
+    LAGOON(-3655, 64, -124, 102, 0, 12300),
+    FEN(-4208, 63.6, -3676, -102, 1, 23650),
+    COPPER(1546, 63.7, 1656, 67, 0, 11700),
+    SHAFTS(-3907, 66.5, -3798, -104, -8, 680),
+    BLOSSOM(-1744, 104, -522, 57, -3, 9850),
+    BLUETS(2362, 102.8, 715, -73, 5, 9200),
+    BAMBOO(1953, 98.8, -1076, 118, -10, 10850),
+    BELLS(-1857, 112, -419, -122, 17, 23870),
+    CIRQUE(5554, 217, 4034, -138, 1, 10820),
+    VAULT(2582, -47, 3011, 162, 12, 6000),
+    VENT(-1294, -52, -328, -172, 15, 6000),
+    ARCADES(793, 47, -755, 48, 3, 6000),
+    CRIMSON(513, 38, -200, 115, 1, 6000),
+    WARPED(442, 38, -641, 22, 6, 6000),
+    AERIE(1358, 119, -1780, -173, 3, 6000),
+
     BACKLIGHT(-444, 81, -462, 103, -13, 11200),
     SUNPATH(-402, 64, -366, 106, 0, 12370),
 
@@ -89,8 +107,8 @@ enum Scene {
 
     ResourceKey<Level> dimension() {
         return switch (this) {
-            case NETHER -> Level.NETHER;
-            case END -> Level.END;
+            case NETHER, ARCADES, CRIMSON, WARPED -> Level.NETHER;
+            case END, AERIE -> Level.END;
             default -> Level.OVERWORLD;
         };
     }
