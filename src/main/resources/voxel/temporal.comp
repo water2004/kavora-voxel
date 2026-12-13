@@ -30,11 +30,17 @@ void main() {
     // History lives at unjittered output centres. Cancel the two raster
     // sample offsets before evaluating velocity or filtering the old image.
     vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),texelFetch(depthTex,p,0).r);
-    bool sky = current.w<0. || current.w>=8192.;
+    bool sky = current.w<0.;
     if (!sky && current.w>=5.) pos = normalize(pos)*max(.01,current.w-5.);
     bool actor = current.w==.5;
     bool liquid = current.w>1.5;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
+    if (current.w < -1.) {
+        // Use the same temporal reconstruction as geometry, with the
+        // cloud extinction centroid and the previous advected position.
+        before = normalize(pos)*(4096./(-1.-current.w))+deltaFar.xyz;
+        before.xz -= CLOUD_WIND*timing.z;
+    }
     bool tracked = actor && previousActorPosition(p,before);
     float optical = 1.;
     if (liquid && current.w<4. && (dot(deltaFar.xyz,deltaFar.xyz)>1e-10 || timing.z>0.))

@@ -133,11 +133,6 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     return reflected+bed+(1.-fresnel)*scatter;
 }
 
-vec3 background(vec2 uv,vec3 ray) {
-    vec4 sky = textureLod(volumeTex,uv,0.);
-    return sky.w>.0005 ? sky.rgb/sky.w : fastSky(ray,solar,weather);
-}
-
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
@@ -148,8 +143,8 @@ void main() {
     vec3 ray = pos/dist;
     vec4 mist = fogAt(uv,z<=0. ? 124. : dist);
     if (z<=0.) {
-        vec3 sky = background(uv,ray)*mist.a+mist.rgb;
-        imageStore(lightImage,p,vec4(sky,-1.));
+        vec4 sky = texelFetch(opaqueLightTex,p,0);
+        imageStore(lightImage,p,vec4(sky.rgb*mist.a+mist.rgb,sky.a));
         return;
     }
 
@@ -205,10 +200,6 @@ void main() {
             q = eye+pos;
             n = vec3(0.,1.,0.);
             mist = fogAt(uv,dist);
-            if (openSky) {
-                vec4 env = environment(ray);
-                hdr = env.rgb+env.a*(skyDiscs(ray,solar,weather)+nightDetails(ray,solar,weather));
-            }
         }
         if (water) {
             uvec2 above = atPoint(q+vec3(0,.4,0));
@@ -216,7 +207,6 @@ void main() {
         } else if (!throughPane) {
             // Composite one thin transmitting surface over the lit opaque background.
             vec3 background = texelFetch(solidColor,p,0).rgb;
-            if (texelFetch(solidDepth,p,0).r<=0.) hdr = fastSky(ray,solar,weather);
             float alpha = id!=0 ? max(base.a,.02) : .6;
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
             uvec2 lamp = atPoint(q+n*.07);
@@ -249,7 +239,7 @@ void main() {
         // Narrow bright frames and dominant reflections remain attached to
         // the pane. Clear patches follow the transmitted receiver instead.
         bool anchor = base.a>.65 || luminance(paneLight)>luminance(transmitted);
-        endpoint = anchor ? 4. : openSky ? 8192. : 5.+min(dist,4096.);
+        endpoint = anchor ? 4. : openSky ? opaque.a : 5.+min(dist,4096.);
     }
     imageStore(lightImage,p,vec4(transmitted+paneLight,endpoint));
 }

@@ -7,7 +7,6 @@ const float CLOUD_EXTINCTION = .023;
 const float CLOUD_BIAS = 470.;
 const float CLOUD_STEP = .024;
 const float CLOUD_RANGE = 24000.;
-const vec2 CLOUD_WIND = vec2(8.,3.);
 
 // The game supplies both XZ and seconds modulo 65536. Every phase is periodic
 // over that interval, even when crossing negative block coordinates.

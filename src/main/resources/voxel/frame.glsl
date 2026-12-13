@@ -28,6 +28,9 @@ layout(binding=6,rgba8) uniform writeonly image2D displayImage;
 layout(binding=7,rgba16f) uniform writeonly image2D volumeImage;
 layout(binding=8) uniform sampler2D volumeTex;
 layout(binding=9) uniform sampler2D solidDepth;
+// VOLUME borrows the upper-left quarter for sky coverage and depth
+// moments. LIGHTING consumes them before WATER fills the full image.
+const vec2 CLOUD_WIND = vec2(8.,3.);
 layout(binding=10,rgba16f) uniform writeonly image2D lightImage;
 layout(binding=11) uniform sampler2D lightTex;
 layout(binding=12) uniform sampler2D solidColor;

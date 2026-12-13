@@ -6,11 +6,18 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,imageSize(volumeImage)))) return;
     vec2 uv = (vec2(p)+.5)/vec2(imageSize(volumeImage));
-    vec4 depths = textureGather(depthTex,(vec2(p)*2.+1.)/vec2(screen),0);
+    vec4 depths = textureGather(solidDepth,(vec2(p)*2.+1.)/vec2(screen),0);
     if (all(greaterThan(depths,vec4(0.)))) {
         imageStore(volumeImage,p,vec4(0.));
+        imageStore(lightImage,p,vec4(0.));
         return;
     }
     vec3 ray = normalize(reconstruct(uv,1.));
-    imageStore(volumeImage,p,vec4(renderSky(ray,solar,positionTime.xyz,secondsNow,weather),1.));
+    float distanceMeters;
+    vec4 clouds = cloudySky(ray,solar,positionTime.xyz,secondsNow,weather,false,distanceMeters);
+    // Pointing at a clear patch leaves the endpoint at infinity. Weight
+    // parallax by foreground opacity when two depth layers overlap.
+    float invDepth = distanceMeters>0. ? (1.-clouds.a)/max(.1,distanceMeters) : 0.;
+    imageStore(volumeImage,p,clouds);
+    imageStore(lightImage,p,vec4(1.,4096.*invDepth,0.,0.));
 }
