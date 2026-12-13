@@ -20,6 +20,14 @@ final class BlockOptics {
     final OpticalPalette palette = new OpticalPalette();
     private final IdentityHashMap<BlockState, Integer> cache = new IdentityHashMap<>();
 
+    // A pathological archive can contain many more block states than
+    // the active volume. Keep at least three quarters of the IDs available
+    // to nearby geometry and use per-column colour for any overflow.
+    int distantSlot(BlockState state) {
+        if (!palette.hasDistantSpace() && !cache.containsKey(state)) return 0;
+        return material(state) & 0x7fff;
+    }
+
     int material(BlockState state) {
         if (state.isAir()) return AIR << 24;
         Integer material = cache.get(state);

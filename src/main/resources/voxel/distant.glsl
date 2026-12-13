@@ -1,4 +1,5 @@
 #include "ridge.glsl"
+#include "atlas.glsl"
 
 vec3 unpackTerrain(uint color) {
     return vec3((color>>11)&31u,(color>>5)&63u,color&31u) / vec3(31.,63.,31.);
@@ -8,11 +9,24 @@ bool columnWater(TerrainHit hit) {
     return hit.lower ? int(hit.data.x)<0 : columnKind(hit.data)==3;
 }
 
-vec3 terrainAlbedo(TerrainHit hit, vec3 p) {
+vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     float y = p.y+float(originFrame.y);
-    bool floorLayer = hit.lower || (columnDrop(hit.data)==0. && y<columnTop(hit.data)-1.1);
+    bool floorLayer = hit.lower || (columnDrop(hit.data)==0. && y<columnTop(hit.data)-1.);
     vec3 base = unpackTerrain(floorLayer ? hit.data.y>>16 : hit.data.y);
-    return base*base;
+    uint id = floorLayer ? hit.materials>>16 : hit.materials&65535u;
+    if (id==0u) return base*base;
+    // Tint was measured on the upward-facing sprite. Preserve it for
+    // the grass overlay, with the original untinted dirt showing through.
+    float grey = float(palette[id].info.x>>24)/255.;
+    vec3 tint = clamp(base/max(.04,grey),vec3(0.),vec3(1.));
+    float pitch = 2.*length(inverseVP[1].xyz)/float(screen.y);
+    float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));
+    float lod = clamp(log2(max(1.,16.*span)),0.,4.);
+    vec3 uv = fract(p-hit.n*.0005);
+    vec4 texel = blockFace(id,faceIndex(hit.n),uv,lod,tint);
+    float coverage = smoothstep(.04,.6,texel.a);
+    vec3 color = mix(base,texel.rgb,coverage);
+    return color*color;
 }
 
 // Shared lighting for a camera hit or an off-screen reflection. Return
@@ -33,7 +47,6 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     bool overhead = hit.lower && columnDrop(hit.data)>thickness;
     float open = overhead ? .58 : leaves ? .69 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
-    vec3 pigment = terrainAlbedo(hit,p);
     if (water) {
         float depth = hit.lower ? 32. : max(.5,columnDrop(hit.data)-1./9.);
         float path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
@@ -44,6 +57,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
         vec3 body = mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
         return body;
     }
+    vec3 pigment = terrainAlbedo(hit,p,ray);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += (vec3(.22)+3.*pigment)*sqrt(pigment);
     return lit;

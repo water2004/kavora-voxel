@@ -19,6 +19,7 @@ struct TerrainHit {
     uvec2 data;
     int lod;
     bool lower;
+    uint materials;
 };
 
 int columnKind(uvec2 data) { return int(data.x>>16)&7; }
@@ -37,8 +38,8 @@ ColumnPage pageAt(ivec2 chunk) {
     ivec2 dc = chunk-terrain.ring.xy;
     int radius = max(max(dc.x,-1-dc.x),max(dc.y,-1-dc.y));
     int first = radius<32 ? 0 : radius<64 ? 1 : radius<128 ? 2 : 3;
-    const ivec3 base = ivec3(0,262*4096,262*4096+70*16384);
-    const ivec3 stride = ivec3(262,70,18);
+    const ivec3 base = ivec3(0,390*4096,390*4096+70*16384);
+    const ivec3 stride = ivec3(390,70,18);
     for (int i=first;i<3;i++) {
         int size = 64<<i;
         ivec2 slot = chunk & (size-1);
@@ -54,6 +55,12 @@ uvec2 columnAt(ColumnPage page,ivec2 column) {
     ivec2 p = (column&15)>>page.lod;
     int start = page.base+(page.lod<2 ? 6 : 2);
     return terrain.pages[start+p.x+p.y*(16>>page.lod)];
+}
+
+uint columnMaterials(ColumnPage page,ivec2 column) {
+    if (page.lod!=0) return 0u;
+    int i = (column.x&15)+16*(column.y&15);
+    return terrain.pages[page.base+262+(i>>1)][i&1];
 }
 
 float columnCeiling(ColumnPage page,ivec2 column) {
@@ -110,7 +117,7 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
 }
 
 TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) {
-    TerrainHit miss = TerrainHit(-1.,vec3(0.),uvec2(0),0,false);
+    TerrainHit miss = TerrainHit(-1.,vec3(0.),uvec2(0),0,false,0u);
     float highest = float(terrain.ring.w);
     if (terrain.ring.z==0 || highest<=-32768.) return miss;
     float startY = origin.y+float(originFrame.y);
@@ -170,7 +177,7 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
                         uvec2 data = columnAt(page,col);
                         float hit; vec3 n; bool lower;
                         if (columnKind(data)>1 && columnHit(data,face,startY,1./dy,t,end,hit,n,lower))
-                            return TerrainHit(hit,n,data,page.lod,lower);
+                            return TerrainHit(hit,n,data,page.lod,lower,columnMaterials(page,col));
                     }
                 }
             }

@@ -48,8 +48,10 @@ final class OpticalPalette {
         uploaded = count;
     }
 
+    boolean hasDistantSpace() { return count < CAPACITY/4; }
+
     int filter(int material) {
-        return data.getInt((material & 0x7fff) * STRIDE);
+        return data.getInt((material & 0x7fff) * STRIDE) & 0xffffff;
     }
 
     int append(BlockState state, int optical) {
@@ -57,11 +59,12 @@ final class OpticalPalette {
         if (kind == BlockOptics.AIR || count == CAPACITY) return kind << 24;
         int id = count++;
         int start = id * STRIDE;
-        data.putInt(start, optical & 0xffffff);
+        int upGrey = 255;
         var client = Minecraft.getInstance();
         var model = models.get(state);
         var fallback = model.particleMaterial().sprite();
         BakedQuad[] faces = new BakedQuad[6];
+        TextureAtlasSprite overlay = null;
         if (state.is(Blocks.WATER) || state.is(Blocks.LAVA)) {
             fallback = client.getModelManager().getFluidStateModelSet().get(state.getFluidState()).stillMaterial().sprite();
         } else {
@@ -71,7 +74,10 @@ final class OpticalPalette {
                 for (int i = 0; i <= 6; i++) {
                     for (var q : part.getQuads(i == 6 ? null : FACES[i])) {
                         int f = q.direction().get3DDataValue();
-                        if (faces[f] == null || area(q) > area(faces[f])) faces[f] = q;
+                        if (kind == BlockOptics.SOLID && state.is(Blocks.GRASS_BLOCK) && f >= 2
+                                && q.materialInfo().isTinted()) {
+                            overlay = q.materialInfo().sprite();
+                        } else if (faces[f] == null || area(q) > area(faces[f])) faces[f] = q;
                     }
                 }
             }
@@ -93,10 +99,19 @@ final class OpticalPalette {
             data.putInt(start + 16 + f * 8, uv(sprite.getU0(), sprite.getV0()));
             data.putInt(start + 20 + f * 8, uv(sprite.getU1(), sprite.getV1()));
             int rgb = averageFor(sprite);
+            if (f == 1) upGrey = ((rgb & 255) + 2*(rgb >> 8 & 255) + (rgb >> 16 & 255)) >> 2;
             r += (rgb & 255) * (factor & 255);
             g += (rgb >> 8 & 255) * (factor >> 8 & 255);
             b += (rgb >> 16 & 255) * (factor >> 16 & 255);
         }
+        // Full solid cubes need no intersection boxes. Reuse the first
+        // two words for the tinted side overlay where the model has one.
+        if (overlay != null) {
+            flags |= 1 << 27;
+            data.putInt(start + 64, uv(overlay.getU0(), overlay.getV0()));
+            data.putInt(start + 68, uv(overlay.getU1(), overlay.getV1()));
+        }
+        data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
         data.putInt(start + 8, flags);
         data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16);

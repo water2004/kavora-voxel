@@ -72,7 +72,12 @@ public final class VoxelWorld {
         return optics.palette.models == net.minecraft.client.Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     }
 
-    OpticalPalette distantPalette() { return optics.palette; }
+    BlockOptics distantOptics() { return optics; }
+
+    /** Both resident voxels and observed terrain can append model entries. */
+    public void uploadPalette(BiConsumer<Integer, ByteBuffer> upload) {
+        optics.palette.flush(upload);
+    }
 
     public int minX() { return minX; }
     public int minY() { return minY; }
@@ -178,7 +183,6 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
-        optics.palette.flush(upload);
         emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
 

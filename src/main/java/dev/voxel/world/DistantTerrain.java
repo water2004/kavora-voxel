@@ -19,7 +19,7 @@ import static dev.voxel.world.DistantStore.*;
 public final class DistantTerrain implements AutoCloseable {
     public interface Sink {
         /** Contents are borrowed until this call returns. Ignore coordinates outside the GPU window. */
-        void chunk(int chunkX, int chunkZ, int[] words);
+        void chunk(int chunkX, int chunkZ, int[] words, int[] materials);
         /** A new baked model set requires recoloring resident chunks. Clear and re-request the window. */
         default void reset() {}
     }
@@ -32,6 +32,7 @@ public final class DistantTerrain implements AutoCloseable {
     private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
     private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
     private final int[] output = new int[DistantColumns.WORDS];
+    private final int[] materials = new int[256];
     private DistantModels models;
     private DistantSurface scan;
     private DistantChunk coloring;
@@ -123,13 +124,13 @@ public final class DistantTerrain implements AutoCloseable {
 
     private boolean publish(long key, DistantChunk snapshot, Sink sink, long deadline) {
         int x = x(key), z = z(key);
-        if (!models.color(snapshot, x, z, output, deadline)) {
+        if (!models.color(snapshot, x, z, output, materials, deadline)) {
             colorKey = key;
             coloring = snapshot;
             return false;
         }
         coloring = null;
-        sink.chunk(x, z, output);
+        sink.chunk(x, z, output, materials);
         return true;
     }
 
@@ -137,9 +138,9 @@ public final class DistantTerrain implements AutoCloseable {
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
         long deadline = System.nanoTime() + 600_000;
-        if (models == null || models.palette != local.distantPalette()) {
+        if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
-            models = new DistantModels(level, local.distantPalette());
+            models = new DistantModels(level, local.distantOptics());
             int radius = Math.min(36, Minecraft.getInstance().options.getEffectiveRenderDistance() + 3);
             bootstrapX = (cameraX >> 4) - radius;
             bootstrapZ = (cameraZ >> 4) - radius;

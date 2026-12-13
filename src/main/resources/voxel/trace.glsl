@@ -37,27 +37,12 @@ vec3 transmission(Hit h) {
     return h.wet>0. ? h.trans*exp(-WATER_EXTINCTION*h.wet) : h.trans;
 }
 
-// Direction.get3DDataValue: down, up, north, south, west, east. Reflect the
-// dominant quad's orientation and keep bilinear filtering inside its sprite.
+#include "atlas.glsl"
+
 vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float lod) {
     uint id = slot(v);
     if (id==0u) return vec4(.5,.5,.5,1.);
-    int face = abs(normal.y)>.5 ? int(normal.y>0.) :
-        abs(normal.z)>.5 ? 2+int(normal.z>0.) : 4+int(normal.x>0.);
-    uvec4 pair = palette[id].uv[face>>1];
-    uvec2 packed = (face&1)==0 ? pair.xy : pair.zw;
-    vec2 lo = unpackUnorm2x16(packed.x);
-    vec2 hi = unpackUnorm2x16(packed.y);
-    vec2 f = face<2 ? local.xz : face<4 ? local.xy : local.zy;
-    uint flags = palette[id].info.z >> (4+face*3);
-    if ((flags&1u)!=0u) f=f.yx;
-    if ((flags&2u)!=0u) f.x = 1.-f.x;
-    if ((flags&4u)!=0u) f.y = 1.-f.y;
-    vec2 margin = min((hi-lo)*.5,vec2(.51*exp2(ceil(lod)))/textureSize(blockAtlas,0));
-    vec4 rgba = textureLod(blockAtlas,clamp(mix(lo,hi,f),lo+margin,hi-margin),lod);
-    uint tint = palette[id].info.y;
-    if (((tint>>(24+face))&1u)!=0u) rgba.rgb *= unpackUnorm4x8(tint).rgb;
-    return rgba;
+    return blockFace(id,faceIndex(normal),local,lod,unpackUnorm4x8(palette[id].info.y).rgb);
 }
 
 // Intersect the cached outline inside the DDA interval, including internal

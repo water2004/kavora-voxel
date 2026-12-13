@@ -32,7 +32,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     // Maxima are in integral metres. The last level has one column per
     // 4x4 footprint so the intermediate maxima are redundant there.
     static int pageBytes(int level) {
-        return 16 + (level < 2 ? 32 : 0) + (2048 >> (2*level));
+        return 16 + (level < 2 ? 32 : 0) + (2048 >> (2*level)) + (level==0 ? 1024 : 0);
     }
 
     static int offset(int level, int x, int z) {
@@ -134,7 +134,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     }
 
     @Override
-    public void chunk(int x, int z, int[] words) {
+    public void chunk(int x, int z, int[] words, int[] materials) {
         int first = detail(x >> 4,z >> 4,centerX,centerZ);
         if (first == LEVELS) return;
         int highest = EMPTY;
@@ -161,6 +161,9 @@ public final class DistantWindow implements DistantTerrain.Sink {
             }
             if (level < first) continue;
             data.put(level == 2 ? 4 : 12, source, 0, DistantColumns.WORDS >> (level*2));
+            // The metre ring retains the two optical palette indices.
+            // Coarse pages use only their spatially averaged sRGB colours.
+            if (level == 0) data.put(12 + DistantColumns.WORDS, materials);
             upload.accept(offset(level,x,z),page.clear().limit(pageBytes(level)));
             pages++;
         }

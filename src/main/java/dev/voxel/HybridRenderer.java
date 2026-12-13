@@ -199,6 +199,7 @@ public final class HybridRenderer {
             }
         }
 
+        world.uploadPalette(compute::upload);
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
         current.set(projection).mul(camera.viewRotationMatrix);

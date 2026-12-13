@@ -36,10 +36,10 @@ import static dev.voxel.world.DistantColumns.*;
 
 /** One baked-model epoch. Stored block properties and biome names survive atlas repacks. */
 final class DistantModels implements DistantSurface.Source {
-    private record Style(int fixed, int abgr, BlockState state, Biome biome, BlockTintSource tint) {
-        static Style constant(int color) { return new Style(color, 0, null, null, null); }
+    private record Style(int fixed, int slot, int abgr, BlockState state, Biome biome, BlockTintSource tint) {
+        static Style constant(int color, int slot) { return new Style(color, slot, 0, null, null, null); }
     }
-    private static final Style MISSING = Style.constant(0x8410);
+    private static final Style MISSING = Style.constant(0x8410, 0);
     private final Registry<Biome> biomes;
     private final IdentityHashMap<BlockState, Integer> shapes = new IdentityHashMap<>();
     private final LinkedHashMap<Long, String> names = new LinkedHashMap<>(256, .75f, true);
@@ -48,11 +48,14 @@ final class DistantModels implements DistantSurface.Source {
     private final Style[] table = new Style[513];
     private final int[] colors = new int[513];
     private int nextStyle = 1;
-    final OpticalPalette palette;
+    private final int[] slots = new int[513];
+    final BlockOptics optics;
+    private final OpticalPalette palette;
     private LevelChunk chunk;
 
-    DistantModels(ClientLevel level, OpticalPalette palette) {
-        this.palette = palette;
+    DistantModels(ClientLevel level, BlockOptics optics) {
+        this.optics = optics;
+        this.palette = optics.palette;
         biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
     }
 
@@ -119,13 +122,14 @@ final class DistantModels implements DistantSurface.Source {
     void discard() { nextStyle = 1; }
 
     /** Defer remaining model work on high-diversity chunks until the next frame. */
-    boolean color(DistantChunk snapshot, int cx, int cz, int[] dst, long deadline) {
+    boolean color(DistantChunk snapshot, int cx, int cz, int[] dst, int[] materials, long deadline) {
         while (nextStyle < snapshot.materials.length) {
             int i = nextStyle++;
             String name = snapshot.materials[i];
             Style style = styles.get(name);
             table[i] = style == null ? remember(name, resolve(name)) : style;
             colors[i] = table[i].fixed;
+            slots[i] = table[i].slot;
             if (style == null && System.nanoTime() - deadline >= 0) return false;
         }
         discard();
@@ -141,6 +145,7 @@ final class DistantModels implements DistantSurface.Source {
             }
             dst[i] = geometry;
             dst[i + 1] = top | lower << 16;
+            materials[i>>1] = slots[pair & 65535] | slots[pair >>> 16] << 16;
         }
         return true;
     }
@@ -195,13 +200,14 @@ final class DistantModels implements DistantSurface.Source {
                 if (best.materialInfo().isTinted()) tint = client.getBlockColors().getTintSource(state, best.materialInfo().tintIndex());
             }
         }
-        Style style = new Style(-1, palette.averageFor(sprite), state, biome, tint);
+        int slot = optics.distantSlot(state);
+        Style style = new Style(-1, slot, palette.averageFor(sprite), state, biome, tint);
         // Vanilla foliage, water and ordinary grass are constant within one biome.
         // Preserve the position-dependent swamp grass noise and arbitrary custom tint sources.
         if (tint == null || state.getBlock() instanceof LeavesBlock
                 || (state.is(Blocks.GRASS_BLOCK) && biome.getSpecialEffects().grassColorModifier()
                         != BiomeSpecialEffects.GrassColorModifier.SWAMP)) {
-            style = Style.constant(rgb565(style, 0, 0, 0));
+            style = Style.constant(rgb565(style, 0, 0, 0), slot);
         }
         return style;
     }
