@@ -36,13 +36,16 @@ void main() {
     float s = solar.y;
     float gain = exp2(imageLoad(meter,ivec2(0)).x);
     float warmth = smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
-    // Warm the exposed sky and lit midtones while keeping skylit
-    // shadows cool. Desaturate the hottest highlights gradually.
-    float Y = luminance(color)*gain;
-    float key = Y/(Y+.046);
-    vec3 tint = mix(vec3(-.44,-.06,.36),vec3(1.29,-.09,-1.88),key);
-    vec3 wb = exp2((tint-smoothstep(-1.7,1.2,log2(max(Y,1e-6)))*vec3(1.27,1.10,.29))*warmth);
-    vec3 mapped = film(color*gain*wb);
+    // Grade the chromaticity of the exposed light. A cool sky reflected
+    // in water should not acquire the orange cast of a solar reflection.
+    vec3 x = color*gain;
+    float Y = luminance(x);
+    float warm = smoothstep(-.14,.25,(x.r-x.b)/max(.01,x.r+x.b));
+    vec3 direct = mix(vec3(-.32,.035,.25),vec3(1.30,-.045,-1.82),Y/(Y+.049));
+    vec3 ambient = mix(vec3(-.32,.18,.13),vec3(.45,.51,-.52),Y/(Y+.055));
+    vec3 tint = mix(ambient,direct,warm);
+    vec3 wb = exp2((tint-warm*smoothstep(-1.7,1.2,log2(max(Y,1e-6)))*vec3(1.27,1.10,.29))*warmth);
+    vec3 mapped = film(x*wb);
     mapped = mix(vec3(luminance(mapped)),mapped,.994);
     mapped *= 1.-.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
