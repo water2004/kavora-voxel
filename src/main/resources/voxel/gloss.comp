@@ -5,44 +5,41 @@
 #include "distant.glsl"
 #include "reflection.glsl"
 
-// Read only view-independent radiance along a reflected ray. Neither
-// direct highlights nor the glossy result can feed a second reflection.
+// The sky image is dead after HORIZON. Reuse it to trace a half-rate
+// incident field before applying the receiver's material at full resolution.
+// No camera highlights or secondary reflected images appear in screen hits.
 void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(p,screen))) return;
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(tile,imageSize(volumeImage)))) return;
+    ivec2 p = tile*2;
     float z = texelFetch(solidDepth,p,0).r;
-    if (z<=0.) return;
-    vec4 camera = imageLoad(lightImage,p);
-    if (camera.a<=0.) return;
+    float r = texelFetch(lightTex,p,0).a;
+    if (z<=0. || r<=0.) {
+        imageStore(volumeImage,tile,vec4(0.));
+        return;
+    }
     vec3 pos = reconstruct(pixelUv(p),z);
     float dist = length(pos);
     vec3 v = -pos/dist;
     vec4 data = texelFetch(solidMaterial,p,0);
-    int id = solidSurfaceId(data);
-    vec3 base = texelFetch(solidColor,p,0).rgb;
-    DryMaterial mat = dryMaterial(id,base*base);
     vec3 ns = decodeNormal(data.xy);
-    vec3 n = geometricNormal(data,id,ns);
+    vec3 n = geometricNormal(data,solidSurfaceId(data),ns);
     ns = visibleNormal(n,ns,v);
-    float r = camera.a;
-    vec4 integral = lobe(dot(ns,v),r);
-    vec3 gain = sharpFraction(integral,mat.f0,dist);
     vec3 d = reflect(-v,ns);
     if (dot(n,d)<.001) d = normalize(d+n*(.001-dot(n,d)));
 
     float reach;
     vec4 ssr = screenRay(pos+.014*n,d,false,reach);
     vec3 color = ssr.rgb;
+    float width = reach/(dist+reach);
     if (ssr.w<.999) {
         vec3 origin = eye+pos+n*.036;
         uvec2 voxelData = atPoint(origin);
         float open = kind(voxelData)==0u ? solidSky(data) : skyAccess(voxelData);
         vec3 label;
-        vec3 fallback = offscreen(origin,d,open,.04,48,reach,label);
-        // The finite emitter term in LIGHTING already covers both discs.
-        if (reach<0.) fallback = environment(d).rgb*open;
+        vec3 fallback = offscreen(origin,d,open,-1.,48,reach,label);
+        width = mix(reach<0. ? 1. : reach/(dist+reach),width,ssr.w);
         color = mix(fallback,color,ssr.w);
     }
-    camera.rgb += gain*color;
-    imageStore(lightImage,p,camera);
+    imageStore(volumeImage,tile,vec4(color,max(.001,width)));
 }

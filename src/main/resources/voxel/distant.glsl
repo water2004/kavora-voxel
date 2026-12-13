@@ -257,5 +257,8 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
     }
     source = vec3(.08,.22,.95);
     distanceToHit = -1.;
+    // Negative width requests incident sky without the separately
+    // integrated solar or lunar lobe on an opaque surface.
+    if (sigma<0.) return environment(d).rgb*open;
     return reflectedSky(d,sigma)*open;
 }

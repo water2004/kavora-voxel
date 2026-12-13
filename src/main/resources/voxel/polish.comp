@@ -1,0 +1,53 @@
+#include "finish.glsl"
+
+// Gather radiance, not reflected colour. Neighbouring floor tiles may have
+// very different tints. Restrict the footprint to the same receiver plane.
+vec4 samplePlane(ivec2 tile,vec3 n,float plane) {
+    if (any(greaterThanEqual(uvec2(tile),uvec2(textureSize(volumeTex,0))))) return vec4(0.);
+    vec4 tap = texelFetch(volumeTex,tile,0);
+    if (tap.a<=0.) return vec4(0.);
+    ivec2 p = tile*2;
+    vec3 q = reconstruct(pixelUv(p),texelFetch(solidDepth,p,0).r);
+    float gap = abs(dot(n,q)-plane);
+    if (gap>.064) return vec4(0.);
+    return tap;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    float z = texelFetch(solidDepth,p,0).r;
+    if (z<=0.) return;
+    vec4 camera = imageLoad(lightImage,p);
+    if (camera.a<=0.) return;
+    vec3 pos = reconstruct(pixelUv(p),z);
+    float dist = length(pos);
+    vec3 v = -pos/dist;
+    vec4 data = texelFetch(solidMaterial,p,0);
+    int id = solidSurfaceId(data);
+    vec3 base = texelFetch(solidColor,p,0).rgb;
+    DryMaterial mat = dryMaterial(id,base*base);
+    vec3 ns = decodeNormal(data.xy);
+    vec3 n = geometricNormal(data,id,ns);
+    ns = visibleNormal(n,ns,v);
+    float r = camera.a;
+    vec4 integral = lobe(dot(ns,v),r);
+    vec3 gain = sharpFraction(integral,mat.f0,dist);
+    float plane = dot(n,pos);
+    vec4 centre = samplePlane(p/2,n,plane);
+    float width = centre.a<=0. ? .35 : centre.a;
+    float focal = float(screen.y)*.5/length(inverseVP[1].xyz);
+    float radius = clamp(.118*focal*r*r*width,1.8,14.);
+    vec4 sum = vec4(0.);
+    // Stagger two rings so a wide filter keeps support near the centre.
+    for (int i=0;i<16;i++) {
+        float t = (float(i)+.5)/16.;
+        vec2 dir = vec2(cos(float(i)*2.4),sin(float(i)*2.4));
+        ivec2 tile = ivec2(floor(.5*(vec2(p)+.5+dir*(radius*sqrt(t)))));
+        vec4 tap = samplePlane(tile,n,plane);
+        if (tap.a>0.) sum += vec4(tap.rgb,1.)*(1.-.68*t);
+    }
+    vec3 fallback = texelFetch(opaqueLightTex,p,0).rgb;
+    camera.rgb += gain*(sum.a>0. ? sum.rgb/sum.a : fallback);
+    imageStore(lightImage,p,camera);
+}
