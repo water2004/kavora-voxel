@@ -57,6 +57,10 @@ enum Scene {
     CIRQUE(5554, 217, 4034, -138, 1, 10820),
     VAULT(2582, -47, 3011, 162, 12, 6000),
     VENT(-1294, -52, -328, -172, 15, 6000),
+    CRUCIBLE(-5358, 185.2, -373, 0, 9, 18000),
+    FURNACE(-5358, 185.2, -373, 0, 9, 18000),
+    FOUNDRY(-5358, 185.2, -373, 0, 9, 18000),
+    CAPPED(-5358, 185.2, -373, 0, 9, 18000),
     ARCADES(793, 47, -755, 48, 3, 6000),
     CRIMSON(513, 38, -200, 115, 1, 6000),
     WARPED(442, 38, -641, 22, 6, 6000),
@@ -143,6 +147,15 @@ enum Scene {
         };
     }
 
+    int lavaRadius() {
+        return switch (this) {
+            case CRUCIBLE -> 0;
+            case FURNACE -> 1;
+            case FOUNDRY, CAPPED -> 4;
+            default -> -1;
+        };
+    }
+
     boolean pasture() {
         return this == PASTURE || this == STROLL || this == LAMPLIGHT;
     }
@@ -191,6 +204,25 @@ enum Scene {
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
+            }
+        }
+    }
+
+    // Fixed dark room. Only the size of a flush lava pool and its lid
+    // vary. The observation cells over its centre are clear in all views.
+    static final BlockPos BASIN = new BlockPos(-5358, 184, -366);
+
+    void foundry(ServerLevel level) {
+        int radius = lavaRadius();
+        for (int z = -9; z <= 9; z++) {
+            for (int x = -9; x <= 9; x++) {
+                int ring = Math.max(Math.abs(x), Math.abs(z));
+                for (int y = -1; y <= 13; y++) {
+                    Block block = y <= 0 || y == 13 || ring == 9 ? SMOOTH_STONE : AIR;
+                    if (y == 0 && ring <= radius) block = LAVA;
+                    if (y == 1 && this == CAPPED && ring <= radius) block = SMOOTH_STONE;
+                    set(level, BASIN.offset(x,y,z), block);
+                }
             }
         }
     }

@@ -143,6 +143,18 @@ public final class Capture {
             }
             if (!Pier.ready(mc.level, scene)) return;
         }
+        if (scene.lavaRadius() >= 0) {
+            if (!built) {
+                built = true;
+                preparing = server.submit(() -> scene.foundry(server.overworld()));
+                return;
+            }
+            for (int r = 0; r <= 4; r++) {
+                var pos = Scene.BASIN.offset(r, 0, 0);
+                if (mc.level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.LAVA) != (r <= scene.lavaRadius())) return;
+            }
+            if (mc.level.getBlockState(Scene.BASIN.above()).isAir() == (scene == Scene.CAPPED)) return;
+        }
         if (scene.pasture()) {
             if (!built) {
                 built = true;
