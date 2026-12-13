@@ -1,0 +1,39 @@
+#include "sky.glsl"
+#include "trace.glsl"
+
+// Share the angular integration between face-connected samples in the same
+// medium. Do not cross a wall or a colored pane to find a brighter estimate.
+void main() {
+    ivec3 q = gridInvocation();
+    ivec3 cell = gridBase()+q;
+    int base = 3*gridIndex(q);
+    uint center = kind(voxel(cell));
+    if (center==0u || center==2u) {
+        lobes[base] = lobes[base+1] = lobes[base+2] = uvec2(0);
+        return;
+    }
+    int centerId = 3*draftIndex(cell);
+    mat3 plus, minus;
+    float sum = 2.;
+    for (int i=0;i<3;i++) {
+        uvec2 pair = draft[centerId+i];
+        plus[i] = sum*energy(pair.x);
+        minus[i] = sum*energy(pair.y);
+    }
+    for (int i=0;i<6;i++) {
+        ivec3 d = ivec3(0);
+        d[i>>1] = (i&1)*2-1;
+        if (!inGrid(q+d)) continue;
+        uint other = kind(voxel(cell+d));
+        if (other==0u || other==2u || other==5u || center==5u) continue;
+        float w = ((center==1u || center==7u) && (other==1u || other==7u)) || center==other ? 1. : .16;
+        int id = 3*draftIndex(cell+d);
+        for (int a=0;a<3;a++) {
+            uvec2 pair = draft[id+a];
+            plus[a] += w*energy(pair.x);
+            minus[a] += w*energy(pair.y);
+        }
+        sum += w;
+    }
+    for (int i=0;i<3;i++) lobes[base+i] = uvec2(packEnergy(plus[i]/sum),packEnergy(minus[i]/sum));
+}

@@ -2,11 +2,16 @@
 // E/pi for the +/- hemispheres on each axis. Never wrap across the outer edge.
 layout(std430,binding=13) buffer LightGrid {
     uint beams[163840];
-    uvec2 lobes[];
+    uvec2 lobes[491520];
+    uvec2 draft[491520];
 };
 const ivec3 gridSize = ivec3(64,40,64);
 ivec3 gridBase() { return ivec3(floor(eye))-gridSize/2; }
 int gridIndex(ivec3 q) { return q.x + 64*(q.z + 64*q.y); }
+int draftIndex(ivec3 cell) {
+    ivec3 p = cell+originFrame.xyz;
+    return gridIndex(ivec3(p.x&63,int((uint(p.y)^0x80000000u)%40u),p.z&63));
+}
 ivec3 gridInvocation() {
     return ivec3(gl_GlobalInvocationID.x,gl_GlobalInvocationID.y/64u,gl_GlobalInvocationID.y%64u);
 }

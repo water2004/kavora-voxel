@@ -34,8 +34,8 @@ public final class HybridCompute implements AutoCloseable {
 
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    // Directional transmission plus three pairs of diffuse hemispheres at each air cell.
-    private static final long FIELD_BYTES = 64 * 40 * 64 * (4 + 3 * 8);
+    // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
+    private static final long FIELD_BYTES = 64 * 40 * 64 * (4 + 6 * 8);
     private final int worldBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
@@ -165,7 +165,7 @@ public final class HybridCompute implements AutoCloseable {
                     case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
-                    case SUNLIGHT, IRRADIANCE -> kernels.run(cmd, pass, sets, 64, 64 * 40);
+                    case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case VOLUME -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     default -> kernels.run(cmd, pass, sets, width, height);
                 }

@@ -1,7 +1,7 @@
 #include "sky.glsl"
 #include "trace.glsl"
 
-// A continuous sky boundary plus one diffuse bounce from the first visible
+// A continuous sky boundary plus diffuse transport from the first visible
 // face. This is radiance sampled over solid angle, with no inverse-square
 // attenuation on a ray. Sun and direct lamps remain separate terms.
 vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
@@ -32,7 +32,16 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         uvec2 outside = voxel(adjacent);
         vec3 n = -vec3(stepDir);
         float open = skyAccess(outside);
-        vec3 flux = sky*open*open*(.65+.35*n.y)+localFlux(outside)*1.55;
+        // Only higher bounces cross a frame boundary. Reuse the previous
+        // incident hemisphere at this exact world cell, never its camera image.
+        vec3 ambient = sky*open*open*(.65+.35*n.y);
+        ivec3 old = adjacent-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
+        if (eyeHistory.w>.0 && inGrid(old)) {
+            int face = axis.x!=0 ? 0 : axis.y!=0 ? 1 : 2;
+            vec3 previous = energy(lobes[3*gridIndex(old)+face][int(n[face]<0.)]);
+            ambient = mix(ambient,previous,gridCoverage(old));
+        }
+        vec3 flux = ambient+localFlux(outside)*1.55;
         float cosine = max(0.,dot(n,lightDir));
         if (cosine>.0 && open>.0) {
             ivec3 q = adjacent-gridBase();
@@ -41,7 +50,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
             flux += direct*cosine*trans;
         }
         vec3 albedo = averageBase(v);
-        vec3 outgoing = albedo*albedo*flux + pigment(v)*emission(v)*.28;
+        vec3 outgoing = min(vec3(.83),albedo*albedo)*flux + pigment(v)*emission(v)*.28;
         if (k==4u) outgoing += vec3(.15,.28,.1)*sky*open;
         return throughput*min(vec3(3.),outgoing);
     }
@@ -53,10 +62,15 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
 void main() {
     ivec3 q = gridInvocation();
     ivec3 cell = gridBase()+q;
-    int base = 3*gridIndex(q);
+    int base = 3*draftIndex(cell);
+    // The raw integrals have a persistent world address. A camera cut or an
+    // edit invalidates all phases. Always populate newly exposed cells now.
+    ivec3 old = cell-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
+    int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
+    if (eyeHistory.w>.0 && inGrid(old) && phase!=(originFrame.w&3)) return;
     uint type = kind(voxel(cell));
     if (type==0u || type==2u) {
-        lobes[base] = lobes[base+1] = lobes[base+2] = uvec2(0);
+        draft[base] = draft[base+1] = draft[base+2] = uvec2(0);
         return;
     }
     vec3 sky = diffuseSky();
@@ -67,9 +81,13 @@ void main() {
     // integration has unit gain for a constant radiance field on every face.
     mat3 plus = mat3(0.), minus = mat3(0.);
     vec3 weight = vec3(0.);
+    // Complementary latitudes and azimuths at adjacent probes. Anchor to the
+    // absolute block lattice so scrolling and camera jitter cannot move the pattern.
+    ivec3 world = cell+originFrame.xyz;
+    int layer = (world.x + 3*world.y + 5*world.z)&7;
     for (int i=0;i<12;i++) {
-        float height = (float(i/4)+.5)/3.;
-        float phi = .226 + float(i/4)*2.40 + float(i%4)*1.5707963;
+        float height = (float(i/4)+.32+.36*float(layer&1))/3.;
+        float phi = .28 + float(layer)*.589049 + float(i/4)*2.40 + float(i%4)*1.5707963;
         vec3 d = vec3(cos(phi)*sqrt(1.-height*height),height,sin(phi)*sqrt(1.-height*height));
         vec3 a = gatherRay(cell,d,sky,direct,lightDir);
         vec3 b = gatherRay(cell,-d,sky,direct,lightDir);
@@ -79,5 +97,5 @@ void main() {
         minus += outerProduct(a,neg)+outerProduct(b,pos);
         weight += abs(d);
     }
-    for (int i=0;i<3;i++) lobes[base+i] = uvec2(packEnergy(plus[i]/weight[i]),packEnergy(minus[i]/weight[i]));
+    for (int i=0;i<3;i++) draft[base+i] = uvec2(packEnergy(plus[i]/weight[i]),packEnergy(minus[i]/weight[i]));
 }
