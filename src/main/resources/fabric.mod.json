@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "voxelrenderer",
+  "version": "${version}",
+  "name": "VoxelRenderer",
+  "environment": "client",
+  "description": "RenderPearl backend diagnostics for Minecraft Java Edition.",
+  "entrypoints": { "client": ["dev.voxel.VoxelRenderer"] },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "java": ">=25",
+    "minecraft": "26.3"
+  }
+}
+

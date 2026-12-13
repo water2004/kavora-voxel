@@ -1,0 +1,40 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+    id 'java'
+}
+
+group = 'dev.voxel'
+version = '0.1.0+26.3'
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
+    runtimeOnly('maven.modrinth:sodium:mc26.3-0.9.2-fabric') { transitive = false }
+}
+
+processResources {
+    inputs.property 'version', version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+loom {
+    runs {
+        client {
+            vmArgs '-Xmx4G', '--enable-native-access=ALL-UNNAMED'
+            programArgs '--width', project.findProperty('width') ?: '1280', '--height', project.findProperty('height') ?: '720'
+        }
+    }
+}
