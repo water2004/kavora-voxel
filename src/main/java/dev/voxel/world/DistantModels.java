@@ -93,6 +93,7 @@ final class DistantModels implements DistantSurface.Source {
             return (kind == WATER ? WATER : EMISSIVE) << 4
                     | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
         }
+        if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return DistantSurface.SNOW << 4 | 9;
         if (state.getLightEmission() >= 8) return EMISSIVE << 4 | 9;
         if (kind == BlockOptics.AIR) return 0;
         if (state.is(Blocks.SNOW) || kind >= 8) kind = PARTIAL;
@@ -102,7 +103,7 @@ final class DistantModels implements DistantSurface.Source {
             var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             if (!shape.isEmpty()) height = Math.clamp(Math.round(shape.max(Direction.Axis.Y) * 9), 1, 9);
         }
-        return kind << 4 | height;
+        return (state.is(Blocks.SNOW) ? DistantSurface.SNOW : kind) << 4 | height;
     }
 
     public String material(int x, int y, int z) {
@@ -141,7 +142,8 @@ final class DistantModels implements DistantSurface.Source {
                 int x = 16 * cx + (i >> 1 & 15), z = 16 * cz + (i >> 5);
                 int y = Math.ceilDiv(ninths(geometry), 9) - 1;
                 int lowerY = y - (drop(geometry) == 0 ? 2 : drop(geometry));
-                if (top < 0) top = rgb565(table[pair & 65535], x, y, z);
+                int surfaceY = kind(geometry) == LEAVES && ninths(geometry) % 9 != 0 ? y - 1 : y;
+                if (top < 0) top = rgb565(table[pair & 65535], x, surfaceY, z);
                 if (lower < 0) lower = rgb565(table[pair >>> 16], x, lowerY, z);
             }
             dst[i] = geometry;

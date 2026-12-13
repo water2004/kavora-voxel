@@ -6,6 +6,10 @@ import static dev.voxel.world.DistantColumns.*;
 
 /** Collapse a fully delivered column into one upper interval and a floor, allowing an air gap. */
 final class DistantSurface {
+    // Scan-only class. Several blocks of snow and their fractional cap
+    // share one upper interval so the second layer can describe the rock.
+    static final int SNOW = 8;
+
     interface Source {
         int minY();
         int top(int x, int z);
@@ -42,8 +46,16 @@ final class DistantSurface {
             }
 
             int kind = surface >> 4, top = 9 * y + (surface & 15);
-            String material = source.material(x, y, z);
             int below = y - 1;
+            int materialY = y;
+            if (kind == SNOW && (surface & 15) < 9 && below >= bottom
+                    && source.sample(x, below, z) >> 4 == LEAVES) {
+                // Leaves always fill a whole cell. The fractional top of
+                // a crown records a thin cap, preserving the open trunk gap.
+                kind = LEAVES;
+                materialY = below;
+            }
+            String material = source.material(x, materialY, z);
             while (below >= bottom && y - below < 16 && connected(kind, source.sample(x, below, z) >> 4)) {
                 below--;
             }
@@ -66,7 +78,7 @@ final class DistantSurface {
                     break;
                 }
             }
-            result.set(i, pack(top, kind, thickness, drop, wet), material, floor);
+            result.set(i, pack(top, kind == SNOW ? PARTIAL : kind, thickness, drop, wet), material, floor);
         }
         return result.finish();
     }

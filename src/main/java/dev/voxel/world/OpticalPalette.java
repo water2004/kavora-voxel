@@ -39,6 +39,10 @@ final class OpticalPalette {
     OpticalPalette() {
         data.putInt(0, 0x808080);
         data.putInt(12, 0x808080);
+        // Slot zero has no shape. Share the pack's snow colour with
+        // snow-capped distant treetops, including coarse pages without IDs.
+        var snow = models.get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite();
+        data.putInt(64, averageFor(snow));
     }
 
     void flush(BiConsumer<Integer, ByteBuffer> upload) {

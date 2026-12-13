@@ -12,6 +12,11 @@ bool columnWater(TerrainHit hit) {
 vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     float y = p.y+float(originFrame.y);
     float depth = columnTop(hit.data)-y;
+    if (!hit.lower && columnKind(hit.data)==4 && abs(bitfieldExtract(int(hit.data.x),0,16))%9!=0
+            && (hit.n.y>.5 || y>floor(columnTop(hit.data)))) {
+        vec3 snow = unpackUnorm4x8(palette[0].boxes[0].x).rgb;
+        return snow*snow;
+    }
     bool cliff = columnDrop(hit.data)==0. && depth>1.;
     bool floorLayer = hit.lower || cliff;
     vec3 base = unpackTerrain(floorLayer ? hit.data.y>>16 : hit.data.y);
