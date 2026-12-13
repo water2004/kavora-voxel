@@ -130,7 +130,14 @@ public final class Capture {
                 mc.level.getOverworldClockTime(), mc.level.getRainLevel(1));
             System.setProperty("voxel.scene", name);
         }
-        if (stableFrames <= SAMPLES) return;
+        if (stableFrames <= SAMPLES) {
+            // Exercise page recycling and section upload without screenshot readbacks in the sample.
+            if (scene == Scene.FLIGHT) {
+                float t = stableFrames / (float) SAMPLES;
+                mc.player.snapTo(scene.x + t*54, scene.y - t*10, scene.z + t*31, scene.yaw + t*47, scene.pitch);
+            }
+            return;
+        }
 
         System.setProperty("voxel.scene", "warmup");
         PENDING.incrementAndGet();
