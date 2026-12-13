@@ -5,6 +5,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanQueryPool;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.lwjgl.system.MemoryStack;
@@ -26,6 +27,9 @@ final class GpuProfile extends VulkanQueryPool {
     private final double periodMs;
     private final long validMask;
     private final int localHeapMask;
+    private final boolean isolated = Boolean.getBoolean("voxel.profile.isolate");
+    private final boolean memoryBudget;
+    private long heapUsage = -1, heapBudget = -1;
     private int sequence, base = -1, width, height, uploaded;
     private long persistent, cpuBegin, interval;
     private boolean rendered, closed;
@@ -46,24 +50,42 @@ final class GpuProfile extends VulkanQueryPool {
             for (int i = 0; i < memory.memoryHeapCount(); i++) {
                 if ((memory.memoryHeaps(i).flags() & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) localMask |= 1 << i;
             }
+            boolean budget = hasMemoryBudget(physical);
             var out = new PrintWriter(Files.newBufferedWriter(Path.of("voxel-gpu.csv")));
-            return new GpuProfile(device, out, bits, localMask);
+            return new GpuProfile(device, out, bits, localMask, budget);
         } catch (IOException | RuntimeException e) {
             LoggerFactory.getLogger(GpuProfile.class).warn("GPU profile disabled", e);
             return null;
         }
     }
 
-    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask) {
+    private static boolean hasMemoryBudget(VkPhysicalDevice physical) {
+        try (MemoryStack s = MemoryStack.stackPush()) {
+            var count = s.mallocInt(1);
+            if (vkEnumerateDeviceExtensionProperties(physical, (ByteBuffer) null, count, null) != VK_SUCCESS) return false;
+            // Device extension lists can be larger than LWJGL's per-thread stack.
+            try (var extensions = VkExtensionProperties.calloc(count.get(0))) {
+                if (vkEnumerateDeviceExtensionProperties(physical, (ByteBuffer) null, count, extensions) != VK_SUCCESS) return false;
+                for (var extension : extensions) {
+                    if (EXTMemoryBudget.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME.equals(extension.extensionNameString())) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget) {
         super(device, SLOT_COUNT * MARKS);
         this.device = device;
         csv = out;
         validMask = -1L >>> (64 - bits);
         localHeapMask = localMask;
+        memoryBudget = budget;
         periodMs = device.getDeviceInfo().timestampPeriod() * 1e-6;
         csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
         for (Pass pass : Pass.ORDER) csv.print(pass.name + "_ms,");
-        csv.println("copy_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes");
+        csv.println("copy_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
+            + "driver_local_usage_bytes,driver_local_budget_bytes,isolated");
     }
 
     void begin() {
@@ -83,6 +105,14 @@ final class GpuProfile extends VulkanQueryPool {
 
     void mark(VkCommandBuffer cmd, int id) {
         if (base >= 0 && !rendered) {
+            // Some drivers account a short dispatch to the next interval even
+            // at BOTTOM_OF_PIPE. Request full isolation only for attribution:
+            // each timestamp then includes the cost of an extra global barrier.
+            if (isolated) {
+                try (MemoryStack s = MemoryStack.stackPush()) {
+                    VulkanCommandEncoder.memoryBarrier(cmd, s);
+                }
+            }
             vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vkQueryPool(), base + id);
         }
     }
@@ -123,6 +153,19 @@ final class GpuProfile extends VulkanQueryPool {
         for (var value : ticks) if (value.isEmpty()) return;
         long allocated = 0, reserved = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
+            // Poll at retirement, at most once per 32 recorded frames. The
+            // estimate covers the process, including allocations outside VMA.
+            if (memoryBudget && (heapUsage < 0 || (row.id & 31) == 0)) {
+                var budget = VkPhysicalDeviceMemoryBudgetPropertiesEXT.calloc(s).sType$Default();
+                var memory = VkPhysicalDeviceMemoryProperties2.calloc(s).sType$Default().pNext(budget.address());
+                vkGetPhysicalDeviceMemoryProperties2(device.vkDevice().getPhysicalDevice(), memory);
+                heapUsage = heapBudget = 0;
+                for (int i = 0; i < memory.memoryProperties().memoryHeapCount(); i++) {
+                    if ((localHeapMask & (1 << i)) == 0) continue;
+                    heapUsage += budget.heapUsage(i);
+                    heapBudget += budget.heapBudget(i);
+                }
+            }
             var budgets = VmaBudget.calloc(VK_MAX_MEMORY_HEAPS, s);
             vmaGetHeapBudgets(device.vma(), budgets);
             for (int i = 0; i < VK_MAX_MEMORY_HEAPS; ++i) {
@@ -143,7 +186,8 @@ final class GpuProfile extends VulkanQueryPool {
             millis(delta * periodMs);
         }
         csv.println(line.append(',').append(row.uploadBytes).append(',').append(row.ownedBytes)
-            .append(',').append(allocated).append(',').append(reserved));
+            .append(',').append(allocated).append(',').append(reserved)
+            .append(',').append(heapUsage).append(',').append(heapBudget).append(',').append(isolated));
         if (row.id % 32 == 0) csv.flush();
     }
 
