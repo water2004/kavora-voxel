@@ -146,7 +146,7 @@ enum Scene {
         rules.set(GameRules.RANDOM_TICK_SPEED, 0, server);
         rules.set(GameRules.SPECTATORS_GENERATE_CHUNKS, true, server);
         var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
-        server.clockManager().setPaused(clock, true);
+        server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
         player.setGameMode(GameType.SPECTATOR);

@@ -113,7 +113,7 @@ public final class Capture {
         if (mc.player.distanceToSqr(target) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
             if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
-            if (mc.level.getOverworldClockTime() != scene.time) return;
+            if (!Boolean.getBoolean("voxel.clock") && mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
         int radius = Math.clamp((mc.options.renderDistance().get() - 1) / 2, 1, 3);
