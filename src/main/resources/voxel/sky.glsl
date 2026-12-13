@@ -1,63 +1,4 @@
-// All outputs are scene linear. Sun and view vectors point away from the observer.
-// Use the same optical path approximation for direct light and the solar disc.
-vec3 solarTransmission(float elevation) {
-    float airMass = inversesqrt(elevation * elevation + 0.0025);
-    return exp(-vec3(0.049, 0.112, 0.248) * (airMass - 1.0));
-}
-
-vec3 sunColor(vec3 sunDir, float rain) {
-    float y = max(sunDir.y, 0.0);
-    float visible = smoothstep(-0.025, 0.025, sunDir.y);
-    return vec3(1.40, 1.33, 1.22) * solarTransmission(y) * visible * (1.0 - 0.93 * rain);
-}
-
-// Optical length saturates at the horizon. Twilight is driven by the sun
-// still illuminating the upper atmosphere after disappearing at sea level.
-vec3 skyAir(vec3 d, vec3 sun, float rain) {
-    float y = max(0.0, d.y);
-    float c = clamp(dot(d, sun), -1.0, 1.0);
-    float day = smoothstep(-0.16, 0.12, sun.y);
-    float dusk = 1.0 - smoothstep(0.03, 0.50, abs(sun.y));
-    float glow = max(c, 0.0);
-    glow *= glow;
-    float slant = inversesqrt(y * y + 0.012);
-    vec3 rayleigh = 1.0 - exp(-vec3(0.081, 0.189, 0.42) * slant);
-    vec3 blue = rayleigh * (1.25 + 0.54 * c * c) * vec3(0.76, 0.99, 1.13);
-    float haze = exp(-y * 7.0);
-    vec3 daySky = mix(blue, vec3(0.83, 0.95, 1.02), haze * 0.79);
-    vec3 warm = mix(vec3(0.51, 0.31, 0.17), vec3(1.74, 0.51, 0.078), glow * glow);
-    float band = exp(-y * (6.6 - 2.8 * glow));
-    vec3 twilight = mix(blue * vec3(0.49, 0.57, 0.48), warm, band);
-    vec3 sky = mix(daySky, twilight, dusk);
-
-    vec3 night = mix(vec3(0.005, 0.011, 0.028), vec3(0.058, 0.079, 0.108), haze);
-    float sunset = smoothstep(-0.18, 0.0, sun.y);
-    sky = mix(night, sky, day);
-    sky += vec3(0.42, 0.19, 0.026) * sunset * dusk * band * glow;
-    // Finite-width aerosol aureoles around the sun and moon. Keep these
-    // separate from their sharply bounded discs for cloud occlusion.
-    float halo = 0.015 / (0.012 + (1.0 - c)) + 0.00095 / (0.00052 + (1.0 - c));
-    sky += halo * sunset * mix(vec3(1.55, 1.43, 1.20), vec3(2.65, 1.02, 0.14), dusk);
-    sky += (1.0 - day) * vec3(0.091, 0.105, 0.143) * 0.014 / (1.014 + c);
-    vec3 storm = mix(vec3(0.014, 0.019, 0.028), vec3(0.36, 0.397, 0.451), day);
-    return mix(sky, storm * (1.52 - y * 0.52), rain * 0.88) * mix(0.88, 0.31, day);
-}
-
-vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
-    float c = dot(d, sun);
-    // Align the square solar disc to the east-west arc, including at zenith.
-    vec3 tangent = normalize(cross(sun, abs(sun.z) < 0.98 ? vec3(0, 0, 1) : vec3(1, 0, 0)));
-    vec2 uv = vec2(dot(tangent, d), dot(cross(sun, tangent), d));
-    float radius = max(abs(uv.x), abs(uv.y));
-    float discMask = 1.0 - smoothstep(0.025, 0.028, radius);
-    float lunar = 1.0 - smoothstep(0.0010, 0.0012, dot(uv, uv));
-    vec3 disc = c > 0.0 ? 10.0 * sunColor(sun, rain) * discMask : vec3(0.99, 0.94, 0.82) * lunar;
-    return disc * smoothstep(-0.015, 0.025, d.y) * (1.0 - rain);
-}
-
-vec3 fastSky(vec3 dir, vec3 sunDir, float rain) {
-    return skyAir(dir, sunDir, rain) + skyDiscs(dir, sunDir, rain);
-}
+#include "atmosphere.glsl"
 
 // Four lattice corners at once. Keep world XZ and wind periodic over 65536 m.
 vec4 cloudHash(ivec3 cell, int period) {
@@ -94,7 +35,7 @@ vec3 nightDetails(vec3 d, vec3 sun, float rain) {
     dust += cloudNoise(d * 57.0, 256, true) * 0.45;
     sky += vec3(0.068, 0.052, 0.047) * exp(-48.0 * lane * lane) * dust * dust;
     if (dot(d, sun) < -0.9995) {
-        sky -= vec3(0.68, 0.65, 0.60) * cloudNoise(d * 118.0, 512, true)
+        sky -= moonTint() * vec3(0.68, 0.65, 0.60) * cloudNoise(d * 118.0, 512, true)
              * (1.0 - rain);
     }
     return sky * amount;
@@ -206,21 +147,15 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     if (span <= 0.0) return vec4(background,1.);
     vec3 origin = vec3(camera.x - 5.0 * seconds, -base, camera.z - seconds);
 
-    float day = smoothstep(-0.15, 0.12, sun.y);
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
     float lightY = max(lightDir.y, 0.0);
     vec4 response = cloudAngularResponse(c, lightY);
-    float gold = 1.0 - smoothstep(0.0, 0.36, abs(sun.y));
-    vec3 beam = mix(vec3(6.4, 6.08, 5.57), vec3(5.55, 2.38, 0.46), gold)
-              * smoothstep(-0.068, 0.076, sun.y);
-    beam += vec3(0.078, 0.093, 0.124) * smoothstep(0.09, 0.24, -sun.y);
-    beam *= 1.0 - 0.93 * rain;
-
-    // Diffuse transport uses complementary sky and terrain weights.
-    vec3 upper = mix(vec3(0.016, 0.026, 0.046),
-                     mix(vec3(0.45, 0.53, 0.63), vec3(0.58, 0.28, 0.10), gold), day);
-    upper *= 1.0 - 0.43 * rain;
+    vec3 beam = sun.y < -.07 ? airLight(3)*smoothstep(.07,.14,-sun.y) : airLight(2);
+    vec3 upper = airLight(4);
+    // Approximate the broad diffuse field at cloud altitude. Desaturate
+    // to account for repeated air/cloud exchange without a blue underside.
+    upper = mix(upper,vec3(luminance(upper)),.46);
     vec3 lower = (upper + beam * (0.17 * lightY)) * vec3(0.198, 0.179, 0.134);
     vec3 radiance = vec3(0.0);
     float tr = 1.0;

@@ -80,7 +80,7 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
         float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
         float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
         vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
-        if (!transmission) color = mix(color,skyAir(d,solar,weather),1.-exp(-(.0016+.009*weather)*travel));
+        if (!transmission) color = airPerspective(color,d,travel);
         return vec4(color,confidence);
     }
     return vec4(0.);

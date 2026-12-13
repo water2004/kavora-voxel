@@ -47,7 +47,7 @@ public final class HybridCompute implements AutoCloseable {
     private int width, height, historyIndex;
     private StorageImage display;
     private GpuProfile profile;
-    private boolean closed;
+    private boolean closed, atmosphereDirty;
 
     public static boolean supported(GpuDevice gpu) {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
@@ -91,6 +91,7 @@ public final class HybridCompute implements AutoCloseable {
         var replacement = new ComputeKernels(device.vkDevice(), directory);
         encoder.queueForDestroy(kernels::destroy);
         kernels = replacement;
+        atmosphereDirty = true;
     }
 
     private VulkanGpuSampler sampler(FilterMode filter) {
@@ -163,6 +164,13 @@ public final class HybridCompute implements AutoCloseable {
                     if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
                 }
                 switch (pass) {
+                    case TRANSMITTANCE -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 256, 96);
+                    }
+                    case MULTISCATTER -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 64, 32);
+                    }
+                    case SKYVIEW -> kernels.run(cmd, pass, sets, 192, 112);
                     case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
@@ -188,6 +196,7 @@ public final class HybridCompute implements AutoCloseable {
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
             encoder.execute(cmd);
+            atmosphereDirty = false;
             historyIndex ^= 1;
             return true;
         }
@@ -196,7 +205,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 28);
+        var sets = kernels.descriptors(s, 34);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -243,6 +252,10 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 22, 128, 256, hdr, null);                      // FFT scratch
         create(cmd, s, 23, 128, 128, hdr, periodic);                  // swell
         create(cmd, s, 25, 128, 128, hdr, periodic);                  // chop
+        create(cmd, s, 28, 256, 96, hdr, linear);                     // optical transmittance
+        create(cmd, s, 30, 64, 32, hdr, linear);                      // clear and wet multiple scattering
+        create(cmd, s, 32, 192, 112, hdr, linear);                    // view and incident lighting
+        atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);
         width = w;

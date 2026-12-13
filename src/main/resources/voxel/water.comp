@@ -48,7 +48,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open,vec3 geometry)
         else from += .045*geometry;
         Hit h = trace(from,d,65,false);
         vec3 fallback;
-        if (kind(h.data)!=0u) fallback = secondary(h,from,d);
+        if (kind(h.data)!=0u) fallback = airPerspective(secondary(h,from,d),d,h.t);
         else fallback = reflectedSky(d,sigma)*open*h.trans;
         source = mix(kind(h.data)!=0u ? vec3(1.,.27,.01) : vec3(.08,.22,.95), source, ssr.w);
         reflection = mix(fallback,reflection,ssr.w);
@@ -171,7 +171,7 @@ void main() {
     hdr = mix(hdr,volumeAt(uv,dist,ray),1.-exp(-tau));
     float horizontal = length(pos.xz);
     float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
-    float air = 1.-exp(-max(0.,dist-32.)*(.0013+.003*weather));
-    hdr = mix(hdr,skyAir(ray,solar,weather)*vec3(.83,.80,.76),mix(air,1.,edge));
+    hdr = airPerspective(hdr,ray,dist);
+    if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
     imageStore(lightImage,p,vec4(hdr,water ? 2. : 1.));
 }

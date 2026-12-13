@@ -19,10 +19,7 @@ float coverage(vec3 p) {
     return smoothstep(0.,9.,min(e.x,min(e.y,e.z)));
 }
 float daylight() { return smoothstep(-.14,.2,solar.y); }
-vec3 diffuseSky() {
-    vec3 day = mix(vec3(.34,.215,.18),vec3(.235,.323,.475),smoothstep(0.,.48,solar.y));
-    return mix(vec3(.017,.032,.067),day,daylight()) * (1.-.38*weather);
-}
+vec3 diffuseSky() { return airDiffuse(); }
 
 #include "field.glsl"
 

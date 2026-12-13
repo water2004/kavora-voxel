@@ -28,21 +28,21 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
 vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
                      float ao, float proximity, bool leaves, bool secondaryRay) {
     float open = light.a;
-    float cosine = max(0.,dot(n,solar));
-    if (leaves) cosine = .23+.63*abs(dot(n,solar));
+    vec3 lightDir = solar.y<0. ? -solar : solar;
+    float cosine = max(0.,dot(n,lightDir));
+    if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
     vec3 direct = vec3(0.);
-    if (cosine>.0 && solar.y>-.025 && open>.0) {
+    if (cosine>.0 && open>.0) {
         vec3 trans = vec3(1.);
         if (proximity>.0) {
             vec3 start = p+n*.022;
-            if (leaves) start += .036*solar;
-            trans = mix(vec3(1.),visibilityAt(start,solar,secondaryRay ? 30 : 54),proximity);
+            if (leaves) start += .036*lightDir;
+            trans = mix(vec3(1.),visibilityAt(start,lightDir,secondaryRay ? 30 : 54),proximity);
         }
-        direct = sunColor(solar,weather)*cosine*trans*smoothstep(.0,.64,open);
-        if (solar.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
+        vec3 flux = solar.y<0. ? moonColor() : sunColor(solar,weather);
+        direct = flux*cosine*trans*smoothstep(.0,.64,open);
+        if (lightDir.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),lightDir,secondsNow,weather);
     }
-    float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
-    direct += moon*vec3(.050,.081,.144)*open*open;
     vec3 ambient = mix(exteriorSky(n,open),indirect,proximity);
     vec3 local = localRadiance(p,n,light.rgb,proximity,!secondaryRay);
     vec3 irradiance = ambient*ao+local+direct;

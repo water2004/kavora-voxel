@@ -1,0 +1,87 @@
+#ifndef ATMOSPHERE_GLSL
+#define ATMOSPHERE_GLSL
+#include "air_model.glsl"
+layout(binding=33) uniform sampler2D skyView;
+
+vec3 airLight(int index) {
+    return texelFetch(skyView,ivec2(index,0),0).rgb;
+}
+
+// The view table is built once per frame with solar and weather from Camera.
+// Keep the old signatures for the terrain, reflection and volumetric paths.
+vec3 sunColor(vec3 sun, float rain) { return airLight(0)/AIR_PI; }
+vec3 moonColor() { return airLight(1)/AIR_PI; }
+vec3 airDiffuse() { return airLight(6); }
+vec3 moonTint() { return airLight(1)/vec3(.157,.244,.322); }
+
+vec3 skyAir(vec3 d, vec3 sun, float rain) {
+    float cosAz = dot(d.xz,sun.xz)*inversesqrt(max(1e-14,dot(d.xz,d.xz)*dot(sun.xz,sun.xz)));
+    float u = acos(clamp(cosAz,-1.,1.))/AIR_PI;
+    float h = airHeight();
+    float horizon = tangentMu(h);
+    vec2 size = textureSize(skyView,0);
+    float x = .5+u*(size.x-1.);
+    float y = 17.5+(size.y-18.)*sqrt(max(0.,d.y-horizon)/(1.-horizon));
+    vec3 sky = textureLod(skyView,vec2(x,y)/size,0.).rgb;
+    if (d.y<horizon) {
+        float down = 17.5-16.*sqrt((horizon-d.y)/(1.+horizon));
+        vec3 below = textureLod(skyView,vec2(x,down)/size,0.).rgb;
+        sky = mix(sky,below,smoothstep(0.,mix(.08,.002,smoothstep(.3,2.,h)),horizon-d.y));
+    }
+    return sky;
+}
+
+vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
+    float c = dot(d,sun);
+    if (abs(c)<.9985) return vec3(0.);
+    vec3 tangent = normalize(cross(sun, abs(sun.z)<.98 ? vec3(0,0,1) : vec3(1,0,0)));
+    vec2 uv = vec2(dot(tangent,d),dot(cross(sun,tangent),d));
+    float mask = 1.-smoothstep(.025,.028,max(abs(uv.x),abs(uv.y)));
+    float lunar = 1.-smoothstep(.001,.0012,dot(uv,uv));
+    vec3 disc = c>0. ? 12.*sunColor(sun,rain)*mask : vec3(.99,.94,.82)*lunar*moonTint();
+    float limit = tangentMu(airHeight());
+    return disc*smoothstep(limit-.004,limit+.004,d.y)*(1.-rain);
+}
+
+vec3 fastSky(vec3 d, vec3 sun, float rain) {
+    return skyAir(d,sun,rain)+skyDiscs(d,sun,rain);
+}
+
+// Integral of the triangular ozone density profile from sea level to h.
+float ozoneColumn(float h) {
+    float q = clamp(h-25.,-15.,15.);
+    return 7.5+q*(1.-abs(q)/30.);
+}
+
+// Use the local midpoint in the active world. For distant terrain integrate
+// exp(-h/H) along a linear height ramp analytically. Curvature lowers that
+// ramp by a parabola, with mean sag 2/3 of its midpoint value for flat rays.
+// Weight the correction towards the dense endpoint on steep trajectories.
+vec3 pathDensity(float h, float mu, float ds) {
+    float mid = altitude(h,mu,.5*ds);
+    if (ds<=.512) return profiles(mid);
+    float end = altitude(h,mu,ds);
+    float dh = abs(end-h);
+    float sag = .5*(h+end)-mid;
+    if (dh<.01) return profiles(max(0.,mid+sag/3.));
+    vec2 invH = vec2(.125,1./1.2);
+    vec2 x = dh*invH;
+    vec2 correction = 4.*sag*inversesqrt(36.+x*x);
+    vec2 density = exp(min(vec2(1.),(correction-min(h,end))*invH))*(1.-exp(-x))/x;
+    return vec3(min(density,vec2(1.)),abs(ozoneColumn(h)-ozoneColumn(end))/dh);
+}
+
+// One segment with a constant incident field at the observer. Does not
+// include local mist, in-scattering from blocks or a camera-path fog pass.
+vec3 airPerspective(vec3 sceneLinear, vec3 ray, float meters) {
+    float ds = max(0.,meters)*.001;
+    vec3 density = pathDensity(airHeight(),ray.y,ds);
+    vec3 tau = airExtinction(density,weather)*ds;
+    vec3 tr = exp(-tau);
+    float c = dot(ray,solar);
+    vec3 source = airSource(density,airPhase(c,weather),weather)*airLight(0)
+                + airSource(density,airPhase(-c,weather),weather)*airLight(1)
+                + airScattering(density,weather)*airLight(5);
+    return sceneLinear*tr + source*stepWeight(tau,tr,ds);
+}
+#endif

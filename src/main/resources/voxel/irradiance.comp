@@ -75,8 +75,7 @@ void main() {
     }
     vec3 sky = diffuseSky();
     vec3 lightDir = solar.y<0. ? -solar : solar;
-    vec3 direct = sunColor(solar,weather)
-        + vec3(.050,.081,.144)*smoothstep(.02,.47,-solar.y)*(1.-weather);
+    vec3 direct = solar.y<0. ? moonColor() : sunColor(solar,weather);
     // Equal-area rings, quarter-turn symmetries and antipodal pairs. The
     // integration has unit gain for a constant radiance field on every face.
     mat3 plus = mat3(0.), minus = mat3(0.);
