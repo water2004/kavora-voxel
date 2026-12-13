@@ -117,7 +117,7 @@ vec2 cloudProfileCDF(vec2 x) {
 }
 
 float cloudFarDepth(vec3 p, vec3 light, float rain, float nearDepth) {
-    if (nearDepth>=15. || light.y<=0.) return nearDepth;
+    if (nearDepth>=15. || light.y<=0. || p.y+1640.*light.y>=CLOUD_EXTENT) return nearDepth;
     const vec4 ends = vec4(2500.,3800.,5600.,8100.);
     float a = 1640., extra = 0.;
     for (int i=0;i<4;++i) {
@@ -253,11 +253,11 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
         float tau = cloudBeamDepth(p,rho,lightDir,flow,footprint,relief);
         tau = cloudFarDepth(p,lightDir,rain,tau);
         float source = cloudBeamSource(response,tau,rho);
-        float broad = (.068+.129*relief+.016*c)*exp(-.69*tau);
+        float broad = (.040+.101*relief+.008*c)*exp(-.69*tau);
         vec3 beam = mix(baseLight,topLight,clamp(p.y/CLOUD_EXTENT,0.,1.));
         vec3 lower = cloudGroundReturn(upper,beam,lightY,column.x+column.y);
         float skyWeight = cloudSkyFraction(column,factors);
-        vec3 scatter = mix(lower,upper,skyWeight)+beam*(broad+source/(1.+.235*source));
+        vec3 scatter = mix(lower,upper,skyWeight)+beam*(broad+source/(1.+.203*source));
         float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
         radiance += tr*alpha*scatter;
         dist += tr*alpha*t;

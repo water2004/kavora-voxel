@@ -17,11 +17,12 @@ void main() {
     // quadrature in world height as the camera climbs or crosses the deck.
     float y0 = 64.-CLOUD_BASE;
     vec3 base = origin+light*((y0-origin.y)/light.y);
-    float start = -y0/light.y;
-    float end = (CLOUD_EXTENT-y0)/light.y;
+    float curvature = (1.-light.y*light.y)/(2.*6371000.);
+    vec2 dy = vec2(0.,CLOUD_EXTENT)-y0;
+    vec2 ends = 2.*dy/(light.y+sqrt(light.y*light.y+4.*curvature*dy));
+    float start = ends.x, end = ends.y;
     CloudFlow flow = cloudFlow(secondsNow,weather);
     float shell = firstCloudShell(start);
-    float curvature = (1.-light.y*light.y)/(2.*6371000.);
     vec4 column = vec4(0.);
     const int limit = 2+int(ceil(log2(1.+CLOUD_EXTENT/(CLOUD_BASE-64.))/CLOUD_STEP));
     for (int i=0;i<limit;++i) {

@@ -49,7 +49,7 @@ float cloudDensity(vec3 p, CloudFlow flow, float footprint, out vec2 column) {
     vec4 band = 1.-smoothstep(vec4(126.,63.,32.,16.),vec4(416.,208.,104.,52.),vec4(footprint));
     vec4 w = vec4(.22,.32,.27,.19);
     float billow = dot(w*band,body);
-    float turbulence = .34+.85*smoothstep(.08,.56,h);
+    float turbulence = .36+.89*smoothstep(.08,.56,h);
     shape += turbulence*billow;
     if (footprint<94. && abs(shape-.05)<.23) {
         vec3 fine = u+body.xyz*64.;
@@ -57,13 +57,13 @@ float cloudDensity(vec3 p, CloudFlow flow, float footprint, out vec2 column) {
         vec4 detail = textureLod(cloudBodyTex,fine/512.,0.)-.5;
         vec4 small = 1.-smoothstep(vec4(36.,18.,9.,4.5),vec4(94.,51.,28.,14.),vec4(footprint));
         float edge = 1.-smoothstep(.065,.23,abs(shape-.05));
-        shape += edge*dot(detail*small,vec4(.226,.157,.104,.071));
+        shape += edge*dot(detail*small,vec4(.258,.171,.106,.067));
     }
     // Match the width of the condensation transition to the variance
     // omitted by the filter. Preserves fractional coverage at the horizon.
     float missed = dot(w*w,1.-band*band);
-    float variance = .32*turbulence*turbulence*missed+.026*smoothstep(7.,85.,footprint);
-    float softness = .5*(sqrt(.146*.146+variance)-.086);
+    float variance = .256*turbulence*turbulence*missed+.021*smoothstep(9.,80.,footprint);
+    float softness = .5*(sqrt(.133*.133+variance)-.086);
     float surface = smoothstep(-softness,.086+softness,shape);
     float shoulder = smoothstep(0.,.106,h)*(1.-smoothstep(.84,1.,h));
     float rho = group*surface*support*shoulder*(.32+.68*smoothstep(.03,.31,h));
@@ -90,8 +90,8 @@ float firstCloudShell(float nearT) {
 // On distant cells integrate two densities before shading. Move the light
 // query to their centre of mass. A continuous split avoids concentric seams.
 float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint, out vec2 column) {
-    float split = smoothstep(62.,144.,ds);
-    footprint = .69*ds*(1.-.5*split);
+    float split = smoothstep(47.,106.,ds);
+    footprint = .65*ds*(1.-.5*split);
     vec3 offset = d*(.25*ds*split);
     float a = cloudDensity(p-offset,flow,footprint,column);
     if (split<=0.) return a;
