@@ -51,7 +51,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
         uvec2 data = voxel(cell);
         uint k = kind(data);
         if (k==0u || k==2u) break;
-        if (k==3u && ray.y<-.002) {
+        if (!immersed && k==3u && ray.y<-.002) {
             float surface = float(cell.y)+8./9.;
             float crossing = (surface-p.y)/ray.y;
             if (crossing>=t-.015 && crossing<min(next+.015,reach) &&

@@ -53,6 +53,7 @@ public final class HybridRenderer {
     private boolean replacedWeather;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
+    private boolean wasImmersed;
     private int steadySky;
     private final boolean fullSky = Boolean.getBoolean("voxel.fullSky");
     private float prevSun, prevRain, captureOffset;
@@ -129,7 +130,7 @@ public final class HybridRenderer {
         var camera = state.cameraRenderState;
         var target = renderer.mainRenderTarget();
         active = compute != null && level != null && !renderer.useImprovedTransparency()
-                && camera.fogType == FogType.NONE && !camera.isPanoramicMode
+                && (camera.fogType == FogType.NONE || camera.fogType == FogType.WATER) && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
                 && state.skyRenderState.skybox == Skybox.OVERWORLD;
         copied = replacedWeather = false;
@@ -218,7 +219,9 @@ public final class HybridRenderer {
         boolean continuous = history && width == target.width && height == target.height
                 && eye.distanceToSqr(prevEye) < 16
                 && sunTravel(a) < .04 && Math.abs(prevRain - rain) < .25f;
-        boolean valid = continuous && world.editRevision() == revision;
+        boolean immersed = camera.fogType == FogType.WATER;
+        boolean valid = continuous && world.editRevision() == revision && immersed == wasImmersed;
+        wasImmersed = immersed;
         width = target.width;
         height = target.height;
         uniforms.clear();
@@ -251,7 +254,8 @@ public final class HybridRenderer {
             case DECREASED -> 1;
             default -> 2;
         };
-        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8);
+        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
+                | (immersed ? 1 << 10 : 0);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -279,6 +283,7 @@ public final class HybridRenderer {
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
                 ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
+        if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;
         previous.set(current);

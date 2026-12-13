@@ -1,3 +1,4 @@
+#include "water_medium.glsl"
 #include "sky.glsl"
 #include "trace.glsl"
 #include "lava.glsl"
@@ -49,8 +50,9 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
             ambient = mix(ambient,previous,gridCoverage(old));
         }
         vec3 flux = ambient+lampIrradiance(adjacent,outside,n);
-        float cosine = max(0.,dot(n,lightDir));
-        if (cosine>.0 && open>.0) {
+        bool submerged = kind(outside)==3u;
+        float cosine = max(0.,dot(n,submerged ? refractedSun(lightDir) : lightDir));
+        if (cosine>.0 && (open>.0 || submerged)) {
             ivec3 q = adjacent-gridBase();
             vec3 trans = inGrid(q) ? unpackUnorm4x8(directCells[gridIndex(q)].x).rgb :
                 vec3(smoothstep(.68,1.,open));

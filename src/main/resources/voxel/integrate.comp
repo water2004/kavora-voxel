@@ -1,3 +1,4 @@
+#include "water_medium.glsl"
 #include "fog.glsl"
 
 // Each invocation owns an entire column. RGB = accumulated in-scatter,
@@ -8,6 +9,19 @@ void main() {
     ivec2 cellsXY = fogCells();
     if (any(greaterThanEqual(p,cellsXY))) return;
     vec3 L = vec3(0.);
+    if (immersed) {
+        vec3 T = vec3(1.);
+        vec3 albedo = WATER_SCATTERING/WATER_EXTINCTION;
+        for (int i=0;i<fogSteps;i++) {
+            ivec2 q = p+cellsXY*fogTile(i);
+            vec4 medium = imageLoad(fogAtlas,q);
+            vec3 tr = exp(-WATER_EXTINCTION*medium.w);
+            L += T*(1.-tr)*albedo*medium.rgb;
+            T *= tr;
+            imageStore(fogAtlas,q,vec4(L,1.));
+        }
+        return;
+    }
     float T = 1.;
     for (int i=0;i<fogSteps;i++) {
         ivec2 q = p+cellsXY*fogTile(i);

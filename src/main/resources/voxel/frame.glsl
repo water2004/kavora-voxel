@@ -61,6 +61,7 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define hasMaterials ((sizeFlags.z & 1) != 0)
 #define weatherRadius ((sizeFlags.z >> 4)&15)
 #define splashLevel ((sizeFlags.z >> 8)&3)
+#define immersed ((sizeFlags.z & 1024) != 0)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz
@@ -78,8 +79,8 @@ const float CLOUD_PITCH = 8.;
 const float CLOUD_BASE = 960.;
 const float CLOUD_EXTENT = 1024.;
 const vec2 CLOUD_WIND = vec2(8.,3.);
-// Water absorption and extinction per metre, shared by all path types.
-const vec3 WATER_EXTINCTION = vec3(.568,.1173,.1298);
+// Effective RGB extinction per metre in clear water, shared by all paths.
+const vec3 WATER_EXTINCTION = vec3(.153,.071,.047);
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }

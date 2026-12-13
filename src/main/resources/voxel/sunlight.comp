@@ -1,6 +1,7 @@
 #include "sky.glsl"
 #include "trace.glsl"
 #include "shadow.glsl"
+#include "water_sun.glsl"
 #include "emitters.glsl"
 
 void main() {
@@ -9,7 +10,10 @@ void main() {
     uvec2 data = voxel(cell);
     float open = skyAccess(data);
     vec3 trans = vec3(0.);
-    if (open>.0 && kind(data)!=2u) {
+    if (kind(data)==3u) {
+        float path;
+        trans = waterSunlight(vec3(cell)+.5,mainLight(),refractedSun(mainLight()),path);
+    } else if (open>.0 && kind(data)!=2u) {
         vec3 p = vec3(cell)+.5;
         vec3 dir = mainLight();
         trans = columnVisibility(p,dir);

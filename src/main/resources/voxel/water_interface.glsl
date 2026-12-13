@@ -1,3 +1,4 @@
+#include "water_medium.glsl"
 #include "waves.glsl"
 #include "ripple.glsl"
 
@@ -31,13 +32,4 @@ vec3 waveNormal(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float 
     vec3 n = normalize(geometry-vec3(slope.x,0.,slope.y));
     sigma = .004+wind*.031*sqrt(max(0.,2.-longBand*longBand-shortBand*shortBand));
     return n;
-}
-
-const float WATER_ETA = 1./1.333;
-
-float waterFresnel(float mu) {
-    float eta = WATER_ETA;
-    float muT = sqrt(1.-eta*eta*(1.-mu*mu));
-    vec2 f = (vec2(eta*mu,mu)-vec2(muT,eta*muT))/(vec2(eta*mu,mu)+vec2(muT,eta*muT));
-    return .5*dot(f,f);
 }

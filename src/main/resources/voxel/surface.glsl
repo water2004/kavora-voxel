@@ -1,4 +1,5 @@
 #include "shadow.glsl"
+#include "water_sun.glsl"
 #include "emitters.glsl"
 
 // Resolve irradiance on the receiving side of the surface. Cells touching
@@ -38,12 +39,19 @@ struct Lighting {
 Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
                        float ao, float proximity, bool leaves, bool secondaryRay, Highlight h) {
     float open = light.a;
-    vec3 lightDir = mainLight();
+    vec3 air = mainLight();
+    vec3 r = p+n*.025;
+    bool submerged = proximity>0. && kind(atPoint(r))==3u;
+    vec3 lightDir = submerged ? refractedSun(air) : air;
     float cosine = max(0.,dot(n,lightDir));
     if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
-    if (cosine>0. && open>0.) {
+    if (cosine>0. && submerged) {
+        float path;
+        vec3 tr = waterSunlight(r,air,lightDir,path);
+        direct = directLight()*tr*cosine;
+    } else if (cosine>0. && open>0.) {
         vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,lightDir,0.)) : vec3(1.);
         if (proximity>0.) {
             vec3 visible = secondaryRay ? columnVisibility(p+n*.034,lightDir)
@@ -61,7 +69,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 localSpec = vec3(0.);
     vec3 local = secondaryRay ? light.rgb : localRadiance(p,n,light.rgb,proximity,true,h,localSpec);
     vec3 irradiance = ambient+local+direct;
-    if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
+    if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
     return Lighting(irradiance+vec3(.0035),ambient,specular+localSpec);
 }
 

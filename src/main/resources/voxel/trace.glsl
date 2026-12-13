@@ -31,8 +31,7 @@ struct Hit {
     float wet; // metres in water, independent of the number of cell faces crossed
 };
 
-// RGB absorption over one block plus the independently specified
-// medium extinction (linearized sRGB 0.60, 0.90, 0.89 over 20 metres).
+// Chromatic attenuation depends on distance in the fluid, never cell count.
 vec3 transmission(Hit h) {
     return h.wet>0. ? h.trans*exp(-WATER_EXTINCTION*h.wet) : h.trans;
 }

@@ -45,9 +45,10 @@ vec2 opticalOffset(vec3 p, float code, out float confidence) {
     vec3 axis = vec3(0,1,0)-wave[2];
     float inv = inversesqrt(dot(axis,axis));
     vec3 n = axis*inv;
+    if (immersed) { n = -n; inv = -inv; }
     float mu = max(.005,-dot(v,n));
-    float eta = transmitted ? 1./1.333 : 1.;
-    float outCos = transmitted ? sqrt(1.-eta*eta*(1.-mu*mu)) : -mu;
+    float eta = transmitted ? (immersed ? 1.333 : 1./1.333) : 1.;
+    float outCos = transmitted ? sqrt(max(.0004,1.-eta*eta*(1.-mu*mu))) : -mu;
     float k = eta*mu-outCos, dk = eta-eta*eta*mu/outCos;
     vec3 dir = eta*v+k*n;
     // At the previous time the slope was grad(h)-dt*grad(dh/dt).
