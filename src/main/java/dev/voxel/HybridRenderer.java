@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
+import net.minecraft.data.AtlasIds;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
@@ -132,7 +133,10 @@ public final class HybridRenderer {
         var sky = state.skyRenderState;
         var eye = camera.pos;
         var block = camera.blockPos;
-        if (world == null) world = new VoxelWorld();
+        if (world == null || !world.currentModels()) {
+            world = new VoxelWorld();
+            history = false;
+        }
         long revision = world.editRevision();
         world.update(level, block.getX(), block.getY(), block.getZ(), compute::upload);
 
@@ -160,7 +164,8 @@ public final class HybridRenderer {
                 .putFloat(fixedTime >= 0 ? fixedTime : (state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
         uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
-                copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData());
+                copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
+                Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView());
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;
@@ -177,6 +182,7 @@ public final class HybridRenderer {
         opaque = neutral = null;
         active = history = false;
         world = null;
+        if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
         level = null;
     }
 }

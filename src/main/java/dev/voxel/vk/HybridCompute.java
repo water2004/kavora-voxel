@@ -40,7 +40,7 @@ public final class HybridCompute implements AutoCloseable {
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
     private ComputeKernels kernels;
-    private VulkanGpuSampler nearest, linear, periodic;
+    private VulkanGpuSampler nearest, linear, periodic, mipmapped;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
     private StorageImage volume, lighting, display, opaqueLight, hierarchy, environment;
@@ -60,6 +60,8 @@ public final class HybridCompute implements AutoCloseable {
         try (MemoryStack s = MemoryStack.stackPush()) {
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
+            mipmapped = new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
             periodic = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.REPEAT,
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.of(0));
             var handle = s.mallocLong(1);
@@ -129,7 +131,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
-                          GpuTextureView solidData, GpuTextureView translucentData) {
+                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -146,7 +148,7 @@ public final class HybridCompute implements AutoCloseable {
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, params, uniforms.remaining());
+            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, blockAtlas, params, uniforms.remaining());
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -192,8 +194,8 @@ public final class HybridCompute implements AutoCloseable {
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
-                      GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 27);
+                      GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
+        var sets = kernels.descriptors(s, 28);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -227,6 +229,7 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(24), swell.view(), periodic.vkSampler());
         image(s, sets.get(25), chop.view(), VK_NULL_HANDLE);
         image(s, sets.get(26), chop.view(), periodic.vkSampler());
+        image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
         return sets;
     }
 
@@ -281,6 +284,7 @@ public final class HybridCompute implements AutoCloseable {
         closed = true;
         if (profile != null) profile.close();
         releaseImages();
+        if (mipmapped != null) mipmapped.close();
         if (linear != null) linear.close();
         if (periodic != null) periodic.close();
         if (nearest != null) nearest.close();

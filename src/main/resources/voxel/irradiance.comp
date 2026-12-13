@@ -24,8 +24,8 @@ vec3 beam(ivec3 start, ivec3 stepDir) {
         float cosine = max(0.,dot(n,solar));
         if (cosine>.0 && solar.y>-.025 && open>.02)
             flux += sunColor(solar,weather)*cosine*visibilityAt(q,solar,40);
-        vec3 albedo = pigment(v);
-        vec3 outgoing = albedo*albedo*flux + albedo*emission(v)*.6;
+        vec3 albedo = averageBase(v);
+        vec3 outgoing = albedo*albedo*flux + pigment(v)*emission(v)*.6;
         return throughput*min(vec3(1.4),outgoing)*(.29/(1.+.13*float(i)));
     }
     return vec3(0.);

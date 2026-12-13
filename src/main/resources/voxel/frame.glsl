@@ -1,7 +1,9 @@
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0) uniform sampler2D scene;
 layout(binding=1) uniform sampler2D depthTex;
-layout(std430,binding=2) readonly buffer World { uvec2 cells[]; };
+// OpticalPalette, one 96-byte record per baked block state.
+struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; };
+layout(std430,binding=2) readonly buffer World { uvec2 cells[1048576]; Optical palette[32768]; };
 layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;
     mat4 vp;
@@ -38,6 +40,7 @@ layout(binding=23,rgba16f) uniform writeonly image2D swellImage;
 layout(binding=24) uniform sampler2D swellTex;
 layout(binding=25,rgba16f) uniform writeonly image2D chopImage;
 layout(binding=26) uniform sampler2D chopTex;
+layout(binding=27) uniform sampler2D blockAtlas;
 
 #define hasMaterials (sizeFlags.z != 0)
 #define debugView sizeFlags.w

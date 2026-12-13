@@ -17,13 +17,14 @@ import java.util.IdentityHashMap;
 /** Secondary-ray proxies. The rasterizer still draws each model with its own textures. */
 final class BlockOptics {
     static final int AIR = 1, SOLID = 2, WATER = 3, LEAVES = 4, GLASS = 5, PARTIAL = 6, THIN = 7;
+    final OpticalPalette palette = new OpticalPalette();
     private final IdentityHashMap<BlockState, Integer> cache = new IdentityHashMap<>();
 
     int material(BlockState state) {
         if (state.isAir()) return AIR << 24;
         Integer material = cache.get(state);
         if (material == null) {
-            material = describe(state);
+            material = palette.append(state, describe(state));
             cache.put(state, material);
         }
         return material;

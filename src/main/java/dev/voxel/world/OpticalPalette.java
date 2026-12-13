@@ -1,0 +1,168 @@
+package dev.voxel.world;
+
+import dev.voxel.mixin.SpriteAccess;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.function.BiConsumer;
+
+/**
+ * Append-only for the lifetime of one baked model set. One dominant quad per face,
+ * a low-frequency diffuse color for GI and up to eight outline boxes per state.
+ * The GPU samples the game's live block atlas, including its animation frames.
+ */
+final class OpticalPalette {
+    private static final int STRIDE = 96, CAPACITY = 32768;
+    static final int BYTES = CAPACITY * STRIDE;
+    private static final Direction[] FACES = Direction.values();
+
+    final BlockStateModelSet models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
+    private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
+    private final IdentityHashMap<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
+    private int uploaded, count = 1;
+
+    OpticalPalette() {
+        data.putInt(0, 0x808080);
+        data.putInt(12, 0x808080);
+    }
+
+    void flush(BiConsumer<Integer, ByteBuffer> upload) {
+        if (uploaded == count) return;
+        int start = uploaded * STRIDE;
+        upload.accept(VoxelWorld.CELL_BYTES + start, data.slice(start, count * STRIDE - start));
+        uploaded = count;
+    }
+
+    int filter(int material) {
+        return data.getInt((material & 0x7fff) * STRIDE);
+    }
+
+    int append(BlockState state, int optical) {
+        int kind = optical >>> 24;
+        if (kind == BlockOptics.AIR || count == CAPACITY) return kind << 24;
+        int id = count++;
+        int start = id * STRIDE;
+        data.putInt(start, optical & 0xffffff);
+        var client = Minecraft.getInstance();
+        var model = models.get(state);
+        var fallback = model.particleMaterial().sprite();
+        BakedQuad[] faces = new BakedQuad[6];
+        if (state.is(Blocks.WATER) || state.is(Blocks.LAVA)) {
+            fallback = client.getModelManager().getFluidStateModelSet().get(state.getFluidState()).stillMaterial().sprite();
+        } else {
+            var parts = new ArrayList<BlockStateModelPart>();
+            model.collectParts(RandomSource.create(0L), parts);
+            for (var part : parts) {
+                for (int i = 0; i <= 6; i++) {
+                    for (var q : part.getQuads(i == 6 ? null : FACES[i])) {
+                        int f = q.direction().get3DDataValue();
+                        if (faces[f] == null || area(q) > area(faces[f])) faces[f] = q;
+                    }
+                }
+            }
+        }
+        int tint = 0xffffff, tinted = 0, flags = boxes(start, state, kind);
+        int r = 0, g = 0, b = 0;
+        for (int f = 0; f < 6; f++) {
+            var quad = faces[f];
+            var sprite = quad == null ? fallback : quad.materialInfo().sprite();
+            int factor = 0xffffff;
+            if (quad != null && quad.materialInfo().isTinted()) {
+                var source = client.getBlockColors().getTintSource(state, quad.materialInfo().tintIndex());
+                if (source != null) {
+                    tint = factor = Integer.reverseBytes(source.color(state)) >>> 8;
+                    tinted |= 1 << f;
+                }
+            }
+            if (quad != null) flags |= orientation(quad, f) << (4 + 3 * f);
+            data.putInt(start + 16 + f * 8, uv(sprite.getU0(), sprite.getV0()));
+            data.putInt(start + 20 + f * 8, uv(sprite.getU1(), sprite.getV1()));
+            int rgb = averages.computeIfAbsent(sprite, OpticalPalette::average);
+            r += (rgb & 255) * (factor & 255);
+            g += (rgb >> 8 & 255) * (factor >> 8 & 255);
+            b += (rgb >> 16 & 255) * (factor >> 16 & 255);
+        }
+        data.putInt(start + 4, tint | tinted << 24);
+        data.putInt(start + 8, flags);
+        data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16);
+        return (kind << 24) | id;
+    }
+
+    private static float area(BakedQuad quad) {
+        return quad.position0().distanceSquared(quad.position1()) * quad.position0().distanceSquared(quad.position3());
+    }
+
+    // The UV transform of an axis-aligned cube is a swap and two reflections.
+    // Choose the dominant axes of the quad so rotated logs do not all run vertically.
+    private static int orientation(BakedQuad q, int face) {
+        int x = face >= 4 ? 2 : 0, y = face < 2 ? 2 : 1;
+        float xu = 0, yu = 0, xv = 0, yv = 0;
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) & 3;
+            float du = UVPair.unpackU(q.packedUV(i)) - UVPair.unpackU(q.packedUV(j));
+            float dv = UVPair.unpackV(q.packedUV(i)) - UVPair.unpackV(q.packedUV(j));
+            float dx = q.position(i).get(x) - q.position(j).get(x);
+            float dy = q.position(i).get(y) - q.position(j).get(y);
+            xu += dx * du;
+            yu += dy * du;
+            xv += dx * dv;
+            yv += dy * dv;
+        }
+        boolean swap = Math.abs(yu) > Math.abs(xu);
+        return (swap ? 1 : 0) | ((swap ? yu : xu) < 0 ? 2 : 0) | ((swap ? xv : yv) < 0 ? 4 : 0);
+    }
+
+    private static int uv(float u, float v) {
+        return Math.round(u * 65535) | Math.round(v * 65535) << 16;
+    }
+
+    private static int average(TextureAtlasSprite sprite) {
+        var contents = sprite.contents();
+        var pixels = ((SpriteAccess) contents).voxel$originalImage();
+        int r = 0, g = 0, b = 0, count = 0;
+        for (int y = 0; y < contents.height(); y += Math.max(1, contents.height() / 16)) {
+            for (int x = 0; x < contents.width(); x += Math.max(1, contents.width() / 16)) {
+                int c = pixels.getPixel(x, y);
+                if ((c >>> 24) < 32) continue;
+                r += c >> 16 & 255;
+                g += c >> 8 & 255;
+                b += c & 255;
+                count++;
+            }
+        }
+        return count == 0 ? 0x808080 : r / count | (g / count) << 8 | (b / count) << 16;
+    }
+
+    private static int quantize(double x) {
+        return (int)Math.round(Math.clamp(x, 0., 1.) * 16);
+    }
+
+    private int boxes(int start, BlockState state, int kind) {
+        if (kind <= BlockOptics.LEAVES || state.getBlock().hasDynamicShape()) return 0;
+        if (kind == BlockOptics.THIN && state.getLightEmission() == 0) return 0;
+        int n = 0;
+        for (AABB box : state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs()) {
+            int lo = quantize(box.minX) | quantize(box.minY) << 5 | quantize(box.minZ) << 10;
+            int hi = quantize(box.maxX) | quantize(box.maxY) << 5 | quantize(box.maxZ) << 10;
+            if (((lo ^ hi) & 31) == 0 || ((lo ^ hi) & 992) == 0 || ((lo ^ hi) & 31744) == 0) continue;
+            data.putInt(start + 64 + 4 * n, lo | hi << 15);
+            if (++n == 8) break;
+        }
+        return n;
+    }
+}

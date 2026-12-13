@@ -8,8 +8,9 @@ import java.util.BitSet;
  * indirect/local light proxy, not the directional sun or the surface bounce estimator.
  */
 final class LocalLight {
-    private static final int CELLS = VoxelWorld.BYTES / 8;
+    private static final int CELLS = VoxelWorld.CELL_BYTES / 8;
     private static final int RGB = 0xffffff;
+    private final OpticalPalette palette;
     private final int[] cells;
     private final BitSet dirty;
     private final int[] queue = new int[CELLS];
@@ -18,7 +19,8 @@ final class LocalLight {
     private final int[] links = new int[6 * lit.length];
     private int head, tail;
 
-    LocalLight(int[] cells, BitSet dirty) {
+    LocalLight(int[] cells, BitSet dirty, OpticalPalette palette) {
+        this.palette = palette;
         this.cells = cells;
         this.dirty = dirty;
     }
@@ -91,7 +93,7 @@ final class LocalLight {
             int type = material >>> 24;
             int next = 0;
             if (emission != 0) {
-                next = scale(material & RGB, emission * (emission + 1) * 256 / 240);
+                next = scale(palette.filter(material), emission * (emission + 1) * 256 / 240);
             } else if (type != 0 && type != BlockOptics.SOLID) {
                 int a = maxRGB(rgb(xm), rgb(xp));
                 int b = maxRGB(rgb(zm), rgb(zp));
@@ -127,7 +129,7 @@ final class LocalLight {
                 | (((value & 0x00ff00) * factor + 0x008000) >>> 8 & 0x00ff00);
     }
 
-    private static int transmit(int material, int rgb) {
+    private int transmit(int material, int rgb) {
         int type = material >>> 24;
         int factor = switch (type) {
             case BlockOptics.AIR, BlockOptics.THIN, BlockOptics.GLASS -> 212;
@@ -137,6 +139,7 @@ final class LocalLight {
         };
         int value = scale(rgb, factor);
         if (type == BlockOptics.GLASS) {
+            material = palette.filter(material);
             int r = value & 255, g = value >> 8 & 255, b = value >> 16;
             r = r * (64 + (material & 255) * 3 / 4) >> 8;
             g = g * (64 + (material >> 8 & 255) * 3 / 4) >> 8;

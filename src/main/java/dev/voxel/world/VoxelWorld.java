@@ -21,12 +21,13 @@ import java.util.function.BiConsumer;
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 is 0xTTBBGGRR material. Word 1 is 0xSEBBGGRR sky, emission and local light.
+ * Word 0 carries the type (high byte) and palette index (low 15 bits). Word 1 is 0xSEBBGGRR sky, emission and local light.
  * Type zero denotes unknown data, distinct from loaded air.
  */
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
-    public static final int BYTES = 256 * PAGE_BYTES;
+    static final int CELL_BYTES = 256 * PAGE_BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);
@@ -43,10 +44,10 @@ public final class VoxelWorld {
     private final BitSet reload = new BitSet(256);
     private final BitSet resampleSky = new BitSet(256);
     private final BitSet dirty = new BitSet(256);
-    private final int[] cells = new int[BYTES / 4];
-    private final LocalLight light = new LocalLight(cells, dirty);
+    private final int[] cells = new int[CELL_BYTES / 4];
     private final BlockOptics optics = new BlockOptics();
-    private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
+    private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
+    private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(CELL_BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer uploadWords = uploadBytes.asIntBuffer();
     private final int[] skyRow = new int[256];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
@@ -56,6 +57,10 @@ public final class VoxelWorld {
 
     public VoxelWorld() {
         Arrays.setAll(pages, i -> new Page());
+    }
+
+    public boolean currentModels() {
+        return optics.palette.models == net.minecraft.client.Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     }
 
     public int minX() { return minX; }
@@ -158,6 +163,7 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
+        optics.palette.flush(upload);
     }
 
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
