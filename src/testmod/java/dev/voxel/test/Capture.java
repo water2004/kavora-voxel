@@ -257,12 +257,12 @@ public final class Capture {
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
-            case STROLL -> 120;
+            case STROLL, CROSSING -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
         boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
-                || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE;
+                || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;
@@ -287,6 +287,8 @@ public final class Capture {
                 float a = Math.clamp((motion-10)/80f, 0f, 1f);
                 a = a*a*(3-2*a);
                 mc.player.snapTo(scene.x+2*a, scene.y, scene.z-4*a, scene.yaw+145*a, scene.pitch);
+            } else if (scene == Scene.CROSSING) {
+                mc.player.snapTo(scene.x + t*60, scene.y - t*12, scene.z + t*9, scene.yaw + 13*t, scene.pitch);
             } else if (scene == Scene.CLOUD_GLIDE) {
                 mc.player.snapTo(scene.x + t*30, scene.y + t*37, scene.z + t*25, scene.yaw + 17*t, scene.pitch);
             } else if (scene == Scene.GLIDE) {

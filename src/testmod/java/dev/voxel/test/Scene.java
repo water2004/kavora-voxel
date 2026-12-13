@@ -62,6 +62,15 @@ enum Scene {
     WARPED(442, 38, -641, 22, 6, 6000),
     AERIE(1358, 119, -1780, -173, 3, 6000),
 
+    // Views into the observed chart, including the ring boundary at X = -896.
+    RIDGE(-1506, 73, -1118, -90, -5, 23970),
+    CREST(-1050, 69, -982, 88, -5, 11840),
+    UPLAND(-1182, 135, -904, -83, 11, 1680),
+    EAGLE(-348, 256, -905, 98, 19, 9350),
+    SOUND(-910, 63.8, -1186, -90, 1, 23970),
+    SOUND_DAY(-910, 63.8, -1186, -90, 1, 2380),
+    CROSSING(-926, 118, -1186, -81, 16, 2200),
+
     // Same horizontal position at the base, inside and above the cloud layer.
     CLOUD_BASE(-402, 938, -366, 111, -7, 10750),
     CLOUD_DECK(-402, 1180, -366, 111, 8, 10750),
