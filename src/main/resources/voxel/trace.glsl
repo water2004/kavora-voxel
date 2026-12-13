@@ -28,7 +28,13 @@ struct Hit {
     vec3 trans;
     vec3 normal;
     float t;
+    float wet; // metres in water, independent of the number of cell faces crossed
 };
+
+const vec3 WATER_EXTINCTION = vec3(.50,.105,.13);
+vec3 transmission(Hit h) {
+    return h.wet>0. ? h.trans*exp(-WATER_EXTINCTION*h.wet) : h.trans;
+}
 
 // Direction.get3DDataValue: down, up, north, south, west, east. Reflect the
 // dominant quad's orientation and keep bilinear filtering inside its sprite.
@@ -80,17 +86,17 @@ bool shapeHit(uvec2 v, vec3 o, vec3 inv, float end, inout Hit h) {
     return true;
 }
 
-// Bit-mask addresses use the same XZY page swizzle as the full-resolution
+// Brick addresses use the same XZY page swizzle as the full-resolution
 // cells. An unloaded brick is never classified as empty.
-uvec2 occupancy(ivec3 p) {
+int flatLayers(ivec3 p) {
     ivec3 a = (p+originFrame.xyz)&(extent-1);
     int page = (a.x>>4) | ((a.z>>4)<<3) | ((a.y>>4)<<6);
     int brick = (page<<6) | ((a.x>>2)&3) | (a.z&12) | ((a.y&12)<<2);
-    return bricks[brick].xy;
+    return bricks[brick];
 }
 
 Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
-    Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.);
+    Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
@@ -99,13 +105,19 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         if (h.t>=float(limit)) break;
         precise vec3 tMax = (vec3(p+edge)-origin)*inv;
         if (target.x>=0 && all(equal(p,target))) break;
-        if (limit>=30 && target.x<0) {
+        if (limit>=20 && target.x<0) {
             if (any(greaterThanEqual(uvec3(p),uvec3(extent)))) break;
-            uvec2 mask = occupancy(p);
-            if ((mask.x|mask.y)==0u) {
+            int layers = flatLayers(p);
+            if (layers>=0) {
                 ivec3 brick = p & ~3;
                 precise vec3 exitAt = (vec3(brick+4*edge)-origin)*inv;
                 float t = min(exitAt.x,min(exitAt.y,exitAt.z));
+                if (layers>0) {
+                    float end = min(float(limit),t);
+                    float plane = float(brick.y+layers);
+                    float crossT = clamp((plane-origin.y)*inv.y,h.t,end);
+                    h.wet += d.y>=0. ? crossT-h.t : end-crossT;
+                }
                 // The integer floor is at most one cell away at a grazing
                 // boundary. Resolve it with the fine DDA's plane equation.
                 ivec3 q = clamp(ivec3(floor(origin+t*d)),brick,brick+3);
@@ -131,7 +143,7 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
             h.trans *= mix(vec3(1.),vec3(.26,.43,.16),visibility ? alpha : 0.);
         }
         if (k>=5u && (k!=7u || emission(v)>.1)) {
-            if (shapeHit(v,origin-vec3(p),inv,t,h)) {
+            if (shapeHit(v,origin-vec3(p),inv,min(float(limit),t),h)) {
                 if (k == 5u) h.trans *= mix(vec3(.08),vec3(.98),pigment(v));
                 else stop = k!=7u || !visibility;
             }
@@ -140,7 +152,7 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
             h.data = v;
             return h;
         }
-        if (k == 3u) h.trans *= vec3(.78,.93,.945);
+        if (k == 3u) h.wet += min(float(limit),t)-h.t;
         vec3 axis = vec3(lessThanEqual(tMax,vec3(t)));
         h.normal = -axis*vec3(s);
         p += ivec3(axis)*s;
@@ -153,7 +165,7 @@ Hit trace(vec3 origin,vec3 d,int limit,bool visibility) {
     return traceTo(origin,d,limit,visibility,ivec3(-1));
 }
 
-vec3 visibilityAt(vec3 p, vec3 d, int steps) {
-    Hit h = trace(p,d,steps,true);
-    return kind(h.data)==0u ? h.trans : vec3(0.);
+vec3 visibilityAt(vec3 p, vec3 d, int meters) {
+    Hit h = trace(p,d,meters,true);
+    return kind(h.data)==0u ? transmission(h) : vec3(0.);
 }

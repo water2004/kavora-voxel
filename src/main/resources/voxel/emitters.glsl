@@ -60,7 +60,7 @@ float apertureArea(vec4 widths,vec4 heights) {
 vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
     if (!area) {
         Hit center = traceTo(p,d,26,true,cell);
-        return kind(center.data)==0u ? center.trans : vec3(0.);
+        return kind(center.data)==0u ? transmission(center) : vec3(0.);
     }
     float radius = type==2u ? .46 : type==7u ? .083 : .16;
     vec3 ad = abs(d);
@@ -76,7 +76,7 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
         dir = normalize(dir);
         Hit probe = traceTo(p,dir,26,true,cell);
         if (kind(probe.data)==0u) {
-            sum += probe.trans;
+            sum += transmission(probe);
             passed++;
         } else if (kind(probe.data)==2u) {
             vec3 box = floor(p+dir*probe.t-.001*probe.normal);
@@ -93,7 +93,7 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
     if (passed>0.) return sum*(visible/passed);
     if (visible<.001) return vec3(0.);
     Hit center = traceTo(p,d,26,true,cell);
-    return kind(center.data)==0u ? center.trans*visible : vec3(0.);
+    return kind(center.data)==0u ? transmission(center)*visible : vec3(0.);
 }
 
 vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {

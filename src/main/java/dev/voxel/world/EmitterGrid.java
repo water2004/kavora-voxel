@@ -8,21 +8,23 @@ import java.util.BitSet;
 import java.util.function.BiConsumer;
 
 /**
- * Spatial candidates for finite shadow rays. A 4³ brick has 64 occupancy bits
- * and a separate 64-bit emitter mask. Eight nearby sources per receiver tile
- * are resolved geometrically. Crowded tiles keep the all-emitter light field.
+ * Each 4³ brick provides one GPU traversal summary plus a CPU mask of light
+ * sources. Eight nearby sources per receiver tile are resolved geometrically.
+ * Crowded tiles keep the all-emitter light field.
  */
 final class EmitterGrid {
     private static final int BRICKS = 256 * 64;
     private static final int TILES = 16 * 8 * 16;
     private static final int LANES = 8;
     private static final int TILE_WORDS = LANES + 2;
-    static final int BYTES = BRICKS * 16 + TILES * TILE_WORDS * 4;
+    static final int BYTES = BRICKS * 4 + TILES * TILE_WORDS * 4;
     private static final int START = VoxelWorld.CELL_BYTES + OpticalPalette.BYTES;
 
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer words = data.asIntBuffer();
-    private final long[] masks = new long[128];
+    private final long[] sources = new long[BRICKS];
+    private final long[] water = new long[64];
+    private final int[] summary = new int[64];
     private static final int[] STEPS = {0, -1, 1, -2, 2};
     private final BitSet emitting = new BitSet(BRICKS);
     private final int[] rows = new int[128];
@@ -36,12 +38,12 @@ final class EmitterGrid {
         this.cells = cells;
     }
 
-    void capture(int page, boolean empty, BiConsumer<Integer, ByteBuffer> upload) {
-        Arrays.fill(masks, 0);
-        if (empty) {
-            // Unloaded is not transparent air. Force the fine lookup to see its sentinel.
-            for (int i = 0; i < masks.length; i += 2) masks[i] = -1L;
-        } else {
+    void capture(int page, boolean unloaded, BiConsumer<Integer, ByteBuffer> upload) {
+        int start = page * 64;
+        Arrays.fill(sources, start, start + 64, 0);
+        Arrays.fill(summary, unloaded ? -1 : 0);
+        Arrays.fill(water, 0);
+        if (!unloaded) {
             for (int i = 0; i < 4096; i++) {
                 int src = 2 * (page * 4096 + i);
                 int type = cells[src] >>> 24;
@@ -50,24 +52,29 @@ final class EmitterGrid {
                 int brick = (i >>> 2 & 3) | (i >>> 4 & 12) | (i >>> 6 & 48);
                 int bit = (i & 3) | (i >>> 2 & 12) | (i >>> 4 & 48);
                 long flag = 1L << bit;
-                masks[brick * 2] |= flag;
-                if (emission != 0) masks[brick * 2 + 1] |= flag;
+                if (type == BlockOptics.WATER) water[brick] |= flag;
+                else summary[brick] = -1;
+                if (emission != 0) sources[start + brick] |= flag;
             }
         }
-        int start = page * 1024;
         boolean changed = false;
-        for (int i = 0; i < masks.length; i++) {
-            int offset = start + i * 8;
-            if ((i & 1) != 0 && masks[i] != 0) rebuild = true;
-            if (masks[i] == data.getLong(offset)) continue;
-            data.putLong(offset, masks[i]);
-            changed = true;
-            if ((i & 1) != 0) {
-                rebuild = true;
-                emitting.set(offset / 16, masks[i] != 0);
+        for (int i = 0; i < 64; i++) {
+            int slot = start + i;
+            boolean lit = sources[slot] != 0;
+            if (lit || emitting.get(slot)) rebuild = true;
+            emitting.set(slot, lit);
+            int value = summary[i];
+            if (value == 0 && water[i] != 0) {
+                // Only a contiguous bottom prefix of complete 4x4 layers can
+                // be represented by a single water plane. Keep shores exact.
+                int bits = Long.bitCount(water[i]);
+                value = (bits & 15) == 0 && (water[i] & (water[i]+1)) == 0 ? bits / 16 : -1;
             }
+            if (words.get(slot) == value) continue;
+            words.put(slot, value);
+            changed = true;
         }
-        if (!initial && changed) upload.accept(START + start, data.slice(start, 1024));
+        if (!initial && changed) upload.accept(START + start * 4, data.slice(start * 4, 256));
     }
 
     void flush(int minX, int minY, int minZ, boolean moved, BiConsumer<Integer, ByteBuffer> upload) {
@@ -114,7 +121,7 @@ final class EmitterGrid {
                 }
             }
         }
-        int start = BRICKS * 16;
+        int start = BRICKS * 4;
         words.put(start / 4, entries, 0, entries.length);
         if (initial) upload.accept(START, data.duplicate());
         else upload.accept(START + start, data.slice(start, entries.length * 4));
@@ -146,7 +153,7 @@ final class EmitterGrid {
                     while (bits != 0) {
                         int sub = Integer.numberOfTrailingZeros(bits);
                         int b = physical[src * 8 + sub];
-                        long mask = data.getLong(16 * b + 8);
+                        long mask = sources[b];
                         int baseX = sx * 8 + (sub & 1) * 4;
                         int baseZ = sz * 8 + (sub & 2) * 2;
                         int baseY = sy * 8 + (sub & 4);

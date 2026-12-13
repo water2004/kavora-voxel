@@ -10,6 +10,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
     vec3 stride = 1./max(abs(d),vec3(1e-5));
     vec3 next = .5*stride;
     vec3 throughput = vec3(1.);
+    float wet = kind(voxel(cell))==3u ? min(next.x,min(next.y,next.z)) : 0.;
     for (int i=0;i<19;i++) {
         float end = min(next.x,min(next.y,next.z));
         ivec3 axis = ivec3(lessThanEqual(next,vec3(end)));
@@ -21,7 +22,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         if (k==0u) { p -= stepDir; break; }
         if (k==1u || k==7u) continue;
         if (k==5u) { throughput *= mix(vec3(.08),vec3(.98),pigment(v)); continue; }
-        if (k==3u) { throughput *= vec3(.75,.91,.92); continue; }
+        if (k==3u) { wet += min(next.x,min(next.y,next.z))-end; continue; }
         if (k==6u) { throughput *= .58; continue; }
         if (k>=8u) {
             vec3 local = vec3(cell-p)+.5+(end+.001)*d;
@@ -52,10 +53,12 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         vec3 albedo = averageBase(v);
         vec3 outgoing = min(vec3(.83),albedo*albedo)*flux + pigment(v)*emission(v)*.06;
         if (k==4u) outgoing += vec3(.15,.28,.1)*sky*open;
+        if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
         return throughput*min(vec3(3.),outgoing);
     }
     float open = skyAccess(voxel(p));
     vec3 horizon = d.y>.0 ? sky : sky*.23+direct*min(.16,lightDir.y*.16);
+    if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
     return throughput*horizon*open*open;
 }
 

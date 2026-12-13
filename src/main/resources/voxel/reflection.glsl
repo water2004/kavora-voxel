@@ -7,7 +7,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
-    return hit.trans*diffuseRadiance(albedo*albedo,hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true);
+    return transmission(hit)*diffuseRadiance(albedo*albedo,hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true);
 }
 
 // Integer pixel coordinates in the packed min-distance hierarchy.

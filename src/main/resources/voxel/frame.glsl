@@ -6,7 +6,7 @@ struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; };
 layout(std430,binding=2) readonly buffer World {
     uvec2 cells[1048576];
     Optical palette[32768];
-    uvec4 bricks[16384];
+    int bricks[16384]; // flat water layers (0 = air), -1 = requires cell lookups
     uint lights[20480];
 };
 layout(std140,binding=3) uniform Camera {
