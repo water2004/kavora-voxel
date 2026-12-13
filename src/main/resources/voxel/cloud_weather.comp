@@ -1,0 +1,34 @@
+#include "cloud_lattice.glsl"
+layout(binding=70,rgba16f) uniform writeonly image2D cloudWeatherOut;
+
+float humidity(vec2 p, int count, uint salt) {
+    vec2 u = p*float(count);
+    ivec2 cell = ivec2(floor(u));
+    vec2 f = fract(u);
+    vec2 w = f*f*f*(10.+f*(6.*f-15.));
+    float sum = 0.;
+    for(int i=0;i<4;++i) {
+        ivec2 k = ivec2(i,i>>1)&1;
+        vec2 weight = mix(1.-w,w,vec2(k));
+        vec2 g = randomVector(lattice(ivec3(cell+k,0),count,salt)).xy-.5;
+        sum += dot(normalize(g),f-vec2(k))*weight.x*weight.y;
+    }
+    return 1.52*sum;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 res = imageSize(cloudWeatherOut);
+    if (any(greaterThanEqual(p,res))) return;
+    vec2 u = (vec2(p)+.5)/vec2(res);
+    vec2 warp = vec2(humidity(u,7,192u),humidity(u,8,441u));
+    vec2 q = u+.017*warp;
+    float regional = humidity(q,4,158u);
+    float patches = humidity(q,11,273u);
+    float plumes = humidity(q,28,426u);
+    float moisture = .44+.30*regional+.26*patches+.21*plumes;
+    moisture += .115*humidity(q,61,579u)+.06*humidity(q,130,522u);
+    float convection = .47+.27*patches+.31*plumes+.38*humidity(q,8,757u);
+    vec2 turbulence = vec2(humidity(q,24,118u),humidity(q,28,26u));
+    imageStore(cloudWeatherOut,p,vec4(moisture,convection,turbulence));
+}

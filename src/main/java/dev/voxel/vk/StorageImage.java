@@ -12,13 +12,13 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** RenderPearl has no storage image usage, so use its VMA allocator directly. */
 record StorageImage(long image, long view, long allocation, long allocatedBytes) {
-    static StorageImage create(VulkanDevice device, int width, int height, int format) {
+    static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
         try (MemoryStack s = MemoryStack.stackPush()) {
-            var info = VkImageCreateInfo.calloc(s).sType$Default().imageType(VK_IMAGE_TYPE_2D).format(format)
+            var info = VkImageCreateInfo.calloc(s).sType$Default().imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format)
                 .mipLevels(1).arrayLayers(1).samples(VK_SAMPLE_COUNT_1_BIT)
                 .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-            info.extent().set(width, height, 1);
+            info.extent().set(width, height, depth);
             var allocation = s.mallocPointer(1);
             var allocInfo = VmaAllocationInfo.calloc(s);
             var handle = s.mallocLong(1);
@@ -27,7 +27,7 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
             long image = handle.get(0);
             try {
                 var view = VkImageViewCreateInfo.calloc(s).sType$Default().image(image)
-                    .viewType(VK_IMAGE_VIEW_TYPE_2D).format(format);
+                    .viewType(depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D).format(format);
                 view.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
                 check(vkCreateImageView(device.vkDevice(), view, null, handle), "storage view");
                 return new StorageImage(image, handle.get(0), allocation.get(0), allocInfo.size());

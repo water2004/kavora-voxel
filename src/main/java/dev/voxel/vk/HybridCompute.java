@@ -172,6 +172,13 @@ public final class HybridCompute implements AutoCloseable {
                     case MULTISCATTER -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 64, 32);
                     }
+                    case CLOUD_NOISE -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 96, 96, 96);
+                    }
+                    case CLOUD_WEATHER -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 512, 512);
+                    }
+                    case CLOUD_SHADOW -> kernels.run(cmd, pass, sets, 192, 192);
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
@@ -213,7 +220,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 46);
+        var sets = kernels.descriptors(s, 74);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -272,6 +279,11 @@ public final class HybridCompute implements AutoCloseable {
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
         create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
+        // VulkanGpuSampler in 26.3 sets U/V and leaves the calloc'd W
+        // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
+        create(cmd, s, 68, 96, 96, 96, hdr, periodic);
+        create(cmd, s, 70, 512, 512, hdr, periodic);
+        create(cmd, s, 72, 192, 192, hdr, linear);
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);
@@ -282,7 +294,12 @@ public final class HybridCompute implements AutoCloseable {
 
     private StorageImage create(VkCommandBuffer cmd, MemoryStack s, int binding, int w, int h,
                                 int format, VulkanGpuSampler sampler) {
-        var image = StorageImage.create(device, w, h, format);
+        return create(cmd, s, binding, w, h, 1, format, sampler);
+    }
+
+    private StorageImage create(VkCommandBuffer cmd, MemoryStack s, int binding, int w, int h, int depth,
+                                int format, VulkanGpuSampler sampler) {
+        var image = StorageImage.create(device, w, h, depth, format);
         allocatedBytes += image.allocatedBytes();
         targets.add(new Target(image, binding, sampler));
         image.initialize(cmd, s, binding < 0);

@@ -64,7 +64,7 @@ void main() {
             vec3 incident = columnVisibility(p,lightDir);
             trans = mix(trans,incident,nearby);
         }
-        if (lightDir.y>.04 && solar.y>0. && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)
+        if (lightDir.y>.04 && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)
             trans *= cloudLight(world,lightDir,secondsNow,weather);
         if (coarse>0.) trans = mix(trans,unpackUnorm4x8(beams[gridIndex(q)]).rgb,coarse);
     } else trans = vec3(0.);

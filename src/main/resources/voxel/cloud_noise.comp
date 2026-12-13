@@ -1,0 +1,47 @@
+#include "cloud_lattice.glsl"
+layout(binding=68,rgba16f) uniform writeonly image3D cloudNoiseOut;
+
+float swirl(vec3 p, int count, uint salt) {
+    vec3 u = p*float(count);
+    ivec3 cell = ivec3(floor(u));
+    vec3 f = fract(u);
+    vec3 w = f*f*f*(10.+f*(6.*f-15.));
+    float sum = 0.;
+    for(int i=0;i<8;++i) {
+        ivec3 k = ivec3(i,i>>1,i>>2)&1;
+        vec3 weight = mix(1.-w,w,vec3(k));
+        vec3 v = randomVector(lattice(cell+k,count,salt))-.5;
+        sum += dot(v,f-vec3(k))*weight.x*weight.y*weight.z;
+    }
+    return sum;
+}
+
+// Soft union of cell centres on a distorted periodic lattice. Keep independent
+// bands so a ray can discard frequencies below its projected resolution.
+float billows(vec3 p, int count, uint salt) {
+    vec3 u = p*float(count);
+    ivec3 cell = ivec3(floor(u));
+    vec3 f = fract(u);
+    float d2 = 4.;
+    for (int x=-1;x<=1;++x) for (int y=-1;y<=1;++y) for (int z=-1;z<=1;++z) {
+        ivec3 k = ivec3(x,y,z);
+        vec3 center = .05+.90*randomVector(lattice(cell+k,count,salt));
+        vec3 delta = f-vec3(k)-center;
+        float q = dot(delta,delta);
+        float overlap = max(.10-abs(d2-q),0.);
+        d2 = min(d2,q)-2.5*overlap*overlap;
+    }
+    return clamp(1.-sqrt(max(0.,d2)),0.,1.);
+}
+
+void main() {
+    ivec3 p = ivec3(gl_GlobalInvocationID);
+    ivec3 res = imageSize(cloudNoiseOut);
+    if (any(greaterThanEqual(p,res))) return;
+    vec3 u = (vec3(p)+.5)/vec3(res);
+    vec3 warp = vec3(swirl(u,4,371u),swirl(u,5,504u),swirl(u,4,791u));
+    vec3 v = u+.089*warp;
+    vec4 field = vec4(billows(v,4,521u),billows(v,8,1932u),
+                      billows(v,16,827u),billows(v,32,672u));
+    imageStore(cloudNoiseOut,p,field);
+}

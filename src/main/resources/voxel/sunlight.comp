@@ -13,8 +13,8 @@ void main() {
         vec3 p = vec3(cell)+.5;
         vec3 dir = solar.y<0. ? -solar : solar;
         trans = columnVisibility(p,dir);
-        if (solar.y>.04 && any(greaterThan(trans,vec3(.01)))) {
-            trans *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
+        if (dir.y>.04 && any(greaterThan(trans,vec3(.01)))) {
+            trans *= cloudLight(positionTime.xyz+(p-eye),dir,secondsNow,weather);
         }
     }
     vec3 local = vec3(0.);

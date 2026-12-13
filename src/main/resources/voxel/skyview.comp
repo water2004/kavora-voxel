@@ -83,7 +83,7 @@ void prepareLight(float h, float sy, float rain) {
     }
     samplesSky[i] = acc;
     if (i<=3u) {
-        float z = i<2u ? h : .53;
+        float z = i<2u ? h : 1.15;
         bool moon = (i&1u)!=0u;
         vec3 beam = beamAt(z,moon ? -sy : sy,rain)*(moon ? FLUX_M : FLUX_S);
         beams[i] = beam;

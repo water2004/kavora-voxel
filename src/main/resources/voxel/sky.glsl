@@ -41,43 +41,23 @@ vec3 nightDetails(vec3 d, vec3 sun, float rain) {
     return sky * amount;
 }
 
-// p.y is height in metres above the condensation base. Horizontal weather
-// sets coverage and vertical development. Smaller 3D scales erode the edge.
-float cloudDensity(vec3 p, float rain, float footprint) {
-    float h = p.y * (1.0 / 220.0);
-    if (h <= 0.0 || h >= 1.0) return 0.0;
-    float pattern = cloudNoise(vec3(p.x / 1024.0, 31.0, p.z / 1024.0), 64, false);
-    mat2 twist = mat2(3, 2, -2, 3);
-    vec2 plane = twist * (p.xz + p.y * vec2(0.22, 0.11));
-    float body = cloudNoise(vec3(plane.x / 1024.0, 52.0 + h * 1.06, plane.y / 1024.0), 64, true);
-    float shape = pattern * 0.43 + body * 0.57 + rain * 0.27;
-    float profile = 0.43 * h * h + 0.26 * (1.0 - smoothstep(0.0, 0.19, h));
-    float density = shape - profile - 0.564;
-    if (density <= -0.25) return 0.0;
-    if (footprint < 168.0) {
-        vec3 billow = vec3(p.x, p.y * 1.52, p.z) * (1.0 / 64.0) + vec3(0.48, 0.0, -0.56) * body;
-        density += (0.24 - 0.24 * smoothstep(47.0, 168.0, footprint)) * (cloudNoise(billow, 1024, true) - 0.5);
-    }
-    if (footprint < 64.0) {
-        float fine = cloudNoise(vec3(plane.x, p.y * 5.0, plane.y) / 128.0, 512, true);
-        density += 0.146 * (1.0 - smoothstep(17.0, 64.0, footprint)) * (fine - 0.5);
-    }
-    if (footprint < 32.0) {
-        float whorl = cloudNoise(vec3(p.x + 0.2 * p.y, p.y * 0.61, p.z - 0.15 * p.y) / 8.0, 8192, true);
-        density += 0.061 * (1.0 - smoothstep(10.0, 32.0, footprint)) * (whorl - 0.5);
-    }
-    return smoothstep(0.0, 0.166, density) * smoothstep(0.0, 0.07, h);
-}
+#include "formation.glsl"
+layout(binding=73) uniform sampler2D cloudShadowTex;
 
-// Sample the same advected density as the visible deck at two broad footprints.
-float cloudLight(vec3 worldPos,vec3 sunDir,float time,float rain) {
-    vec3 origin = worldPos - vec3(5.*time,476.,time);
-    float nearT = (44.-origin.y)/max(sunDir.y,.04);
-    float farT = (112.-origin.y)/max(sunDir.y,.04);
-    if (farT<0.) return 1.;
-    float a = cloudDensity(origin+sunDir*max(nearT,0.),rain,124.);
-    float b = cloudDensity(origin+sunDir*farT,rain,164.);
-    return 1.-.55*smoothstep(.045,.21,sunDir.y)*smoothstep(0.,1.4,a+b);
+// The cache is generated for the current frame's time and dominant light.
+float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
+    if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
+    vec3 local = worldPos-positionTime.xyz;
+    vec2 uv = (local*cloudPlane(light))/(CLOUD_PITCH*vec2(textureSize(cloudShadowTex,0)));
+    float weight = 1.-smoothstep(.425,.50,max(abs(uv.x),abs(uv.y)));
+    vec4 t = textureLod(cloudShadowTex,.5+uv,0.);
+    float y = max(0.,worldPos.y-CLOUD_BASE);
+    float visibility = mix(t.r,t.g,min(1.,y/128.));
+    visibility = mix(visibility,t.b,clamp((y-128.)/128.,0.,1.));
+    visibility = mix(visibility,t.a,clamp((y-256.)/256.,0.,1.));
+    visibility = mix(visibility,1.,clamp((y-512.)/512.,0.,1.));
+    float strength = .76*smoothstep(.04,.19,light.y)*(1.-.53*rain);
+    return mix(1.,visibility,strength*weight);
 }
 
 // Fit of the liquid water OPAC phase over a uniform disc with the apparent
@@ -103,17 +83,28 @@ vec4 cloudAngularResponse(float cosine, float lightY) {
     return response;
 }
 
-// Optical depths on a bounded ray towards the solar or lunar source.
-// Sample widths sum to the segment length, exact for a uniform medium.
-float cloudBeamDepth(vec3 p, float rho, vec3 lightDir, float rain, float footprint, bool reflection) {
-    float span = min(440.0, (220.0 - p.y) / max(0.001, lightDir.y));
-    vec3 ray = span * lightDir;
-    float a = cloudDensity(p + ray * 0.117, rain, max(footprint, 68.0));
-    float b = cloudDensity(p + ray * (reflection ? 0.60 : 0.45), rain, 172.0);
-    float density = 0.053 * rho;
-    if (reflection) density += 0.274 * a + 0.673 * b;
-    else density += 0.192 * a + 0.400 * b + 0.355 * cloudDensity(p + ray * 0.84, rain, 200.0);
-    return 0.036 * span * density;
+// Nested near-field samples retain the fine relief of an exposed sunward
+// face. Broad taps farther away estimate shadowing by neighbouring towers.
+float cloudBeamDepth(vec3 p, float rho, vec3 light, CloudFlow flow, float footprint, out float relief) {
+    float span = min(1640.,(CLOUD_EXTENT-p.y)/max(.001,light.y));
+    float sum = 0., a = 0.;
+    relief = 0.;
+    const int steps = 5;
+    for (int i=1;i<=steps;++i) {
+        float u = float(i)/float(steps);
+        float b = u*u*span;
+        float width = b-a;
+        vec3 q = p+light*(a+.435*width);
+        float sampleWidth = max(.53*footprint,width*.62);
+        float there = cloudDensity(q,flow,sampleWidth);
+        if (i==1) {
+            relief = smoothstep(-.28,.37,rho-there);
+            there = mix(there,rho,.16);
+        }
+        sum += width*there;
+        a = b;
+    }
+    return CLOUD_EXTINCTION*sum;
 }
 
 float cloudBeamSource(vec4 response, float tau, float rho) {
@@ -122,83 +113,122 @@ float cloudBeamSource(vec4 response, float tau, float rho) {
     return response.x * atten.x + tau * dot(response.yz, atten.yz) + response.w * (1.0 - atten.w);
 }
 
-vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
-    vec3 air = skyAir(d, sun, rain);
-    vec3 background = air;
-    if (!reflection) background += nightDetails(d, sun, rain);
-    // A shallow spherical cap bends the layer away at the horizon. Solve
-    // t * d.y + t^2 / (2 R) = height using the stable quadratic root.
-    const float radius = 205000.0;
-    float base = 476.0 - camera.y;
-    vec2 delta = vec2(base, base + 220.0);
-    vec2 discriminant = vec2(d.y * d.y) + (2.0 / radius) * delta;
-    if (discriminant.y < 0.0 || (d.y <= 0.0 && base > 0.0)) return vec4(background,1.);
-    vec2 root = sqrt(max(discriminant, vec2(0.0)));
-    vec2 limits;
-    if (d.y < 0.0) {
-        // The camera may be within or above the layer when flying.
-        limits = -2.0 * delta.yx / (-d.y + root.yx);
-        if (discriminant.x < 0.0) limits.y = radius * (root.y - d.y);
+// Solve y(t) = y(0)+mu*t+curvature*t^2 for a bounded spherical deck.
+// Handle observers in, below or above the layer, including a tangent flight.
+vec2 cloudLimits(float y, float mu, float curvature) {
+    vec2 delta = vec2(-y,CLOUD_EXTENT-y);
+    vec2 q = vec2(mu*mu)+4.*curvature*delta;
+    if (q.y<0. || (y>CLOUD_EXTENT && mu>=0.)) return vec2(0.);
+    vec2 roots = sqrt(max(vec2(0.),q));
+    float t0 = 0., t1 = 0.;
+    if (mu>=0.) {
+        vec2 t = 2.*delta/max(vec2(1e-7),mu+roots);
+        t0 = max(0.,t.x);
+        t1 = t.y;
     } else {
-        limits = 2.0 * delta / max(vec2(0.00001), d.y + root);
+        t0 = max(0.,-2.*delta.y/(-mu+roots.y));
+        t1 = (-mu+roots.y)/(2.*curvature);
+        if (q.x>=0.) {
+            // At grazing incidence two intervals may intersect the shell.
+            // Keep both and let the density test discard the empty gap.
+            float again = (-mu+roots.x)/(2.*curvature);
+            if (y<0.) t0 = again;
+            else if (again>=CLOUD_RANGE) t1 = min(t1,2.*y/(-mu+roots.x));
+        }
     }
-    limits = clamp(limits, 0.0, 12800.0);
-    float span = limits.y - limits.x;
-    if (span <= 0.0) return vec4(background,1.);
-    vec3 origin = vec3(camera.x - 5.0 * seconds, -base, camera.z - seconds);
+    return clamp(vec2(t0,t1),0.,CLOUD_RANGE);
+}
+
+vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection, out float meanDistance) {
+    meanDistance = 0.;
+    vec3 air = skyAir(d,sun,rain);
+    vec3 background = air;
+    if (!reflection) background += nightDetails(d,sun,rain);
+    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    vec3 origin = cloudOrigin(camera,seconds);
+    CloudFlow flow = cloudFlow(seconds,rain);
+    vec2 limits = cloudLimits(origin.y,d.y,curvature);
+    if (limits.y<=limits.x) return vec4(background,1.);
 
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
     float lightY = max(lightDir.y, 0.0);
     vec4 response = cloudAngularResponse(c, lightY);
     vec3 beam = sun.y < -.07 ? airLight(3)*smoothstep(.07,.14,-sun.y) : airLight(2);
+    float directional = smoothstep(0.,.05,luminance(beam));
     vec3 upper = airLight(4);
     // Approximate the broad diffuse field at cloud altitude. Desaturate
     // to account for repeated air/cloud exchange without a blue underside.
-    upper = mix(upper,vec3(luminance(upper)),.46);
-    vec3 lower = (upper + beam * (0.17 * lightY)) * vec3(0.198, 0.179, 0.134);
+    upper = mix(upper,vec3(luminance(upper)),.61);
+    vec3 lower = (upper + beam * (0.105 * lightY)) * vec3(0.198, 0.179, 0.134);
     vec3 radiance = vec3(0.0);
     float tr = 1.0;
-    // All directions sample the same shells around the camera. Re-partitioning
-    // the full cloud interval per ray causes visible bands near the horizon.
-    float increment = reflection ? 0.053 : 0.015;
-    float logStep = log2(1.0 + increment);
-    float shell = exp2(floor(log2(limits.x + 380.0) / logStep) * logStep);
-    for (int i = 0; i < 53; ++i) {
-        float front = shell - 380.0;
-        if (front >= limits.y) break;
-        shell *= 1.0 + increment;
-        float nearT = max(front, limits.x);
-        float farT = min(shell - 380.0, limits.y);
-        float ds = farT - nearT;
-        float t = (nearT + farT) * 0.5;
-        float footprint = (reflection ? 0.026 : increment) * (380.0 + front);
-        vec3 p = origin + t * d;
-        p.y += t * t * (0.5 / radius);
-        float rho = cloudDensity(p, rain, footprint);
-        if (rho < 0.0002) continue;
-        float tau = cloudBeamDepth(p, rho, lightDir, rain, footprint, reflection);
-        float source = cloudBeamSource(response, tau, rho);
-        // Broader directional diffuse contribution to the upper boundary.
-        float cap = exp(-0.54 * tau);
-        float broad = (0.077 + 0.045 * c) * cap;
-        float skyWeight = clamp(0.551 + 0.269 * d.y + 0.900 * p.y / 220.0 - 0.225 * rho - 0.115 * rain, 0.0, 1.0);
-        // Limit peaks to match the stylized solar disc before bloom and TAA.
-        vec3 scatter = mix(lower, upper, skyWeight) + beam * (broad + source / (1.0 + 0.235 * source));
-        float alpha = 1.0 - exp(-0.036 * ds * rho);
-        radiance += tr * alpha * scatter;
-        tr *= 1.0 - alpha;
-        if (tr < 0.008) break;
+    // A bright, partly hidden disc can reveal even tiny residuals.
+    float cutoff = mix(.002,.00015,smoothstep(.93,.995,c));
+    // Use a single sequence of distances for sky and reflections. Varying its
+    // phase with camera height moves distant samples even for a static deck.
+    const float ratio = exp2(CLOUD_STEP);
+    float shell = firstCloudShell(limits.x);
+    float dist = 0.;
+    // Normal ground rays visit about 34 to 46 shells. Keep a higher ceiling
+    // for the rare case of looking along the entire deck during flight.
+    const int limit = 2+int(ceil(log2(1.+CLOUD_RANGE/CLOUD_BIAS)/CLOUD_STEP));
+    for (int i=0;i<limit;++i) {
+        float front = shell-CLOUD_BIAS;
+        if (front>=limits.y) break;
+        shell *= ratio;
+        float nearT = max(front,limits.x);
+        float farT = min(shell-CLOUD_BIAS,limits.y);
+        float ds = max(0.,farT-nearT);
+        float t = .5*(nearT+farT);
+        float footprint;
+        vec3 p = origin+t*d;
+        p.y += t*t*curvature;
+        float rho = cloudCell(p,d,ds,flow,footprint);
+        if (rho<.00002) continue;
+        float relief;
+        float tau = cloudBeamDepth(p,rho,lightDir,flow,footprint,relief);
+        float source = cloudBeamSource(response,tau,rho);
+        float broad = (.068+.129*relief+.016*c)*exp(-.69*tau);
+        // At twilight the dormant beam may swap hemispheres.
+        relief = mix(.5,relief,directional);
+        float skyWeight = clamp(.17+.14*d.y+1.31*p.y/CLOUD_EXTENT+.17*relief-.25*rho-.1*rain,0.,1.);
+        vec3 scatter = mix(lower,upper,skyWeight)+beam*(broad+source/(1.+.235*source));
+        float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
+        radiance += tr*alpha*scatter;
+        dist += tr*alpha*t;
+        tr *= 1.-alpha;
+        if (tr<cutoff) break;
     }
-    float visibility = exp(-limits.x * (0.000229 + 0.00019 * rain))
-                     * (1.0 - smoothstep(5000.0, 10900.0, limits.x));
-    float clear = mix(1.0, tr, smoothstep(0.005, 0.07, d.y));
-    return vec4(mix(air, radiance + tr * air, visibility) + (background-air)*clear, clear);
+    meanDistance = dist/max(1.-tr,.0001);
+    float fade = 1.-smoothstep(15200.,23900.,meanDistance);
+    float visibility = exp(-meanDistance*(.000041+.000142*rain))*fade;
+    float clear = mix(1.,tr,fade);
+    if (clear>.9999) meanDistance = 0.;
+    // The aerosol aureole between the camera and an opaque cloud also
+    // loses its direct beam when the view is close to the light direction.
+    float alignment = exp(-26.*(1.-c));
+    float power = .84*smoothstep(0.,.07,sun.y)+.26*smoothstep(.07,.18,-sun.y);
+    float shade = power*alignment*(1.-tr)*(1.-visibility);
+    vec3 color = mix(air,radiance+tr*air,visibility)-air*shade*(1.-clear);
+    return vec4(color+(background-air)*clear,clear);
+}
+
+vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
+    float distanceMeters;
+    return cloudySky(d,sun,camera,seconds,rain,reflection,distanceMeters);
+}
+
+// Distance is the first moment of the opacity contribution, zero on a clear ray.
+vec4 cloudView(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, out float meanDistance) {
+    vec4 sky = cloudySky(d,sun,camera,seconds,rain,false,meanDistance);
+    sky.rgb += skyDiscs(d,sun,rain)*sky.a;
+    return sky;
 }
 
 vec3 renderSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float rain) {
-    vec4 sky = cloudySky(dir, sunDir, cameraWorld, timeSeconds, rain, false);
-    return sky.rgb + skyDiscs(dir, sunDir, rain)*sky.a;
+    float distanceMeters;
+    return cloudView(dir,sunDir,cameraWorld,timeSeconds,rain,distanceMeters).rgb;
 }
 
 vec4 environment(vec3 d) {

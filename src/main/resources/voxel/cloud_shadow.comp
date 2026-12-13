@@ -1,0 +1,45 @@
+#include "formation.glsl"
+layout(binding=72,rgba16f) uniform writeonly image2D cloudShadowOut;
+
+// Store residual beam transmittance at four cloud-relative altitudes.
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 res = imageSize(cloudShadowOut);
+    if (any(greaterThanEqual(p,res))) return;
+    vec3 light = solar.y<0. ? -solar : solar;
+    if (light.y<=.04) {
+        imageStore(cloudShadowOut,p,vec4(1.));
+        return;
+    }
+    vec2 q = (vec2(p)+.5-.5*vec2(res))*CLOUD_PITCH;
+    vec3 origin = cloudOrigin(positionTime.xyz,secondsNow)+cloudPlane(light)*q;
+    // Use a common sea-level reference along each light ray. This anchors
+    // quadrature in world height as the camera climbs or crosses the deck.
+    float y0 = 64.-CLOUD_BASE;
+    vec3 base = origin+light*((y0-origin.y)/light.y);
+    float start = -y0/light.y;
+    float end = (CLOUD_EXTENT-y0)/light.y;
+    CloudFlow flow = cloudFlow(secondsNow,weather);
+    float shell = firstCloudShell(start);
+    float curvature = (1.-light.y*light.y)/(2.*6371000.);
+    vec4 column = vec4(0.);
+    const int limit = 2+int(ceil(log2(1.+CLOUD_EXTENT/(CLOUD_BASE-64.))/CLOUD_STEP));
+    for (int i=0;i<limit;++i) {
+        float front = shell-CLOUD_BIAS;
+        if (front>=end) break;
+        shell *= exp2(CLOUD_STEP);
+        float a = max(front,start);
+        float b = min(shell-CLOUD_BIAS,end);
+        float t = .5*(a+b);
+        vec3 v = base+t*light;
+        v.y += t*t*curvature;
+        float ds = max(0.,b-a);
+        float footprint;
+        float rho = cloudCell(v,light,ds,flow,footprint);
+        float top = y0+b*(light.y+b*curvature);
+        float dh = ds*(light.y+(a+b)*curvature);
+        vec4 part = (top-vec4(0.,128.,256.,512.))/max(dh,1e-6);
+        column += ds*rho*clamp(part,0.,1.);
+    }
+    imageStore(cloudShadowOut,p,exp(-CLOUD_EXTINCTION*column));
+}

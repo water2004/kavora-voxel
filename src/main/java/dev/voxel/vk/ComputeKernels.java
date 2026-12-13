@@ -140,6 +140,10 @@ final class ComputeKernels {
     }
 
     void run(VkCommandBuffer cmd, Pass pass, VkWriteDescriptorSet.Buffer frame, int width, int height) {
+        run(cmd, pass, frame, width, height, 1);
+    }
+
+    void run(VkCommandBuffer cmd, Pass pass, VkWriteDescriptorSet.Buffer frame, int width, int height, int depth) {
         int i = pass.ordinal();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var writes = VkWriteDescriptorSet.malloc(resources[i].length, stack);
@@ -151,7 +155,7 @@ final class ComputeKernels {
             }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
             vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layouts[i], 0, writes);
-            vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, 1);
+            vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, depth);
         }
     }
 
