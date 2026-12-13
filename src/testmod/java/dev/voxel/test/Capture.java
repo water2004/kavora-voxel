@@ -28,6 +28,7 @@ public final class Capture {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String MODE = System.getProperty("voxel.scenes", "");
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
     private static final String SHADERS = System.getProperty("voxel.shaderRoot");
     private static final Path REVIEW = Path.of("voxel-review.txt");
     private static boolean idle, reviewed;
@@ -204,7 +205,7 @@ public final class Capture {
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
-            default -> 1;
+            default -> BURST;
         };
         boolean sequence = duration > 1;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
@@ -232,7 +233,7 @@ public final class Capture {
                 mc.player.snapTo(scene.x, scene.y, scene.z + 10 * t, scene.yaw, scene.pitch);
             } else if (scene == Scene.SHOREPAN) {
                 mc.player.snapTo(scene.x, scene.y, scene.z, scene.yaw + 24 * t, scene.pitch);
-            } else {
+            } else if (scene == Scene.MOTION) {
                 mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
             }
             return;
