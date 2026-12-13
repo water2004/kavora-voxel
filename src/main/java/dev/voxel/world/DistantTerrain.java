@@ -160,6 +160,7 @@ public final class DistantTerrain implements AutoCloseable {
         if (coloring != null && !publish(colorKey, coloring, sink, deadline)) return;
         // Cull unloaded keys in larger batches after teleporting. No snapshot work for stale keys.
         int probes = 0, captured = 0;
+        int liveLimit = pending.size() > 64 ? 16 : 4;
         while (probes++ < 128 && (scan != null || !pending.isEmpty()) && archive.space()
                 && System.nanoTime() < deadline) {
             long k = scan == null ? pending.firstEntry().getKey() : scanKey;
@@ -185,7 +186,7 @@ public final class DistantTerrain implements AutoCloseable {
             archive.observed(k, current);
             capturedCount++;
             if (!publish(k, current, sink, deadline)) return;
-            if (++captured == 4) break;
+            if (++captured == liveLimit) break;
         }
         for (int n = 0; n < 128 && System.nanoTime() < deadline; n++) {
             var entry = archive.poll();

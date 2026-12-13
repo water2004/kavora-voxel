@@ -92,19 +92,31 @@ public final class DistantWindow implements DistantTerrain.Sink {
             if (initialized) reset();
             archive.cancelRequests();
         }
+        if (!requestStrips(x,z,jump) && !jump && archive.failure()==null) {
+            // A succession of large moves can leave old strips ahead of
+            // current requests in the bounded queue. Only the current 256
+            // regions matter. All valid resident GPU pages remain usable.
+            archive.cancelRequests();
+            requestStrips(x,z,true);
+        }
+        centerX = x;
+        centerZ = z;
+        initialized = dirty = true;
+    }
+
+    private boolean requestStrips(int x, int z, boolean jump) {
         for (int radius = 1; radius <= 8; radius++) {
             for (int dx = -radius; dx < radius; dx++) {
                 for (int dz = -radius; dz < radius; dz++) {
                     if (dx > -radius && dx < radius-1 && dz > -radius && dz < radius-1) continue;
                     int rx = (x >> 4)+dx, rz = (z >> 4)+dz;
-                    if (jump || detail(rx,rz,x,z) < detail(rx,rz,centerX,centerZ))
-                        archive.requestRegion(rx,rz);
+                    if (jump || detail(rx,rz,x,z) < detail(rx,rz,centerX,centerZ)) {
+                        if (!archive.requestRegion(rx,rz)) return false;
+                    }
                 }
             }
         }
-        centerX = x;
-        centerZ = z;
-        initialized = dirty = true;
+        return true;
     }
 
     public void update(VoxelWorld local, int cameraX, int cameraZ) {

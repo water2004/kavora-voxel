@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -43,6 +45,7 @@ public final class HybridRenderer {
     private DistantTerrain distant;
     private DistantWindow horizon;
     private boolean archiveWarning;
+    private CompletableFuture<Void> archiveDrain = CompletableFuture.completedFuture(null);
     private Vec3 prevEye = Vec3.ZERO;
     private Matrix4f projection;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
@@ -253,10 +256,13 @@ public final class HybridRenderer {
                     distant.droppedChunks(), distant.rejectedRecords());
             }
             distant.close();
-            distant.closed().exceptionally(error -> {
+            // A disconnect may precede device shutdown by several frames.
+            // Track the drain across level changes without stalling rendering.
+            var done = distant.closed().exceptionally(error -> {
                 LOG.warn("Could not finish distant terrain archive", error);
                 return null;
             });
+            archiveDrain = archiveDrain.isDone() ? done : CompletableFuture.allOf(archiveDrain, done);
             distant = null;
             horizon = null;
         }
@@ -276,5 +282,14 @@ public final class HybridRenderer {
         world = null;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
         level = null;
+        if (!archiveDrain.isDone()) {
+            try {
+                archiveDrain.get(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                LOG.warn("Distant terrain archive did not finish before shutdown", e);
+            }
+        }
     }
 }
