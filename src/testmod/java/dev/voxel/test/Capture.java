@@ -218,13 +218,14 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         int duration = switch (scene) {
-            case MOTION, SHOREPAN, GLIDE -> 60;
+            case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
             case STROLL -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
-        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE || scene == Scene.STROLL;
+        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
+                || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;
@@ -249,6 +250,8 @@ public final class Capture {
                 float a = Math.clamp((motion-10)/80f, 0f, 1f);
                 a = a*a*(3-2*a);
                 mc.player.snapTo(scene.x+2*a, scene.y, scene.z-4*a, scene.yaw+145*a, scene.pitch);
+            } else if (scene == Scene.CLOUD_GLIDE) {
+                mc.player.snapTo(scene.x + t*30, scene.y + t*37, scene.z + t*25, scene.yaw + 17*t, scene.pitch);
             } else if (scene == Scene.GLIDE) {
                 // The eaves and lamps stay above the top edge while their reflection crosses the image.
                 mc.player.snapTo(scene.x, scene.y, scene.z + 10 * t, scene.yaw, scene.pitch);

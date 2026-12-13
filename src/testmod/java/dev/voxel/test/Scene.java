@@ -62,6 +62,11 @@ enum Scene {
     WARPED(442, 38, -641, 22, 6, 6000),
     AERIE(1358, 119, -1780, -173, 3, 6000),
 
+    // Same horizontal position at the base, inside and above the cloud layer.
+    CLOUD_BASE(-402, 938, -366, 111, -7, 10750),
+    CLOUD_DECK(-402, 1180, -366, 111, 8, 10750),
+    CLOUD_TOP(-402, 2190, -366, 111, 18, 10750),
+    CLOUD_GLIDE(-402, 1110, -366, 111, 5, 10750),
     PASTURE(2362, 88.65, 683, 0, 15, 2200),
     STROLL(2362, 88.65, 683, 0, 15, 2200),
     LAMPLIGHT(2362, 88.15, 684, 0, 15, 17400),
