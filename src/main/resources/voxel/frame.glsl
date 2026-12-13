@@ -68,7 +68,9 @@ vec3 decodeNormal(vec2 e) {
     return normalize(n);
 }
 
-int surfaceId(vec4 data) { return int(round(data.z*255.)); }
+int materialByte(vec4 data) { return int(round(data.z*255.)); }
+int surfaceId(vec4 data) { return materialByte(data)&15; }
+float vertexOcclusion(vec4 data) { return float(materialByte(data)>>4)/15.; }
 
 float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));

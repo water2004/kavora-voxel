@@ -17,6 +17,7 @@ layout(location=2) out vec4 tint;
 layout(location=3) out vec2 illumination;
 layout(location=4) flat out uint surface;
 layout(location=5) flat out float arrival;
+layout(location=6) out float bakedShade;
 
 void main() {
     _vert_init();
@@ -27,6 +28,9 @@ void main() {
     atlasUV = _vert_tex_diffuse_coord + u_TexCoordShrink * _vert_tex_diffuse_coord_bias;
     illumination = clamp((_vert_tex_light_coord * 256. - 8.) / 240., 0., 1.);
     tint = _vert_color * texelFetch(u_LightTex, ivec2(0), 0);
+    uint encoded = (a_Position.x >> 30u) | ((a_Position.y >> 30u) << 2u);
+    bakedShade = 1.-float(encoded)*.05;
+    tint.rgb = min(vec3(1.),tint.rgb/bakedShade);
     surface = _material_params >> 3;
     int installed = texelFetch(u_SectionTimeInfo, int(regionIndex * 256u + _draw_id)).r;
     arrival = installed < 0 ? 1. : clamp(float(elapsedMs - installed) * u_FadePeriodInv, 0., 1.);

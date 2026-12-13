@@ -28,7 +28,7 @@ void contact(vec3 p, vec3 d, inout float ao) {
     ao -= .19*exp(-1.2*h.t);
 }
 
-vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, vec4 fallback) {
+vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vertexAo, vec4 fallback) {
     vec3 start = p+n*.024;
     uvec2 block = atPoint(p-n*.025);
     uvec2 outside = atPoint(start);
@@ -59,11 +59,10 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, vec4 fallb
     float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
     direct += moon*vec3(.050,.081,.144)*open*open;
     vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
-    vec3 irradiance = (sky+light.rgb*2.2+indirect*proximity*1.85)*mix(1.,ao,proximity)+direct;
+    vec3 irradiance = (sky+light.rgb*2.2+indirect*proximity*1.85)*mix(vertexAo,ao*mix(1.,vertexAo,.34),proximity)+direct;
     if (kind(block)==3u && id==10) irradiance *= vec3(.21,.37,.46);
     vec3 glow = pigment(block)*emission(block);
-    // Sodium bakes AO and face shade into vertex color, even with the neutral lightmap.
-    vec3 albedo = base*base*mix(1.53,1.,abs(n.y));
+    vec3 albedo = base*base;
     return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
 }
 
@@ -84,6 +83,6 @@ void main() {
     vec3 n = id != 0 ? decodeNormal(data.xy) : surfaceNormal(solidDepth,p,pos);
     vec3 q = eye+pos;
     vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(base.a*255./240.,3.),data.a) : vec4(0.,0.,0.,1.);
-    vec3 hdr = shadeSurface(base.rgb,q,n,coverage(q),id,fallback);
+    vec3 hdr = shadeSurface(base.rgb,q,n,coverage(q),id,id!=0 ? vertexOcclusion(data) : 1.,fallback);
     imageStore(opaqueLightImage,p,vec4(hdr,1.));
 }

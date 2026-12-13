@@ -8,6 +8,7 @@ layout(location=2) in vec4 tint;
 layout(location=3) in vec2 illumination;
 layout(location=4) flat in uint surface;
 layout(location=5) flat in float arrival;
+layout(location=6) in float bakedShade;
 layout(location=0) out vec4 albedo;
 layout(location=1) out vec4 material;
 
@@ -44,6 +45,10 @@ void main() {
     // translucent water do not share the block-model material byte.
     uint id = surface == 0u ? 15u : surface;
     albedo = vec4(tex.rgb, illumination.x * (240./255.));
-    material = vec4(encodeNormal(n), float(id)/255., illumination.y);
+    // Keep residual vertex AO separate from the cardinal face multiplier.
+    float cardinal = dot(n*n,vec3(.6,n.y>0. ? 1. : .5,.8));
+    float ao = min(1.,bakedShade/cardinal);
+    uint packed = id | (uint(round(ao*15.))<<4u);
+    material = vec4(encodeNormal(n), float(packed)/255., illumination.y);
 #endif
 }
