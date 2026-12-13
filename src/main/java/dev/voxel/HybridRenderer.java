@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
+import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -29,6 +30,7 @@ public final class HybridRenderer {
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
     private final ByteBuffer uniforms = ByteBuffer.allocateDirect(288).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
+    public final Terrain terrain = new Terrain();
     private HybridCompute compute;
     private TextureTarget opaque, neutral;
     private ClientLevel level;
@@ -99,6 +101,7 @@ public final class HybridRenderer {
                 && !state.renderWireframeTerrain && target.hasDepth()
                 && state.skyRenderState.skybox == Skybox.OVERWORLD;
         copied = false;
+        terrain.reset();
         if (!active) {
             history = false;
             return matrix;
@@ -156,9 +159,9 @@ public final class HybridRenderer {
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
                 .putFloat((state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
-        uniforms.putInt(width).putInt(height).putInt(copied ? 1 : 0).putInt(0).flip();
+        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(Integer.getInteger("voxel.view", 0)).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
-                copied ? opaque.getColorTextureView() : null);
+                copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData());
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;
@@ -168,6 +171,7 @@ public final class HybridRenderer {
 
     public void close() {
         if (compute != null) compute.close();
+        terrain.close();
         if (opaque != null) opaque.destroyBuffers();
         if (neutral != null) neutral.destroyBuffers();
         compute = null;

@@ -23,7 +23,11 @@ layout(binding=9) uniform sampler2D solidDepth;
 layout(binding=10,rgba16f) uniform writeonly image2D lightImage;
 layout(binding=11) uniform sampler2D lightTex;
 layout(binding=12) uniform sampler2D solidColor;
+layout(binding=14) uniform sampler2D solidMaterial;
+layout(binding=15) uniform sampler2D translucentMaterial;
 
+#define hasMaterials (sizeFlags.z != 0)
+#define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz
 #define solar solarRain.xyz
@@ -38,6 +42,17 @@ vec3 reconstruct(vec2 uv, float z) {
     vec4 p = inverseVP * vec4(uv*2.0-1.0, z, 1.0);
     return p.xyz / max(p.w, .00001);
 }
+
+vec3 decodeNormal(vec2 e) {
+    e = e*2.-1.;
+    vec3 n = vec3(e,1.-abs(e.x)-abs(e.y));
+    n.xy -= sign(n.xy)*clamp(-n.z,0.,1.);
+    // Recover axis-aligned block faces exactly at 8-bit octahedral precision.
+    n = mix(n,vec3(0.),lessThan(abs(n),vec3(.009)));
+    return normalize(n);
+}
+
+int surfaceId(vec4 data) { return int(round(data.z*255.)); }
 
 float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));

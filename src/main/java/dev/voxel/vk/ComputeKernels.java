@@ -16,7 +16,7 @@ final class ComputeKernels {
     private static final int[] TYPES = {
         SAMPLED, SAMPLED, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         SAMPLED, STORAGE, STORAGE, STORAGE, SAMPLED, SAMPLED, STORAGE, SAMPLED, SAMPLED,
-        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLED, SAMPLED
     };
     private static final String[] NAMES = {"irradiance", "volume", "lighting", "resolve"};
 

@@ -40,17 +40,17 @@ void contact(vec3 p, vec3 d, inout float ao) {
     ao -= .19*exp(-1.2*h.t);
 }
 
-vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity) {
+vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, vec4 fallback) {
     vec3 start = p+n*.024;
     uvec2 block = atPoint(p-n*.025);
     uvec2 outside = atPoint(start);
     if (kind(outside)==0u) proximity = 0.;
     vec3 trans = vec3(1.);
     vec3 indirect = vec3(0.);
-    vec4 light = vec4(0.,0.,0.,1.);
+    vec4 light = fallback;
     float ao = 1.;
     float cosine = max(0.,dot(n,solar));
-    bool leaves = kind(block)==4u || kind(block)==7u;
+    bool leaves = id==2 || id==10 || (id==0 && (kind(block)==4u || kind(block)==7u));
     if (leaves) cosine = .23+.63*abs(dot(n,solar));
     if (proximity > .0) {
         light = sampleLight(p+n*.44,n,indirect);
@@ -62,7 +62,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity) {
         contact(start,normalize(n*.78+t+.26*b),ao);
         contact(start,normalize(n*.64-t*.72+.79*b),ao);
         contact(start,normalize(n*.86-t*.13-b),ao);
-        light = mix(vec4(0.,0.,0.,1.),light,proximity);
+        light = mix(fallback,light,proximity);
         trans = mix(vec3(1.),trans,proximity);
     }
     float open = light.a;
@@ -208,21 +208,31 @@ void main() {
         return;
     }
 
-    vec3 n = surfaceNormal(depthTex,p,pos);
+    bool translucent = z>texelFetch(solidDepth,p,0).r;
+    vec4 base = texelFetch(scene,p,0);
+    vec4 data = translucent ? texelFetch(translucentMaterial,p,0) : texelFetch(solidMaterial,p,0);
+    int id = hasMaterials && (translucent || base.a<.98) ? surfaceId(data) : 0;
+    vec3 n = id != 0 ? decodeNormal(data.xy) : surfaceNormal(depthTex,p,pos);
+    if (debugView==1 || debugView==2) {
+        vec3 color = debugView==1 ? n*.5+.5 : fract(vec3(.573,.729,.353)*float(id));
+        imageStore(lightImage,p,vec4(color,1.));
+        return;
+    }
     vec3 q = eye+pos;
     float prox = coverage(q);
-    vec3 raw = texelFetch(scene,p,0).rgb;
+    vec3 raw = base.rgb;
     uvec2 m = atPoint(q-.07*n);
-    bool translucent = z>texelFetch(solidDepth,p,0).r;
     bool sourcePlane = abs(fract(q.y)-8./9.)<.022;
-    bool water = (n.y>.86 && kind(m)==3u) ||
+    bool water = id!=0 ? id==14 && n.y>.25 : (n.y>.86 && kind(m)==3u) ||
         (prox<.01 && translucent && (sourcePlane || (n.y>.86 && raw.b>raw.r*1.18)));
     vec3 hdr;
     if (water) {
         uvec2 above = atPoint(q+vec3(0,.4,0));
         hdr = waterSurface(pos,ray,uv,dist,kind(above)==0u ? 1. : skyAccess(above));
     } else {
-        hdr = shadeSurface(raw,q,n,prox);
+        vec4 fallback = vec4(0.,0.,0.,1.);
+        if (!translucent && id!=0) fallback = vec4(vec3(1.,.51,.19)*pow(base.a*255./240.,3.),data.a);
+        hdr = shadeSurface(raw,q,n,prox,id,fallback);
     }
 
     float dawn = exp(-12.*abs(solar.y));

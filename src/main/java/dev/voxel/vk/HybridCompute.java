@@ -117,7 +117,8 @@ public final class HybridCompute implements AutoCloseable {
         return bytes;
     }
 
-    public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor) {
+    public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
+                          GpuTextureView solidData, GpuTextureView translucentData) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -134,7 +135,7 @@ public final class HybridCompute implements AutoCloseable {
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            bind(cmd, stack, target, opaqueDepth, opaqueColor, params, uniforms.remaining());
+            bind(cmd, stack, target, opaqueDepth, opaqueColor, solidData, translucentData, params, uniforms.remaining());
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -172,7 +173,8 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     private void bind(VkCommandBuffer cmd, MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
-                      GpuTextureView opaqueColor, GpuBufferSlice params, int uniformBytes) {
+                      GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
+                      GpuBufferSlice params, int uniformBytes) {
         var sets = ComputeKernels.descriptors(s);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
@@ -194,6 +196,8 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
         sets.get(13).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(worldBuffer).offset(worldBytes).range(FIELD_BYTES));
+        image(s, sets.get(14), solidData == null ? color : ((VulkanGpuTextureView) solidData).vkImageView(), point);
+        image(s, sets.get(15), translucentData == null ? color : ((VulkanGpuTextureView) translucentData).vkImageView(), point);
         kernels.bind(cmd, sets);
     }
 

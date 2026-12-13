@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'dev.voxel'
-version = '0.1.0+26.3'
+version = '0.2.0+26.3'
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(25)

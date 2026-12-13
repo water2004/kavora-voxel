@@ -1,6 +1,9 @@
 package dev.voxel.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.voxel.HybridRenderer;
@@ -9,6 +12,9 @@ import java.util.OptionalDouble;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,6 +28,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class LevelRendererMixin {
     @Shadow @Final private GameRenderer gameRenderer;
     @Shadow protected abstract void executeClassicTransparency(ChunkSectionsToRender chunks, PreparedFrame features, RenderPass pass);
+
+    @Shadow @Final private TextureManager textureManager;
+    @Shadow private GpuSampler chunkLayerSampler;
+
+    @Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+            target = "Lcom/mojang/blaze3d/platform/Lighting;setupFor(Lcom/mojang/blaze3d/platform/Lighting$Entry;)V"))
+    private void voxel$solid(GpuBufferSlice fog, boolean oit, ChunkSectionsToRender chunks,
+                             PreparedFrame features, boolean gizmos, boolean depth, CallbackInfo ci) {
+        if (!HybridRenderer.INSTANCE.active() || oit) return;
+        HybridRenderer.INSTANCE.terrain.draw(gameRenderer.mainRenderTarget(), chunks, chunkLayerSampler,
+                textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.OPAQUE);
+    }
+
+    @WrapWithCondition(method = {"executeSolid", "executeClassicTransparency"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Z)V"))
+    private boolean voxel$originalTerrain(ChunkSectionsToRender chunks, ChunkSectionLayerGroup group, RenderPass pass,
+                                          GpuSampler sampler, GpuTextureView atlas, boolean wireframe) {
+        return !HybridRenderer.INSTANCE.terrain.captured();
+    }
+
+    @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private boolean voxel$originalFeatures(PreparedFrame features, RenderPass pass) {
+        return !HybridRenderer.INSTANCE.terrain.captured();
+    }
 
     // The vanilla main pass combines opaque and translucent draws. Defer only the latter
     // so the copies happen *outside* the render pass and its attachment lifetime.
@@ -37,7 +68,18 @@ abstract class LevelRendererMixin {
                                    PreparedFrame features, boolean gizmos, boolean depth, CallbackInfo ci) {
         if (!HybridRenderer.INSTANCE.active() || oit) return;
         var target = gameRenderer.mainRenderTarget();
-        HybridRenderer.INSTANCE.copyOpaque(target);
+        var renderer = HybridRenderer.INSTANCE;
+        renderer.copyOpaque(target);
+        if (renderer.terrain.captured()) {
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    () -> "Voxel features", target.getColorTextureView(), Optional.empty(),
+                    target.getDepthTextureView(), OptionalDouble.empty())) {
+                RenderSystem.bindDefaultUniforms(pass);
+                features.executeTranslucent(pass);
+            }
+            renderer.terrain.draw(target, chunks, chunkLayerSampler,
+                    textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.TRANSLUCENT);
+        }
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Voxel translucency", target.getColorTextureView(), Optional.empty(),
                 target.getDepthTextureView(), OptionalDouble.empty())) {
