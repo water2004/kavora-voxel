@@ -94,6 +94,8 @@ enum Scene {
     GLIDE(922, 64.5, 931, 90, 37, 13100),
     RAINDECK(914, 65.5, 946, 145, 8, 8800),
     RIPPLES(915, 62.64, 945, 118, 22, 12970),
+    RAINSHINE(915, 62.7, 945, 118, 22, 10450),
+    SCUD(6, 62.7, -76, -78, 8, 670),
     RAINLIGHT(912, 62.35, 940, 112, 21, 12750),
     SNOWFALL(5554, 217, 4034, -138, 1, 10820),
     STORM(922, 64, 943, 108, -4, 13100),
@@ -136,7 +138,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINLIGHT, STORM, SHELTER -> true;
+            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
             default -> false;
         };
     }
@@ -154,7 +156,7 @@ enum Scene {
 
     boolean raining() {
         return switch (this) {
-            case RAIN, RAINDECK, RIPPLES, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL -> true;
+            case RAIN, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
             default -> false;
         };
     }

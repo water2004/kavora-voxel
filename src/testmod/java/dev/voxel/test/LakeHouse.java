@@ -47,7 +47,8 @@ final class LakeHouse {
     private static Block material(int x, int y, int z, Scene scene) {
         int ax = Math.abs(x), az = Math.abs(z);
         boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK
-                || scene == Scene.STORM || scene == Scene.RIPPLES || scene == Scene.RAINLIGHT;
+                || scene == Scene.STORM || scene == Scene.RIPPLES || scene == Scene.RAINLIGHT
+                || scene == Scene.RAINSHINE;
         boolean post = az == 3 || az == 7;
         if (y == 0) {
             if (x == -7 && az > 1) return null;
