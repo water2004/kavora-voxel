@@ -107,10 +107,72 @@ float cloudBeamDepth(vec3 p, float rho, vec3 light, CloudFlow flow, float footpr
     return CLOUD_EXTINCTION*sum;
 }
 
+// Low-sun shadow of distant cumulus. Approximate the integrated
+// weather profile over each long interval with a soft rectangular column.
+// The normalized CDF is linear in the interior and C1 at both edges.
+vec2 cloudProfileCDF(vec2 x) {
+    vec2 a = max(.12-abs(x),vec2(0.));
+    vec2 b = max(.12-abs(x-1.),vec2(0.));
+    return clamp(x,0.,1.)+(a*a-b*b)/.48;
+}
+
+float cloudFarDepth(vec3 p, vec3 light, float rain, float nearDepth) {
+    if (nearDepth>=15. || light.y<=0.) return nearDepth;
+    const vec4 ends = vec4(2500.,3800.,5600.,8100.);
+    float a = 1640., extra = 0.;
+    for (int i=0;i<4;++i) {
+        if (p.y+a*light.y>=CLOUD_EXTENT) break;
+        float b = ends[i];
+        vec3 q = p+light*(.5*(a+b));
+        vec2 f = textureLod(cloudWeatherTex,(q.xz-q.y*vec2(.27,.095))/32768.,0.).xy;
+        float water = f.x+.39*rain;
+        float group = smoothstep(.46,.684,water);
+        float tower = clamp(.81*f.y+.41*f.x-.1,0.,1.);
+        float extent = CLOUD_EXTENT*(.225+.775*tower*tower)*(.44+.56*group);
+        float m = clamp(water,.46,.83)-.46;
+        float h = .421+.946*m;
+        float avg = group*(.0393+m*(.608+2.314*m)+.086*group);
+        float centre = (q.y/extent+.0223-.289*m)/h;
+        float width = max(.075,.5*(b-a)*light.y/(extent*h));
+        vec2 band = cloudProfileCDF(centre+vec2(-width,width));
+        extra += (b-a)*avg*((band.y-band.x)/(2.*width*h));
+        a = b;
+    }
+    // The disc is partially below the horizon near sunset. Suppress the
+    // long-range point-light estimate over one apparent solar diameter.
+    return nearDepth+CLOUD_EXTINCTION*extra*smoothstep(0.,.053,light.y)
+                     *(1.-smoothstep(9.,15.,nearDepth));
+}
+
 float cloudBeamSource(vec4 response, float tau, float rho) {
     vec4 atten = exp(vec4(-1.0, -0.832942, -0.286279, -0.238789) * tau
                      - vec4(0.0, 0.0, 0.0, 0.719213 * rho));
     return response.x * atten.x + tau * dot(response.yz, atten.yz) + response.w * (1.0 - atten.w);
+}
+
+// Compact fit of a conservative plane-parallel transport solve. The two
+// directional terms describe escape near the boundaries. All remaining
+// probability is split between the sky and ground by a diffusion estimate.
+// View-dependent factors are constant on the camera ray.
+vec3 cloudEscapeFactors(float mu) {
+    float bias = mu*(.7147*inversesqrt(mu*mu+.012456)+.20941);
+    return vec3(.5+.5*bias, 1./(.23715+2.36404*abs(mu)+.001*mu*mu), 7.1256*mu);
+}
+
+float cloudSkyFraction(vec2 column, vec3 factors) {
+    vec2 escape = vec2(factors.x,1.-factors.x)*exp(-column*factors.y);
+    float core = .5+(.61884*(column.y-column.x)+factors.z)/(16.827+column.x+column.y);
+    return escape.x+(1.-escape.x-escape.y)*clamp(core,0.,1.);
+}
+
+// Diffuse two-stream return from a Lambertian ground, summed over repeated
+// sky-ground exchanges. Delta scaling keeps the forward peak in the beam.
+vec3 cloudGroundReturn(vec3 sky, vec3 beam, float lightY, float total) {
+    const vec3 albedo = vec3(.198,.179,.134);
+    float depth = .14771*total;
+    float forward = exp(-1.85229*depth/max(lightY,.001));
+    float flux = lightY*(.57735+lightY+(.57735-lightY)*forward)/AIR_PI;
+    return albedo*(1.1547*sky+flux*beam)/(1.1547+depth*(1.-albedo));
 }
 
 // Solve y(t) = y(0)+mu*t+curvature*t^2 for a bounded spherical deck.
@@ -154,13 +216,13 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
     float lightY = max(lightDir.y, 0.0);
     vec4 response = cloudAngularResponse(c, lightY);
-    vec3 beam = sun.y < -.07 ? airLight(3)*smoothstep(.07,.14,-sun.y) : airLight(2);
-    float directional = smoothstep(0.,.05,luminance(beam));
+    vec3 baseLight = airLight(7);
+    vec3 topLight = airLight(8);
+    vec3 factors = cloudEscapeFactors(d.y);
     vec3 upper = airLight(4);
     // Approximate the broad diffuse field at cloud altitude. Desaturate
     // to account for repeated air/cloud exchange without a blue underside.
     upper = mix(upper,vec3(luminance(upper)),.61);
-    vec3 lower = (upper + beam * (0.105 * lightY)) * vec3(0.198, 0.179, 0.134);
     vec3 radiance = vec3(0.0);
     float tr = 1.0;
     // A bright, partly hidden disc can reveal even tiny residuals.
@@ -184,15 +246,17 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
         float footprint;
         vec3 p = origin+t*d;
         p.y += t*t*curvature;
-        float rho = cloudCell(p,d,ds,flow,footprint);
+        vec2 column;
+        float rho = cloudCell(p,d,ds,flow,footprint,column);
         if (rho<.00002) continue;
         float relief;
         float tau = cloudBeamDepth(p,rho,lightDir,flow,footprint,relief);
+        tau = cloudFarDepth(p,lightDir,rain,tau);
         float source = cloudBeamSource(response,tau,rho);
         float broad = (.068+.129*relief+.016*c)*exp(-.69*tau);
-        // At twilight the dormant beam may swap hemispheres.
-        relief = mix(.5,relief,directional);
-        float skyWeight = clamp(.17+.14*d.y+1.31*p.y/CLOUD_EXTENT+.17*relief-.25*rho-.1*rain,0.,1.);
+        vec3 beam = mix(baseLight,topLight,clamp(p.y/CLOUD_EXTENT,0.,1.));
+        vec3 lower = cloudGroundReturn(upper,beam,lightY,column.x+column.y);
+        float skyWeight = cloudSkyFraction(column,factors);
         vec3 scatter = mix(lower,upper,skyWeight)+beam*(broad+source/(1.+.235*source));
         float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
         radiance += tr*alpha*scatter;

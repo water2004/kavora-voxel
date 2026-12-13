@@ -1,8 +1,6 @@
 layout(binding=69) uniform sampler3D cloudBodyTex;
 layout(binding=71) uniform sampler2D cloudWeatherTex;
 
-const float CLOUD_BASE = 960.;
-const float CLOUD_EXTENT = 1024.;
 const float CLOUD_EXTINCTION = .023;
 const float CLOUD_BIAS = 470.;
 const float CLOUD_STEP = .024;
@@ -29,7 +27,8 @@ CloudFlow cloudFlow(float seconds,float rain) {
 
 // Each band has a nominal spatial period of 512, 256, 128 or 64 m.
 // Filter the threshold as well as the amplitude at long distances.
-float cloudDensity(vec3 p, CloudFlow flow, float footprint) {
+float cloudDensity(vec3 p, CloudFlow flow, float footprint, out vec2 column) {
+    column = vec2(0.);
     if (p.y<=0. || p.y>=CLOUD_EXTENT) return 0.;
     vec2 plane = p.xz-p.y*vec2(.27,.095);
     vec4 field = textureLod(cloudWeatherTex,plane/32768.,0.);
@@ -37,7 +36,8 @@ float cloudDensity(vec3 p, CloudFlow flow, float footprint) {
     float group = smoothstep(.46,.684,water);
     float tower = clamp(.81*field.y+.41*field.x-.10,.0,1.);
     if (group<=0.) return 0.;
-    float h = p.y/(CLOUD_EXTENT*(.225+.775*tower*tower)*(.44+.56*group));
+    float extent = CLOUD_EXTENT*(.225+.775*tower*tower)*(.44+.56*group);
+    float h = p.y/extent;
     float shape = min(water,.83)-.544-h*(.014+.33*h)+.055*(1.-smoothstep(.05,.35,h));
     float support = smoothstep(-.26,-.07,shape);
     if (h>=1. || support<=0.) return 0.;
@@ -66,7 +66,19 @@ float cloudDensity(vec3 p, CloudFlow flow, float footprint) {
     float softness = .5*(sqrt(.146*.146+variance)-.086);
     float surface = smoothstep(-softness,.086+softness,shape);
     float shoulder = smoothstep(0.,.106,h)*(1.-smoothstep(.84,1.,h));
-    return group*surface*support*shoulder*(.32+.68*smoothstep(.03,.31,h));
+    float rho = group*surface*support*shoulder*(.32+.68*smoothstep(.03,.31,h));
+    // Integrate the local weather profile in expectation over billow noise.
+    // xy are optical depths above and below this sample, respectively.
+    float m = min(water,.83)-.46;
+    float total = CLOUD_EXTINCTION*extent*group*(.0393+m*(.608+2.314*m)+.086*rho);
+    float below = clamp((h+.0223-.289*m)/(.421+.946*m),0.,1.);
+    column = total*vec2(1.-below,below);
+    return rho;
+}
+
+float cloudDensity(vec3 p, CloudFlow flow, float footprint) {
+    vec2 unused;
+    return cloudDensity(p,flow,footprint,unused);
 }
 
 // Fixed radial shells serve the visible deck and its projected transmittance.
@@ -77,15 +89,23 @@ float firstCloudShell(float nearT) {
 
 // On distant cells integrate two densities before shading. Move the light
 // query to their centre of mass. A continuous split avoids concentric seams.
-float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint) {
+float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint, out vec2 column) {
     float split = smoothstep(62.,144.,ds);
     footprint = .69*ds*(1.-.5*split);
     vec3 offset = d*(.25*ds*split);
-    float a = cloudDensity(p-offset,flow,footprint);
+    float a = cloudDensity(p-offset,flow,footprint,column);
     if (split<=0.) return a;
-    float b = cloudDensity(p+offset,flow,footprint);
-    p += offset*((b-a)/max(a+b,1e-6));
+    vec2 other;
+    float b = cloudDensity(p+offset,flow,footprint,other);
+    float inv = 1./max(a+b,1e-6);
+    p += offset*((b-a)*inv);
+    column = (column*a+other*b)*inv;
     return .5*(a+b);
+}
+
+float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint) {
+    vec2 unused;
+    return cloudCell(p,d,ds,flow,footprint,unused);
 }
 
 // Orthographic projection onto the light plane centred on the observer.

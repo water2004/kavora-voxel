@@ -100,6 +100,13 @@ void prepareLight(float h, float sy, float rain) {
         vec3 cloud = beams[2]*max(sy,0.)+beams[3]*max(-sy,0.);
         imageStore(skyViewOut,ivec2(6,0),vec4(diffuse+(.082/AIR_PI)*cloud,1.));
     }
+    if (i==7u || i==8u) {
+        // Sample the beam at both deck boundaries, converted to km above sea level.
+        float z = .001*(CLOUD_BASE-63.+(i==8u ? CLOUD_EXTENT : 0.));
+        bool moon = sy<-.07;
+        vec3 flux = moon ? FLUX_M*smoothstep(.07,.14,-sy) : FLUX_S;
+        imageStore(skyViewOut,ivec2(i,0),vec4(beamAt(z,moon ? -sy : sy,rain)*flux,1.));
+    }
     if (i==5u) {
         vec3 iso = FLUX_S*multipleSource(h,sy,rain)+FLUX_M*multipleSource(h,-sy,rain);
         imageStore(skyViewOut,ivec2(5,0),vec4(iso*(1.-.46*rain),1.));
@@ -114,7 +121,7 @@ void main() {
     if (all(equal(gl_WorkGroupID.xy,uvec2(0)))) prepareLight(h,sy,weather);
     if (any(greaterThanEqual(p,res))) return;
     if (p.y==0) {
-        if (p.x>=7) imageStore(skyViewOut,p,vec4(0.));
+        if (p.x>=9) imageStore(skyViewOut,p,vec4(0.));
         return;
     }
 

@@ -61,6 +61,8 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define weather solarRain.w
 #define secondsNow positionTime.w
 
+const float CLOUD_BASE = 960.;
+const float CLOUD_EXTENT = 1024.;
 const vec2 CLOUD_WIND = vec2(8.,3.);
 // Water absorption and extinction per metre, shared by all path types.
 const vec3 WATER_EXTINCTION = vec3(.568,.1173,.1298);
