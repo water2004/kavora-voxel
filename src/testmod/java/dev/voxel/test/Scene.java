@@ -70,6 +70,9 @@ enum Scene {
     SOUND(-910, 63.8, -1186, -90, 1, 23970),
     SOUND_DAY(-910, 63.8, -1186, -90, 1, 2380),
     CROSSING(-926, 118, -1186, -81, 16, 2200),
+    // Straddle one region hand-off on that route with 2 mm of parallax.
+    SEAM_W(-896.501,112.1,-1181.575,-74.60833f,16,2200),
+    SEAM_E(-896.499,112.1,-1181.575,-74.60833f,16,2200),
 
     // Same horizontal position at the base, inside and above the cloud layer.
     CLOUD_BASE(-402, 938, -366, 111, -7, 10750),
