@@ -2,6 +2,9 @@
   "required": true,
   "package": "dev.voxel.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["SpriteAccess", "ParticleLightMixin", "ActorDrawMixin", "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
+  "client": ["SpriteAccess", "ParticleLightMixin", "ActorDrawMixin",
+    "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
+    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin",
+    "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }

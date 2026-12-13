@@ -22,7 +22,7 @@ public final class Terrain implements AutoCloseable {
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("voxelrenderer", "terrain");
     private static boolean drawing;
     private TextureTarget opaque, transparent;
-    private boolean captured;
+    private boolean captured, hasVelocity;
 
     public static RenderPipeline pipeline(RenderPipeline original) {
         return drawing ? VARIANTS.computeIfAbsent(original, Terrain::variant) : original;
@@ -58,7 +58,13 @@ public final class Terrain implements AutoCloseable {
     public GpuTextureView solidData() { return captured ? opaque.getColorTextureView() : null; }
     public GpuTextureView translucentData() { return captured ? transparent.getColorTextureView() : null; }
 
-    public void reset() { captured = false; }
+    public void reset() { captured = hasVelocity = false; }
+
+    public void recordActors(GpuTextureView depth) {
+        // The actor pass writes motion into the not-yet-used translucency
+        // attachment. A glass or water fragment replaces it at its own pixel.
+        hasVelocity = ActorPass.INSTANCE.writeData(solidData(), depth, translucentData());
+    }
 
     public void draw(RenderTarget target, ChunkSectionsToRender chunks, GpuSampler sampler, GpuTextureView atlas,
                      ChunkSectionLayerGroup group) {
@@ -73,7 +79,7 @@ public final class Terrain implements AutoCloseable {
         var data = group == ChunkSectionLayerGroup.OPAQUE ? opaque : transparent;
         var descriptor = RenderPassDescriptor.builder(() -> "Voxel " + group)
                 .withColorAttachment(target.getColorTextureView())
-                .withColorAttachment(data.getColorTextureView(), Optional.of(new Vector4f()))
+                .withColorAttachment(data.getColorTextureView(), hasVelocity ? Optional.empty() : Optional.of(new Vector4f()))
                 .withDepthAttachment(target.getDepthTextureView()).build();
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
             drawing = true;

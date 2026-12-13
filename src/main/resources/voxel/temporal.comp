@@ -35,6 +35,7 @@ void main() {
     bool actor = current.w==.5;
     bool liquid = current.w>1.5;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
+    bool tracked = actor && previousActorPosition(p,before);
     float optical = 1.;
     if (liquid && current.w<4. && (dot(deltaFar.xyz,deltaFar.xyz)>1e-10 || timing.z>0.))
         before.xz += opticalOffset(pos,current.w-2.,optical);
@@ -70,7 +71,7 @@ void main() {
         float parallax = translation*abs(1./z-1./prevZ)*float(screen.y);
         float keep = 1.-smoothstep(.02,.09,depthError)*smoothstep(.05,.90,parallax);
         if (actor!=wasActor) keep = 0.;
-        else if (actor) keep *= .24*(1.-smoothstep(.025,.12,depthError));
+        else if (actor) keep *= (tracked ? .94 : .24)*(1.-smoothstep(.025,.12,depthError));
         vec3 bounded = clamp(prev.rgb,lo,hi);
         float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
         keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);

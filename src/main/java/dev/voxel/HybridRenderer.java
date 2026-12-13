@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
 import dev.voxel.terrain.ActorPass;
+import dev.voxel.terrain.ActorMotion;
 import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
 import java.io.IOException;
@@ -116,6 +117,7 @@ public final class HybridRenderer {
         copied = false;
         terrain.reset();
         ActorPass.INSTANCE.sun.begin();
+        ActorMotion.INSTANCE.begin(active ? level : null, camera.pos);
         if (!active) {
             history = false;
             return matrix;
@@ -205,6 +207,7 @@ public final class HybridRenderer {
 
     public void close() {
         if (compute != null) compute.close();
+        ActorMotion.INSTANCE.begin(null, Vec3.ZERO);
         ActorPass.INSTANCE.reset();
         terrain.close();
         if (opaque != null) opaque.destroyBuffers();

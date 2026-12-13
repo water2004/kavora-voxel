@@ -16,6 +16,10 @@ uniform sampler2D Sampler1;
 #endif
 #endif
 
+#ifdef MOTION_READ
+layout(location=6) in vec4 ObjectDelta;
+layout(location=6) out vec4 displacement;
+#endif
 invariant gl_Position;
 layout(location=0) out vec3 cameraRelative;
 layout(location=1) out vec4 tint;
@@ -25,6 +29,9 @@ layout(location=4) out vec3 normal;
 layout(location=5) out vec4 overlay;
 
 void main() {
+#ifdef MOTION_READ
+    displacement = ObjectDelta;
+#endif
     cameraRelative = Position;
     normal = vec3(0.);
     overlay = vec4(1.);

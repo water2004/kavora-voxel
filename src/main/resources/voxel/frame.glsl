@@ -78,6 +78,17 @@ vec3 decodeNormal(vec2 e) {
 }
 
 int materialByte(vec4 data) { return int(round(data.z*255.)); }
+// Inverse of the 10/8/10-bit companded actor displacement. Nonzero green
+// denotes a match, and a zero material nibble excludes translucent terrain.
+bool previousActorPosition(ivec2 p, inout vec3 before) {
+    uvec4 t = uvec4(round(texelFetch(translucentMaterial,p,0)*255.));
+    if (t.y==0u || (t.z & 15u)!=0u) return false;
+    uvec3 q = uvec3(t.x | ((t.z&48u)<<4u), t.y, t.w | ((t.z&192u)<<2u));
+    vec3 s = (vec3(q)-vec3(512.,128.,512.))/vec3(511.,127.,511.);
+    before += sign(s)*(exp2(abs(s)*16.)-1.)/16384.;
+    return true;
+}
+
 int surfaceId(vec4 data) { return materialByte(data)&15; }
 float vertexOcclusion(vec4 data) { return float(materialByte(data)>>4)/15.; }
 

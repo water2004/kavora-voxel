@@ -1,6 +1,11 @@
 package dev.voxel.terrain;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import org.joml.Vector4f;
+import java.util.Optional;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
@@ -20,8 +25,9 @@ import net.minecraft.resources.Identifier;
 public final class ActorPass {
     public static final ActorPass INSTANCE = new ActorPass();
     private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("voxelrenderer", "actor");
-    private record Variant(RenderPipeline color, RenderPipeline data) {}
-    private record Replay(PreparedRenderType type, ExecuteInfo info) {}
+    private static final VertexFormat VELOCITY = VertexFormat.builder(0).addAttribute("ObjectDelta", GpuFormat.RGBA16_FLOAT).build();
+    private record Variant(RenderPipeline color, RenderPipeline data, RenderPipeline movingData) {}
+    private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice stream) {}
     private final IdentityHashMap<RenderPipeline, Variant> pipelines = new IdentityHashMap<>();
     private final ArrayList<Replay> replay = new ArrayList<>();
     public final ActorSun sun = new ActorSun();
@@ -37,9 +43,9 @@ public final class ActorPass {
                 || source == RenderPipelines.CUTOUT_BLOCK;
     }
 
-    static RenderPipeline variant(RenderPipeline source, boolean data) {
+    static RenderPipeline variant(RenderPipeline source, boolean data, boolean moving) {
         var input = source.getVertexFormatBinding(0);
-        var name = SOURCE.withSuffix("/" + source.getLocation().getPath() + (data ? "_data" : "_color"));
+        var name = SOURCE.withSuffix("/" + source.getLocation().getPath() + (moving ? "_moving" : data ? "_data" : "_color"));
         var b = RenderPipeline.builder().withLocation(name).withVertexShader(SOURCE).withFragmentShader(SOURCE)
                 .withVertexBinding(0, input).withPrimitiveTopology(source.getPrimitiveTopology())
                 .withCull(source.isCull()).withColorTargetState(ColorTargetState.DEFAULT)
@@ -49,7 +55,8 @@ public final class ActorPass {
         if (cutoff != null) b.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(cutoff));
         if (source.getShaderDefines().flags().contains("NO_OVERLAY")) b.withShaderDefine("NO_OVERLAY");
         if (input == DefaultVertexFormat.BLOCK) b.withShaderDefine("BLOCK_INPUT");
-        if (data) b.withShaderDefine("ACTOR_DATA");
+        if (data) b.withShaderDefine("ACTOR_DATA").withColorTargetState(1, ColorTargetState.DEFAULT);
+        if (moving) b.withShaderDefine("MOTION_READ").withVertexBinding(1, VELOCITY);
         return b.build();
     }
 
@@ -70,19 +77,27 @@ public final class ActorPass {
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass || !eligible(type.pipeline()) || type.scissorState().enabled()) return type;
-        var pair = pipelines.computeIfAbsent(type.pipeline(), p -> new Variant(variant(p, false), variant(p, true)));
+        var pair = pipelines.computeIfAbsent(type.pipeline(), p -> new Variant(
+                variant(p, false, false), variant(p, true, false),
+                p.getVertexFormatBinding(0) == DefaultVertexFormat.ENTITY ? variant(p, true, true) : null));
+        GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
         sun.queue(type, info);
-        replay.add(new Replay(withPipeline(type, pair.data()), info));
+        replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData()), info, stream));
         return withPipeline(type, pair.color());
     }
 
     /** Run after the original solid pass closes and before copying the opaque color/depth. */
-    public void writeData(GpuTextureView solidData, GpuTextureView depth) {
-        if (replay.isEmpty()) return;
+    public boolean writeData(GpuTextureView solidData, GpuTextureView depth, GpuTextureView translucentData) {
+        if (replay.isEmpty()) return false;
         var descriptor = RenderPassDescriptor.builder(() -> "Voxel actor material")
-                .withColorAttachment(solidData).withDepthAttachment(depth).build();
+                .withColorAttachment(solidData).withColorAttachment(translucentData, Optional.of(new Vector4f()))
+                .withDepthAttachment(depth).build();
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
-            for (var d : replay) d.type().drawFromBuffer(d.info(), pass);
+            for (var d : replay) {
+                if (d.stream() != null) pass.setVertexBuffer(1, d.stream());
+                d.type().drawFromBuffer(d.info(), pass);
+            }
+            return true;
         } finally {
             replay.clear();
         }

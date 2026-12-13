@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.voxel.HybridRenderer;
 import dev.voxel.terrain.ActorPass;
+import dev.voxel.terrain.ActorMotion;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.GameRenderer;
@@ -81,10 +82,14 @@ abstract class LevelRendererMixin {
         if (!HybridRenderer.INSTANCE.active() || oit) return;
         var target = gameRenderer.mainRenderTarget();
         var renderer = HybridRenderer.INSTANCE;
-        if (renderer.terrain.captured()) {
-            var state = gameRenderer.gameRenderState().levelRenderState;
-            ActorPass.INSTANCE.sun.render(state.cameraRenderState.pos, state.skyRenderState.sunAngle);
-            ActorPass.INSTANCE.writeData(renderer.terrain.solidData(), target.getDepthTextureView());
+        try {
+            if (renderer.terrain.captured()) {
+                var state = gameRenderer.gameRenderState().levelRenderState;
+                ActorPass.INSTANCE.sun.render(state.cameraRenderState.pos, state.skyRenderState.sunAngle);
+                renderer.terrain.recordActors(target.getDepthTextureView());
+            }
+        } finally {
+            ActorMotion.INSTANCE.end();
         }
         renderer.copyOpaque(target);
         if (renderer.terrain.captured()) {
