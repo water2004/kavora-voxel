@@ -189,6 +189,9 @@ public final class HybridCompute implements AutoCloseable {
                     if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
                 }
                 switch (pass) {
+                    case BRDF -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 128, 96);
+                    }
                     case TRANSMITTANCE -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 256, 96);
                     }
@@ -265,7 +268,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 74);
+        var sets = kernels.descriptors(s, 76);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -333,6 +336,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);
         create(cmd, s, 70, 512, 512, hdr, periodic);
         create(cmd, s, 72, 192, 192, hdr, linear);
+        create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

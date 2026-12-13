@@ -184,7 +184,8 @@ void main() {
         imageStore(lightImage,p,vec4(color,1.));
         return;
     }
-    vec3 hdr = opaque.rgb;
+    vec4 camera = opaqueZ>0. ? imageLoad(lightImage,p) : opaque;
+    vec3 hdr = camera.rgb;
     vec3 q = eye + pos;
     bool water = false;
     float parallax = 1.;

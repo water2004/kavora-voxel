@@ -1,3 +1,4 @@
+#include "finish.glsl"
 // Up to eight analytic sources plus the all-source diffuse transport in
 // LocalLight. Use the representative world cell itself as the shadow endpoint.
 int lightTile(vec3 p) {
@@ -96,7 +97,8 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
     return kind(center.data)==0u ? transmission(center)*visible : vec3(0.);
 }
 
-vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {
+vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out vec3 specular) {
+    specular = vec3(0.);
     vec3 sum = vec3(0.);
     for (int i=0;i<8;i++) {
         uint encoded = lights[tile+2+i];
@@ -114,19 +116,27 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
         float intensity = 5.8*e*e*sqrt(e)*falloff*falloff/(r2+.38);
-        float weight = intensity*factor;
         vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
-        sum += trans*pigment(emitter)*weight;
+        vec3 source = trans*pigment(emitter)*intensity;
+        sum += source*factor;
+        if (h.alpha2>0.) {
+            float size = kind(emitter)==2u ? .46 : kind(emitter)==7u ? .083 : .16;
+            float radius2 = size*size/(r2+size*size);
+            specular += source*max(0.,dot(h.normal,d))*ggx(h,d,radius2);
+        }
     }
     return sum;
 }
 
-vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area) {
+vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area,Highlight h,out vec3 specular) {
+    specular = vec3(0.);
     if (coverage<=0.) return estimate;
     vec3 origin = p+.026*n;
     int tile = lightTile(origin);
     float detail = coverage*(1.-crowdCoverage(tile,origin));
     if (detail<=0.) return estimate;
-    vec3 lit = lights[tile]!=0u ? lampRays(origin,n,false,tile,area) : vec3(0.);
+    vec3 lit = vec3(0.);
+    if (lights[tile]!=0u) lit = lampRays(origin,n,false,tile,area,h,specular);
+    specular *= detail;
     return mix(estimate,lit,detail);
 }

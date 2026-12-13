@@ -26,28 +26,45 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
     return light/max(.001,sum);
 }
 
-vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
-                     float ao, float proximity, bool leaves, bool secondaryRay) {
+// For an opaque camera surface, separate view-independent illumination
+// from the specular response to this particular eye. The same visibility
+// queries apply to diffuse and glossy light from each finite emitter.
+struct Lighting {
+    vec3 total;
+    vec3 ambient;
+    vec3 specular;
+};
+
+Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
+                       float ao, float proximity, bool leaves, bool secondaryRay, Highlight h) {
     float open = light.a;
     vec3 lightDir = mainLight();
     float cosine = max(0.,dot(n,lightDir));
     if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
     vec3 direct = vec3(0.);
-    if (cosine>.0 && open>.0) {
+    vec3 specular = vec3(0.);
+    if (cosine>0. && open>0.) {
         vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,lightDir,0.)) : vec3(1.);
-        if (proximity>.0) {
-            vec3 transmittance = secondaryRay ? columnVisibility(p+n*.034,lightDir)
+        if (proximity>0.) {
+            vec3 visible = secondaryRay ? columnVisibility(p+n*.034,lightDir)
                 : filteredShadow(p+n*.015,n,lightDir);
-            trans = mix(trans,transmittance,proximity);
+            trans = mix(trans,visible,proximity);
         }
-        vec3 flux = directLight();
-        direct = flux*cosine*trans*smoothstep(.0,.64,open);
-        if (lightDir.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),lightDir,secondsNow,weather);
+        if (lightDir.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),lightDir,secondsNow,weather);
+        vec3 flux = directLight()*trans*smoothstep(.0,.64,open);
+        float shading = max(0.,dot(h.normal,lightDir));
+        if (!leaves && h.alpha2>0.) cosine = min(shading,cosine*2.);
+        direct = flux*cosine;
+        if (h.alpha2>0.) specular = flux*shading*ggx(h,lightDir,SUN_RADIUS*SUN_RADIUS);
     }
-    vec3 ambient = mix(exteriorSky(n,open),indirect,proximity);
-    vec3 local = localRadiance(p,n,light.rgb,proximity,!secondaryRay);
-    vec3 irradiance = ambient*ao+local+direct;
+    vec3 ambient = mix(exteriorSky(n,open),indirect,proximity)*ao;
+    vec3 localSpec;
+    vec3 local = localRadiance(p,n,light.rgb,proximity,!secondaryRay,h,localSpec);
+    vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
-    vec3 glow = pigment(block)*emission(block);
-    return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
+    return Lighting(irradiance+vec3(.0035),ambient,specular+localSpec);
+}
+
+vec3 emitted(uvec2 block,vec3 albedo,float proximity) {
+    return pigment(block)*emission(block)*proximity*(.22+3.*albedo);
 }

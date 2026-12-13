@@ -30,8 +30,9 @@ layout(binding=7,rgba16f) uniform writeonly image2D volumeImage;
 layout(binding=8) uniform sampler2D volumeTex;
 layout(binding=9) uniform sampler2D solidDepth;
 // VOLUME borrows the upper-left quarter for sky coverage and depth
-// moments. HORIZON consumes them before WATER fills the full image.
-layout(binding=10,rgba16f) uniform writeonly image2D lightImage;
+// moments. After HORIZON, LIGHTING and GLOSS keep a single view's
+// reflection here, separate from the radiance used by screen rays.
+layout(binding=10,rgba16f) uniform image2D lightImage;
 layout(binding=11) uniform sampler2D lightTex;
 layout(binding=12) uniform sampler2D solidColor;
 layout(binding=14) uniform sampler2D solidMaterial;

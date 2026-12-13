@@ -5,7 +5,8 @@
 
 #include "surface.glsl"
 
-vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vertexAo, vec4 fallback) {
+vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
+                  int id, float vertexAo, vec4 fallback, out vec4 appearance) {
     uvec2 block = id==16 ? uvec2(0) : atPoint(p-n*.025);
     bool leaves = id==2 || id==10 || (id==0 && (kind(block)==4u || kind(block)==7u));
     vec3 indirect = vec3(0.);
@@ -17,12 +18,27 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vert
         incident = mix(fallback,light,proximity);
         ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
     } else proximity = 0.;
-    vec3 result = diffuseRadiance(base*base,block,p,n,incident,indirect,ao,proximity,leaves,false);
-    if (id==15) {
-        vec3 emissionColor = vec3(1.,66./255.,8./255.);
-        result += (1.-proximity)*emissionColor*(.22+3.*base*base);
-    }
-    return result;
+    vec3 albedo = base*base;
+    DryMaterial mat = dryMaterial(id,albedo);
+    vec3 v = normalize(eye-p);
+    ns = visibleNormal(n,ns,v);
+    float nv = saturate(dot(ns,v));
+    float r = mat.roughness;
+    Highlight h = Highlight(ns,v,mat.f0,r*r*r*r);
+    Lighting field = incidentLight(block,p,n,incident,indirect,ao,proximity,leaves,false,h);
+    vec3 emission = emitted(block,albedo,proximity);
+    if (id==15) emission += (1.-proximity)*vec3(1.,66./255.,8./255.)*(.22+3.*albedo);
+
+    vec4 integral = lobe(nv,r);
+    vec3 energy = reflectedFraction(integral,mat.f0);
+    vec3 sharp = sharpFraction(integral,mat.f0,length(p-eye));
+    if (id==0 || id==16 || id==15 || leaves || r>=.56) sharp = vec3(0.);
+    vec3 diffuse = (1.-mat.metallic)*albedo*field.total;
+    vec3 lit = emission+field.specular+(1.-energy)*diffuse+(energy-sharp)*field.ambient;
+    appearance = vec4(lit,any(greaterThan(sharp,vec3(0.))) ? r : 0.);
+    // One-bounce proxy for screen hits. Exclude the primary eye's
+    // Fresnel, direct highlights and any reflected images.
+    return emission+field.total*albedo;
 }
 
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective
@@ -43,10 +59,13 @@ void main() {
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
     vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),solidSky(data)) : vec4(0.,0.,0.,1.);
-    vec3 hdr = shadeSurface(base.rgb,q,n,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback);
+    vec4 appearance;
+    vec3 hdr = shadeSurface(base.rgb,q,n,ns,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback,appearance);
     if (id!=16 && id!=0 && overlapWeight(pos)>.002) {
         vec4 overlap = imageLoad(opaqueLightImage,p);
         hdr = mix(hdr,overlap.rgb,overlap.a);
+        appearance.rgb = mix(appearance.rgb,overlap.rgb,overlap.a);
     }
+    imageStore(lightImage,p,appearance);
     imageStore(opaqueLightImage,p,vec4(hdr,actor ? .5 : 1.));
 }

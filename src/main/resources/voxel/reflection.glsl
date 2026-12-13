@@ -7,7 +7,9 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
-    return transmission(hit)*diffuseRadiance(albedo*albedo,hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true);
+    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true,diffuseOnly());
+    albedo *= albedo;
+    return transmission(hit)*(albedo*field.total+emitted(hit.data,albedo,1.));
 }
 
 // Continue a local traversal into observed surface intervals. The eye
