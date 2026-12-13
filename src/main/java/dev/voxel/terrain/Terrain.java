@@ -34,7 +34,12 @@ public final class Terrain implements AutoCloseable {
         String name = blended ? "translucent" : cutout ? "cutout" : "opaque";
         // Preserve opacity in the first attachment. The second writes alpha 1 so
         // that its geometric normal and material always describe the nearest pane.
-        var output = blended ? new ColorTargetState(BlendFunction.OVERLAY) : ColorTargetState.DEFAULT;
+        // OVERLAY in 26.3 adds the destination RGB. Source-over colour
+        // with replacement alpha also lets the second attachment write
+        // an exact identifier because its source alpha is always one.
+        var output = blended ? new ColorTargetState(new BlendFunction(
+                BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA,
+                BlendFactor.ONE, BlendFactor.ZERO)) : ColorTargetState.DEFAULT;
         var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix("/" + name))
                 .withVertexShader(SHADER).withFragmentShader(SHADER)
                 .withShaderDefine("USE_VERTEX_COMPRESSION")
