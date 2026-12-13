@@ -9,6 +9,33 @@ float hg(float mu,float g) {
     return .25*(1.-g*g)*x*x*x;
 }
 
+// The lamp field is a spherical mean, separate from the six surface
+// hemispheres. Broaden its dominant incoming lobe inside a bright cell.
+vec3 lampScatter(vec3 p,uvec2 data,vec3 ray,float g) {
+    ivec3 q = ivec3(floor(p))-gridBase();
+    vec3 fallback = spreadLamps(data);
+    if (!inGrid(q) || gridCoverage(q)==0.) return fallback;
+    vec3 local = vec3(0.);
+    vec3 coord = p-.5;
+    vec3 f = fract(coord);
+    ivec3 cell = ivec3(floor(coord))-gridBase();
+    // Coverage is zero on the outer cell. Every tap is resident.
+    for (int i=0;i<8;i++) {
+        ivec3 offset = (ivec3(i)>>ivec3(0,1,2))&1;
+        uvec2 entry = directCells[gridIndex(cell+offset)];
+        if ((entry.y&0xffffffu)==0u) continue;
+        vec3 k = mix(1.-f,f,vec3(offset));
+        vec3 E = energy(entry.y);
+        vec3 m = lampMoment(entry);
+        float w = length(m);
+        float cosine = clamp(dot(m,ray)/max(.001,w),-1.,1.);
+        float width = inversesqrt(1.+luminance(E));
+        float directional = 4.*hg(cosine,g*width);
+        local += E*(k.x*k.y*k.z*mix(1.,directional,min(1.,w)));
+    }
+    return mix(fallback,local,gridCoverage(q));
+}
+
 // Low-frequency world-locked moist air near the condensation layer.
 // Voxel data contains a habitat estimate at quart-biome resolution.
 float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
@@ -74,6 +101,6 @@ void main() {
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
     float beamPath = exp(-max(0.,extinction-.001)*12./max(.075,lightDir.y));
     vec3 radiance = (lobe*beamPath)*beam*trans;
-    radiance += scatteredAt(cell,ray,open,g)+lampEstimate(cell,v);
+    radiance += scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
     imageStore(fogAtlas,index,vec4(.91*radiance,extinction*(b-a)));
 }
