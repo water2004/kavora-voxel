@@ -24,6 +24,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -56,7 +57,7 @@ public final class HybridRenderer {
     private boolean wasImmersed;
     private int steadySky;
     private final boolean fullSky = Boolean.getBoolean("voxel.fullSky");
-    private float prevSun, prevRain, captureOffset;
+    private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
@@ -65,6 +66,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public float sunAngle() { return sunAngle; }
     public boolean replacedWeather() { return replacedWeather; }
     public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
     public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
@@ -132,7 +134,7 @@ public final class HybridRenderer {
         active = compute != null && level != null && !renderer.useImprovedTransparency()
                 && (camera.fogType == FogType.NONE || camera.fogType == FogType.WATER) && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
-                && state.skyRenderState.skybox == Skybox.OVERWORLD;
+                && level.dimensionType().skybox() == Skybox.OVERWORLD;
         copied = replacedWeather = false;
         terrain.reset();
         ActorPass.INSTANCE.sun.begin();
@@ -140,6 +142,18 @@ public final class HybridRenderer {
         if (!active) {
             history = false;
             return matrix;
+        }
+        // Sodium suppresses the sky pass underwater. When the player
+        // joins submerged, no SkyRenderer may have been created yet.
+        var sky = state.skyRenderState;
+        if (sky.skybox == Skybox.OVERWORLD) {
+            sunAngle = sky.sunAngle;
+            rain = 1 - sky.rainBrightness;
+        } else {
+            float partial = state.worldPartialTicks;
+            float degrees = renderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, partial);
+            sunAngle = degrees * ((float)Math.PI / 180);
+            rain = level.getRainLevel(partial);
         }
         state.cloudColor = 0;
         int sample = frame & 7;
@@ -185,7 +199,6 @@ public final class HybridRenderer {
         var target = renderer.mainRenderTarget();
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
-        var sky = state.skyRenderState;
         var eye = camera.pos;
         var block = camera.blockPos;
         compute.beginWorldUpdate();
@@ -199,7 +212,7 @@ public final class HybridRenderer {
             history = false;
         }
         long revision = world.editRevision();
-        world.update(level, block.getX(), block.getY(), block.getZ(), sky.rainBrightness < 1, compute::upload);
+        world.update(level, block.getX(), block.getY(), block.getZ(), rain > 0, compute::upload);
 
         compute.beginDistantUpdate();
         if (horizon != null) {
@@ -215,7 +228,7 @@ public final class HybridRenderer {
 
         current.set(projection).mul(camera.viewRotationMatrix);
         current.invert(inverse);
-        float a = sky.sunAngle, rain = 1 - sky.rainBrightness;
+        float a = sunAngle;
         boolean continuous = history && width == target.width && height == target.height
                 && eye.distanceToSqr(prevEye) < 16
                 && sunTravel(a) < .04 && Math.abs(prevRain - rain) < .25f;
