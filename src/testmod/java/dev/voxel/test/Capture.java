@@ -81,7 +81,8 @@ public final class Capture {
             throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
         }
         var server = mc.getSingleplayerServer();
-        if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
+        if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null
+                || mc.gui.overlay() != null) return;
         if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
         Scene scene = scenes[index];
@@ -181,6 +182,11 @@ public final class Capture {
             var next = Arrays.stream(parts[1].split(","))
                 .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
             dev.voxel.HybridRenderer.INSTANCE.reloadShaders(Path.of(SHADERS), view);
+            // Exercise a real model/atlas replacement between matched takes.
+            if (!reviewed && Boolean.getBoolean("voxel.reloadPacks")) {
+                LOG.info("Reloading game resources before the second capture");
+                mc.reloadResourcePacks();
+            }
             mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
             mc.getFramerateLimitTracker().onInputReceived();
             scenes = next;
