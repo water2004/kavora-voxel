@@ -118,6 +118,7 @@ final class OpticalPalette {
         // Distant columns retain the palette index, without the local
         // cell's area bit. Carry the same fluid emission law to them.
         if (state.is(Blocks.LAVA)) flags |= 1 << 26;
+        if (kind == BlockOptics.WATER && state.getFluidState().isSource()) flags |= 1 << 25;
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
         data.putInt(start + 8, flags | state.getLightEmission() << 28);
