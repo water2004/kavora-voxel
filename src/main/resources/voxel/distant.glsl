@@ -149,6 +149,18 @@ float columnAmbient(vec3 p,vec3 n) {
     return max(.42,1.-occlusion);
 }
 
+// One shallow-water model for persistent terrain and for a bottom
+// beyond the screen and the local volume. It includes both water paths.
+vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
+    float depth = lower ? 32. : max(.5,columnTop(data)-columnGround(data));
+    path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
+    vec3 trans = exp(-WATER_EXTINCTION*path);
+    vec3 incident = exp(-WATER_EXTINCTION*(depth*1.24));
+    vec3 scatter = (ambient+.5*sun*L.y)*vec3(.004,.02,.018);
+    vec3 bottom = unpackTerrain(data.y>>16);
+    return mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
+}
+
 // Shared lighting for a camera hit or an off-screen reflection. Return
 // surface radiance only. The caller knows the length and direction of air.
 vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
@@ -168,14 +180,8 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     float open = overhead ? .60 : leaves ? .71 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
     if (water) {
-        float depth = hit.lower ? 32. : max(.5,columnDrop(hit.data)-1./9.);
-        float path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
-        vec3 trans = exp(-WATER_EXTINCTION*path);
-        vec3 incident = exp(-WATER_EXTINCTION*(depth*1.24));
-        vec3 scatter = (ambient+.5*sun*L.y)*vec3(.004,.02,.018);
-        vec3 bottom = unpackTerrain(hit.data.y>>16);
-        vec3 body = mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
-        return body;
+        float path;
+        return columnBody(hit.data,hit.lower,ray,L,ambient,sun,path);
     }
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     if (hit.lod==0 && type!=7) ambient += distantLights(p,n);

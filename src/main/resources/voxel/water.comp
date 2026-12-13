@@ -66,6 +66,32 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     if (debugView==4) return reflection;
     float fresnel = waterFresnel(saturate(dot(n,-ray)));
     vec3 dir = refract(ray,n,WATER_ETA);
+    float edge = 0.;
+    vec3 farBody = vec3(0.);
+    float farPath = 0.;
+    vec3 q = eye+pos;
+    if (terrain.ring.z!=0 && geometry.y>.92 && coverage(q)<1.) {
+        ivec2 col = ivec2(floor(q.xz))+originFrame.xz;
+        int at = fineSlot(col>>4);
+        if (at>=0) {
+            uvec2 water = columnAt(ColumnPage(at,0,0.),col);
+            float h = q.y+float(originFrame.y);
+            if (columnKind(water)==3 && abs(columnTop(water)-h)<.21) {
+                vec3 L = solar.y<0. ? -solar : solar;
+                vec3 flux = solar.y<0. ? moonColor() : sunColor(solar,weather);
+                float vis = ridgeLight(q+.026*geometry,L,0.);
+                if (L.y>.04 && vis>0.) vis *= cloudLight(positionTime.xyz+pos,L,secondsNow,weather);
+                farBody = columnBody(water,false,ray,L,.92*airDiffuse(),flux*vis,farPath);
+                edge = overlapWeight(pos)*(1.-coverage(q));
+            }
+        }
+    }
+    if (edge>=.999) {
+        vec3 a = fresnel*reflection;
+        vec3 b = (1.-fresnel)*farBody;
+        parallax = luminance(b)>luminance(a) ? 1.+.99*dist/(dist+farPath) : .99*mirror;
+        return a+b;
+    }
     float distanceInWater;
     vec4 refraction = screenRay(pos-.012*geometry,dir,true,distanceInWater);
     vec3 bottom = refraction.rgb;
@@ -87,19 +113,26 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
                 coarse = mix(coarse,textureLod(opaqueLightTex,ar,0.).rgb,match);
             }
         }
-        bottom = mix(coarse,bottom,refraction.a);
-        distanceInWater = mix(travel,distanceInWater,refraction.a);
+        if (kind(h.data)==0u && farPath>0.) {
+            // farBody already includes the water. Blend the complete
+            // refracted paths once, not the bottom and its radiance.
+            edge = 1.-(1.-edge)*refraction.a;
+        } else {
+            bottom = mix(coarse,bottom,refraction.a);
+            distanceInWater = mix(travel,distanceInWater,refraction.a);
+        }
     }
     vec3 beer = exp(-WATER_EXTINCTION*distanceInWater);
     vec3 scatter = waterSource(eye+pos,dir,distanceInWater,open);
     // The temporal solver follows the dominant lobe. Store a bounded
     // distance ratio, zero for the sky and one at the interface.
-    vec3 bed = (1.-fresnel)*bottom*beer;
+    vec3 bed = (1.-fresnel)*mix(bottom*beer+scatter,farBody,edge);
+    distanceInWater = mix(distanceInWater,farPath,edge);
     vec3 reflected = fresnel*reflection;
     bool transmitted = luminance(bed)>luminance(reflected);
     parallax = transmitted ? 1.+.99*dist/(dist+distanceInWater) : .99*mirror;
     if (geometry.y<.92) parallax = 2.;
-    return reflected+bed+(1.-fresnel)*scatter;
+    return reflected+bed;
 }
 
 void main() {
