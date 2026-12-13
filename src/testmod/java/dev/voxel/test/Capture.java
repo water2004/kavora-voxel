@@ -135,6 +135,14 @@ public final class Capture {
             }
             if (!LakeHouse.ready(mc.level, scene)) return;
         }
+        if (scene.pier()) {
+            if (!built) {
+                built = true;
+                preparing = server.submit(() -> Pier.build(server.overworld()));
+                return;
+            }
+            if (!Pier.ready(mc.level)) return;
+        }
         if (scene.pasture()) {
             if (!built) {
                 built = true;
@@ -279,11 +287,11 @@ public final class Capture {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
-            case STROLL, CROSSING -> 120;
+            case STROLL, CROSSING, PAN_METAL -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
-        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
+        boolean followPath = scene == Scene.PAN_METAL || scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
                 || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
@@ -310,6 +318,8 @@ public final class Capture {
                 float a = Math.clamp((motion-10)/80f, 0f, 1f);
                 a = a*a*(3-2*a);
                 mc.player.snapTo(scene.x+2*a, scene.y, scene.z-4*a, scene.yaw+145*a, scene.pitch);
+            } else if (scene == Scene.PAN_METAL) {
+                mc.player.snapTo(scene.x, scene.y, scene.z + 6*t, scene.yaw - 38*t, scene.pitch);
             } else if (scene == Scene.CROSSING) {
                 mc.player.snapTo(scene.x + t*60, scene.y - t*12, scene.z + t*9, scene.yaw + 13*t, scene.pitch);
             } else if (scene == Scene.CLOUD_GLIDE) {
