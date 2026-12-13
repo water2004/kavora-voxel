@@ -51,6 +51,7 @@ public final class HybridCompute implements AutoCloseable {
     private StorageImage display;
     private GpuProfile profile;
     private boolean closed, atmosphereDirty, distantDirty;
+    private float ridgeAngle;
 
     public static boolean supported(GpuDevice gpu) {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
@@ -157,7 +158,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          int skyStride, boolean sunChanged) {
+                          int skyStride, float lightAngle) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -210,8 +211,14 @@ public final class HybridCompute implements AutoCloseable {
                         if (horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
                     }
                     case RIDGE -> {
-                        if (horizon && (atmosphereDirty || distantDirty || sunChanged))
+                        // The cache selects the blocker, never the angle of its shadow.
+                        // Rebuild when the ordering may drift, on a change of sweep
+                        // direction, or as soon as the terrain changes.
+                        if (horizon && (atmosphereDirty || distantDirty || (lightAngle < 0) != (ridgeAngle < 0)
+                                || Math.abs(lightAngle - ridgeAngle) >= .00016f)) {
                             kernels.run(cmd, pass, sets, 128*8, 24*8);
+                            ridgeAngle = lightAngle;
+                        }
                     }
                     case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
                     case SKYVIEW -> {

@@ -221,7 +221,8 @@ public final class HybridRenderer {
         uniforms.putFloat((float)(eye.x-world.minX())).putFloat((float)(eye.y-world.minY()))
                 .putFloat((float)(eye.z-world.minZ())).putFloat(valid ? 1 : 0);
         uniforms.putInt(world.minX()).putInt(world.minY()).putInt(world.minZ()).putInt(frame++);
-        uniforms.putFloat((float)-Math.sin(a)).putFloat((float)Math.cos(a)).putFloat(0).putFloat(rain);
+        float sx = (float)-Math.sin(a), sy = (float)Math.cos(a);
+        uniforms.putFloat(sx).putFloat(sy).putFloat(0).putFloat(rain);
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
         float seconds = fixedTime >= 0 ? fixedTime + captureOffset
@@ -246,7 +247,7 @@ public final class HybridRenderer {
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skyStride, a!=prevSun);
+                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(sy<0 ? -sx : sx, Math.abs(sy)));
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;

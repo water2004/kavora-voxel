@@ -3,7 +3,7 @@
 #include "columns.glsl"
 
 // The 26.3 directional light moves in XY. The cache stores the upper
-// shadow boundary at the light-facing X edge of each 1, 2 or 4 metre column.
+// blocker defining the shadow at the lit X edge of each 1, 2 or 4 m cell.
 layout(binding=47,r32f) uniform image2D ridgeImage;
 
 ivec2 marginAt(ivec2 c) {
@@ -22,6 +22,17 @@ float blockerTop(uvec2 data) {
 
 float ridgeSlope(vec3 L) { return min(512.,L.y/max(.001,abs(L.x))); }
 
+// Store height in ninths (signed 16 bit) and the blocker's X coordinate
+// (10 bit) in a normal, finite R32F value. Reproject that edge every frame
+// even when the parallel scan is reused for a small change in elevation.
+const uint NO_RIDGE = 0x38000000u;
+float ridgeHeight(ivec2 cell,float slope) {
+    uint ref = floatBitsToUint(imageLoad(ridgeImage,cell).r);
+    if (ref==NO_RIDGE) return -32768.;
+    int delta = abs(int((ref>>16)&1023u)-cell.x)-1;
+    return float(bitfieldExtract(int(ref),0,16))*(1./9.)-float(delta)*slope;
+}
+
 float ridgeLight(vec3 p, vec3 L, float skipX) {
     float h = p.y+float(originFrame.y);
     float highest = float(terrain.ring.w);
@@ -39,7 +50,7 @@ float ridgeLight(vec3 p, vec3 L, float skipX) {
         ivec2 cell = ivec2(floor(q))+512;
         if (any(greaterThanEqual(uvec2(cell),uvec2(1024)))) continue;
         float gap = signX<0. ? fract(q.x) : 1.-fract(q.x);
-        float boundary = imageLoad(ridgeImage,cell+ivec2(0,1024*i)).r;
+        float boundary = ridgeHeight(cell+ivec2(0,1024*i),k*side);
         edge = max(edge,boundary-(skipX+gap*side)*k);
         if (edge>h+.11+.11*k) return 0.;
         skipX = 512.*side-signX*xz.x-.001;

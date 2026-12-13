@@ -1,8 +1,20 @@
 #include "ridge.glsl"
 
 // Parallel prefix maximum of height + slope*travel, one line per
-// workgroup. Each lane first reduces sixteen consecutive samples in X.
-shared float leading[64];
+// workgroup. Store the winning caster so the reader can move its shadow.
+shared uint leading[64];
+
+float score(uint caster,int stepX,float slope) {
+    int x = int((caster>>16)&1023u);
+    return float(bitfieldExtract(int(caster),0,16))*(1./9.) + float(x*stepX)*slope;
+}
+
+uint higher(uint a,uint b,int stepX,float slope) {
+    if (a==NO_RIDGE) return b;
+    if (b==NO_RIDGE) return a;
+    return score(a,stepX,slope)>score(b,stepX,slope) ? a : b;
+}
+
 void main() {
     if (terrain.ring.z==0) return;
     int lane = int(gl_LocalInvocationIndex);
@@ -15,28 +27,31 @@ void main() {
     ivec2 column = terrain.ring.xy*16+(ivec2(x,row&1023)-512)*scale;
     float slope = ridgeSlope(L)*float(scale);
     ColumnPage page;
-    float values[16];
-    float best = -65536.;
+    uint values[16];
+    uint best = NO_RIDGE;
     for (int i=0;i<16;i++) {
         ivec2 point = column+ivec2(i*stepX*scale,0);
         if (((i*scale)&15)==0) page = pageAtLevel(point>>4,lod);
         values[i] = best;
         if (page.base>=0 && page.ceiling>-32768.) {
             float h = blockerTop(columnAt(page,point));
-            best = max(best,h+float(lane*16+i+1)*slope);
+            if (h>-32768.) {
+                uint caster = 0x3c000000u | (uint(x+i*stepX)<<16) | (uint(int(round(9.*h)))&65535u);
+                best = higher(best,caster,stepX,slope);
+            }
         }
     }
     leading[lane] = best;
     barrier();
     for (int offset=1;offset<64;offset*=2) {
-        if (lane>=offset) best = max(best,leading[lane-offset]);
+        if (lane>=offset) best = higher(best,leading[lane-offset],stepX,slope);
         barrier();
         leading[lane] = best;
         barrier();
     }
-    float previous = lane>0 ? leading[lane-1] : -65536.;
+    uint previous = lane>0 ? leading[lane-1] : NO_RIDGE;
     for (int i=0;i<16;i++) {
-        float edge = max(previous,values[i])-float(lane*16+i)*slope;
-        imageStore(ridgeImage,ivec2(x+i*stepX,row),vec4(edge));
+        uint caster = higher(previous,values[i],stepX,slope);
+        imageStore(ridgeImage,ivec2(x+i*stepX,row),vec4(uintBitsToFloat(caster)));
     }
 }
