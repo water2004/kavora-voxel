@@ -28,6 +28,7 @@ public final class Capture {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String MODE = System.getProperty("voxel.scenes", "");
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
     private static final String SHADERS = System.getProperty("voxel.shaderRoot");
     private static final Path REVIEW = Path.of("voxel-review.txt");
@@ -201,12 +202,15 @@ public final class Capture {
         }
 
         System.setProperty("voxel.scene", "warmup");
-        PENDING.incrementAndGet();
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
             default -> BURST;
         };
+        // Optional static reference at each pose on exactly the same camera path.
+        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE;
+        if (followPath && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
+        PENDING.incrementAndGet();
         boolean sequence = duration > 1;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
         Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
@@ -214,7 +218,7 @@ public final class Capture {
             PENDING.decrementAndGet();
         });
         if (sequence && ++motion < duration) {
-            mc.getFramerateLimitTracker().setFramerateLimit(60);
+            if (!followPath || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
             if (scene == Scene.SWITCH) {
