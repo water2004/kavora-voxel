@@ -66,7 +66,17 @@ ColumnPage pageAtLevel(ivec2 chunk,int lod) {
     return ColumnPage(-1,2,-32768.);
 }
 
-ColumnPage pageAt(ivec2 chunk) { return pageAtLevel(chunk,0); }
+// Cover a moving footprint entirely contained in the resident rings.
+// Shifting the page cache by a whole region must not change the level.
+ColumnPage tilePage(ivec2 tile) {
+    vec2 d = abs(vec2(tile*4+2-originFrame.xz)-eye.xz);
+    float radius = max(d.x,d.y);
+    // One stable switch distance per 4 m tile. Even at maximum offset
+    // we refine before drawing from a strip still being uploaded.
+    float stagger = float((uint(tile.x)*0x3c6ef361u ^ uint(tile.y)*0x74f68cadu)&65535u)/65536.-.5;
+    radius += stagger*48.;
+    return pageAtLevel(tile>>2,radius<344.0 ? 0 : radius<808.0 ? 1 : 2);
+}
 
 uvec2 columnAt(ColumnPage page,ivec2 column) {
     ivec2 p = (column&15)>>page.lod;
@@ -181,9 +191,9 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
             if ((group.w & (1<<bit))==0) {
                 boundary = tileExit(col,64,stepMask,origin.xz,inv);
             } else {
-                if (any(notEqual(chunk,prior))) {
-                    page = pageAt(chunk);
-                    prior = chunk;
+                if (any(notEqual(col>>2,prior))) {
+                    page = tilePage(col>>2);
+                    prior = col>>2;
                 }
                 boundary = tileExit(col,16,stepMask,origin.xz,inv);
                 end = min(last,min(boundary.x,boundary.y));

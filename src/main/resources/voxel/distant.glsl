@@ -135,7 +135,7 @@ float columnAmbient(vec3 p,vec3 n) {
         float cosine = dot(vec2(d),n.xz);
         if (cosine<0.) continue;
         ivec2 col = origin+d;
-        ColumnPage page = pageAt(col>>4);
+        ColumnPage page = pageAtLevel(col>>4,0);
         if (page.base<0 || page.ceiling<=y) continue;
         uvec2 c = columnAt(page,col);
         float h = blockerTop(c)-y;
