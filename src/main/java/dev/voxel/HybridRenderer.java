@@ -29,7 +29,7 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(304).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(320).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -168,7 +168,10 @@ public final class HybridRenderer {
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
         previousNanos = now;
-        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0).putLong(0).flip();
+        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0).putLong(0);
+        int sample = (frame-1)&7, last = (frame-2)&7;
+        uniforms.putFloat(JITTER_X[sample]).putFloat(JITTER_Y[sample])
+                .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView());

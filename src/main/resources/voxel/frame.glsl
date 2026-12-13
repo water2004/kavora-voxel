@@ -20,6 +20,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 positionTime;
     ivec4 sizeFlags;
     vec4 timing; // seconds since previous render, view continuity, reserved
+    vec4 jitterPixels; // current xy, previous zw
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;

@@ -1,30 +1,68 @@
+// Compact cubic reconstruction. The four diagonal corner products are
+// small and positive. Renormalize the remaining five bilinear footprints.
+vec4 historyCubic(vec2 uv) {
+    vec2 res = vec2(screen);
+    vec2 p = uv*res-.5;
+    vec2 f = fract(p);
+    vec2 u = floor(p)+.5;
+    vec2 w0 = -.5*f*(1.-f)*(1.-f);
+    vec2 w3 = -.5*f*f*(1.-f);
+    vec2 w2 = f*(.5+f*(2.-1.5*f));
+    vec2 wm = 1.-w0-w3;
+    vec2 at = (u+w2/wm)/res;
+    vec2 a = (u-1.)/res, b = (u+2.)/res;
+    vec4 mid = textureLod(history,at,0.);
+    vec3 c = mid.rgb*(wm.x*wm.y)
+        + wm.y*(w0.x*textureLod(history,vec2(a.x,at.y),0.).rgb
+              + w3.x*textureLod(history,vec2(b.x,at.y),0.).rgb)
+        + wm.x*(w0.y*textureLod(history,vec2(at.x,a.y),0.).rgb
+              + w3.y*textureLod(history,vec2(at.x,b.y),0.).rgb);
+    return vec4(c/(1.-(w0.x+w3.x)*(w0.y+w3.y)),mid.a);
+}
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
     vec2 uv = pixelUv(p);
     vec4 current = texelFetch(lightTex,p,0);
-    vec3 pos = reconstruct(uv,texelFetch(depthTex,p,0).r);
+    // History lives at unjittered output centres. Cancel the two raster
+    // sample offsets before evaluating velocity or filtering the old image.
+    vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),texelFetch(depthTex,p,0).r);
     bool sky = current.w<0.;
+    bool liquid = current.w>1.5;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
     vec4 oldClip = previousVP * vec4(before,1.);
-    vec2 oldUV = oldClip.xy/oldClip.w*.5+.5;
+    vec2 oldUV = oldClip.xy/oldClip.w*.5+.5+jitterPixels.zw/vec2(screen);
+    float velocity = length((oldUV-uv)*screen);
+    float translation = length(deltaFar.xyz);
+    float moving = smoothstep(.035,.72,velocity+18.*translation);
     vec3 lo = current.rgb, hi = lo;
+    vec3 mean = vec3(0.);
+    float weight = 0.;
     for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
-        vec3 sampleColor = texelFetch(lightTex,clamp(p+ivec2(i,j),ivec2(0),screen-1),0).rgb;
-        lo = min(lo,sampleColor);
-        hi = max(hi,sampleColor);
+        vec3 tap = texelFetch(lightTex,clamp(p+ivec2(i,j),ivec2(0),screen-1),0).rgb;
+        lo = min(lo,tap);
+        hi = max(hi,tap);
+        vec2 d = vec2(i,j)+jitterPixels.xy;
+        float w = exp2(-4.5*dot(d,d))/(1.+.5*luminance(tap));
+        mean += w*tap;
+        weight += w;
     }
-    vec3 color = current.rgb;
+    vec3 color = mix(current.rgb,mean/weight,.93*moving);
     if (eyeHistory.w>0. && oldClip.w>.0 && all(lessThan(abs(oldUV-.5),vec2(.5)))) {
-        vec4 prev = textureLod(history,oldUV,0.);
-        float error = abs(prev.w-(sky ? -1. : length(before)));
-        float keep = 1.-smoothstep(.03,.07,error/max(length(before),1.));
-        if (sky != (prev.w<0.)) keep=0.;
-        float velocity = length((oldUV-uv)*screen);
-        keep *= mix(.83,.45,smoothstep(1.,24.,velocity));
-        if (current.w>1.5) keep *= .52;
+        vec4 prev = moving>.01 ? historyCubic(oldUV) : textureLod(history,oldUV,0.);
+        // A rotation produces the same flow at different depths. A depth
+        // discontinuity invalidates history only when parallax separates it.
+        float z = sky ? 1e4 : max(length(before),.1);
+        float prevZ = prev.w<0. ? 1e4 : max(prev.w,.1);
+        float depthError = (sky != (prev.w<0.)) ? 1. : abs(prevZ-z)/z;
+        float parallax = translation*abs(1./z-1./prevZ)*float(screen.y);
+        float keep = 1.-smoothstep(.02,.09,depthError)*smoothstep(.05,.90,parallax);
         vec3 bounded = clamp(prev.rgb,lo,hi);
-        keep /= 1.+abs(luminance(bounded-color))*.7;
+        float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
+        keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);
+        keep /= 1.+.86*moving*contrast;
+        if (liquid) keep *= mix(.70,.59,moving);
         color = mix(color,bounded,keep);
     }
     imageStore(nextHistory,p,vec4(color,sky ? -1. : min(60000.,length(pos))));
