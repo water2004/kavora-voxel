@@ -86,6 +86,26 @@ enum Scene {
     WARPED(442, 38, -641, 22, 6, 6000),
     AERIE(1358, 119, -1780, -173, 3, 6000),
 
+    // Natural light sources, changes of biome and open horizons in the other dimensions.
+    FOSSIL(141, 86, -155, 60, 24, 6000),
+    RIBS(234, 70, -717, 175, -20, 6000),
+    SOULFLAME(264, 46, -834, -150, 15, 6000),
+    EMBERS(174, 98, -133, 145, 18, 6000),
+    HYPHAE(683, 78, -484, 96, -17, 6000),
+    CANOPY(643, 65, -281, -79, 5, 6000),
+    WEEPING(582, 66, -790, -17, -25, 6000),
+    ROOTS(-109, 84, 60, 39, 1, 6000),
+    FUNGUS(574, 85, -799, 134, -19, 6000),
+    DELTA(433, 64, -67, -100, 10, 6000),
+    BASALT(458, 71, -80, -13, 17, 6000),
+    CHORUS(1566, 68, -1699, 61, -15, 6000),
+    FLOWER(1398, 72, -1925, -121, -6, 6000),
+    BELFRY(1384, 90, -1884, 64, 23, 6000),
+    RODS(1364, 87, -1863, -60, 14, 6000),
+    SHIP(1298, 84, -1858, -88, -17, 6000),
+    ORBIT(1400, 156, -1772, -84, -15, 6000),
+    VOIDSEA(1415, 82, -1798, -112, 18, 6000),
+
     // Views into the observed chart, including the ring boundary at X = -896.
     RIDGE(-1506, 73, -1118, -90, -5, 23970),
     CREST(-1050, 69, -982, 88, -5, 11840),
@@ -196,8 +216,9 @@ enum Scene {
 
     ResourceKey<Level> dimension() {
         return switch (this) {
-            case NETHER, ARCADES, CRIMSON, WARPED -> Level.NETHER;
-            case END, AERIE -> Level.END;
+            case NETHER, ARCADES, CRIMSON, WARPED, FOSSIL, RIBS, SOULFLAME, EMBERS,
+                 HYPHAE, CANOPY, WEEPING, ROOTS, FUNGUS, DELTA, BASALT -> Level.NETHER;
+            case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA -> Level.END;
             default -> Level.OVERWORLD;
         };
     }
