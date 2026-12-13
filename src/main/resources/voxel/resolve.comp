@@ -1,5 +1,5 @@
 vec3 film(vec3 color) {
-    // Rational shoulder, partly desaturate only highlights, then encode for the UNORM swapchain.
+    // Rational shoulder and display encoding for the UNORM swapchain.
     vec3 x = max(color,vec3(0.));
     vec3 mapped = x*(2.51*x+.03)/(x*(2.43*x+.59)+.14);
     return pow(clamp(mapped,0.,1.),vec3(1./2.2));
@@ -39,7 +39,7 @@ void main() {
     color += .008*bloom;
     float dusk = exp(-9.*abs(solarRain.y));
     float exposure = mix(1.40,.87,smoothstep(-.19,.02,solarRain.y))*(1.-.20*dusk);
-    vec3 mapped = film(color*exposure);
+    vec3 mapped = film(color*exposure*mix(vec3(1.),vec3(1.,.89,.58),dusk));
     mapped = mix(vec3(luminance(mapped)),mapped,1.045);
     mapped *= 1.-.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;

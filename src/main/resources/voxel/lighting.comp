@@ -1,14 +1,14 @@
-vec3 difference(vec3 center, ivec2 p, ivec2 stepPx) {
+vec3 difference(sampler2D depths,vec3 center, ivec2 p, ivec2 stepPx) {
     ivec2 a = clamp(p+stepPx,ivec2(0),screen-1);
     ivec2 b = clamp(p-stepPx,ivec2(0),screen-1);
-    vec3 v = reconstruct(pixelUv(a),texelFetch(depthTex,a,0).r)-center;
-    vec3 w = center-reconstruct(pixelUv(b),texelFetch(depthTex,b,0).r);
+    vec3 v = reconstruct(pixelUv(a),texelFetch(depths,a,0).r)-center;
+    vec3 w = center-reconstruct(pixelUv(b),texelFetch(depths,b,0).r);
     return dot(v,v)<dot(w,w) ? v : w;
 }
 
-vec3 surfaceNormal(ivec2 p,vec3 pos) {
-    vec3 dx = difference(pos,p,ivec2(1,0));
-    vec3 dy = difference(pos,p,ivec2(0,1));
+vec3 surfaceNormal(sampler2D depths,ivec2 p,vec3 pos) {
+    vec3 dx = difference(depths,pos,p,ivec2(1,0));
+    vec3 dy = difference(depths,pos,p,ivec2(0,1));
     vec3 n = cross(dx,dy);
     if (dot(n,n)<1e-18) return -normalize(pos);
     n = normalize(n);
@@ -67,6 +67,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity) {
     }
     float open = light.a;
     vec3 direct = sunColor(solar,weather)*cosine*trans*smoothstep(.0,.64,open);
+    if (cosine>0. && solar.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
     float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
     direct += moon*vec3(.050,.081,.144)*open*open;
     vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
@@ -82,6 +83,7 @@ vec3 reflectedMaterial(vec3 q, vec3 n, vec3 albedo) {
     uvec2 m = atPoint(q-.075*n);
     float open = kind(a)==0u ? 1. : skyAccess(a);
     vec3 lighting = diffuseSky()*(.6+.28*n.y)*open + localFlux(a)*2.;
+    lighting += irradianceAt(ivec3(floor(q+.075*n)),n);
     lighting += max(dot(n,solar),0.)*sunColor(solar,weather)*smoothstep(.45,1.,open);
     return albedo*albedo*(lighting*1.25+3.*emission(m))+.18*emission(m)*pigment(m);
 }
@@ -113,9 +115,11 @@ vec4 screenReflection(vec3 pos,vec3 d) {
         float error = length(hit-(pos+t*d));
         float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
         float confidence = smoothstep(0.,.072,edge)*(1.-smoothstep(.12,.47+t*.025,error));
-        vec3 n = surfaceNormal(ivec2(uv*screen),hit);
+        vec3 n = surfaceNormal(solidDepth,ivec2(uv*screen),hit);
         confidence *= smoothstep(-.08,.14,hit.y-pos.y);
         vec3 color = reflectedMaterial(hit+eye,n,textureLod(solidColor,uv,0.).rgb);
+        // Integrate the path from the hit to the water. Camera-to-water fog is applied later.
+        color = mix(color,skyAir(d,solar,weather),1.-exp(-(.0016+.009*weather)*t));
         return vec4(color,confidence);
     }
     return vec4(0.);
@@ -124,13 +128,16 @@ vec4 screenReflection(vec3 pos,vec3 d) {
 vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open) {
     vec2 x = positionTime.xz+pos.xz;
     float time = secondsNow;
+    // Domain warp breaks the interference grid of a handful of discrete wave trains.
+    vec2 phase = x*.71 + time*vec2(.13,-.16);
+    x += .16*sin(phase.yx+.52*sin(phase))+.045*sin(2.63*phase);
     // Dispersive deep-water waves. Fade bands once their projected footprint is too large.
     vec2 slope = vec2(0.);
     vec2 axis = vec2(.925,.38);
     float k = 1.36;
     for (int i=0;i<7;i++) {
         float band = 1.-smoothstep(.65,3.,k*dist/(float(screen.y)*max(.095,abs(ray.y))));
-        slope += axis*(.0085*band*cos(k*dot(x,axis)-sqrt(9.81*k)*time));
+        slope += axis*(.010*band/(1.+.085*float(i))*cos(k*dot(x,axis)-sqrt(9.81*k)*time));
         axis = mat2(.44,.898,-.898,.44)*axis;
         k *= 1.93;
     }
@@ -142,9 +149,13 @@ vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open) {
     vec4 ssr = screenReflection(pos+.025*n,d);
     vec3 reflection = ssr.rgb;
     if (ssr.w<.999) {
-        Hit h = trace(eye+pos+.06*n,d,65,false);
+        // The raster surface of a source block sits at 8/9 height. Start in the air
+        // cell, so the first two DDA crossings cannot dim the sky on every block edge.
+        vec3 from = eye+pos;
+        from.y = max(from.y+.015,floor(from.y)+1.008);
+        Hit h = trace(from,d,65,false);
         vec3 fallback;
-        if (kind(h.data)!=0u) fallback = secondary(h,eye+pos+.06*n,d);
+        if (kind(h.data)!=0u) fallback = secondary(h,from,d);
         else fallback = reflectedSky(d,solar,positionTime.xyz,secondsNow,weather)*open*h.trans;
         reflection = mix(fallback,reflection,ssr.w);
     }
@@ -197,13 +208,15 @@ void main() {
         return;
     }
 
-    vec3 n = surfaceNormal(p,pos);
+    vec3 n = surfaceNormal(depthTex,p,pos);
     vec3 q = eye+pos;
     float prox = coverage(q);
     vec3 raw = texelFetch(scene,p,0).rgb;
     uvec2 m = atPoint(q-.07*n);
-    bool water = n.y>.86 && (kind(m)==3u ||
-        (prox<.01 && z>texelFetch(solidDepth,p,0).r && raw.b>raw.r*1.18));
+    bool translucent = z>texelFetch(solidDepth,p,0).r;
+    bool sourcePlane = abs(fract(q.y)-8./9.)<.022;
+    bool water = (n.y>.86 && kind(m)==3u) ||
+        (prox<.01 && translucent && (sourcePlane || (n.y>.86 && raw.b>raw.r*1.18)));
     vec3 hdr;
     if (water) {
         uvec2 above = atPoint(q+vec3(0,.4,0));
@@ -216,8 +229,8 @@ void main() {
     float density = .0014+.007*weather+.004*dawn;
     float tau = min(dist,75.)*density*exp(-.013*max(0.,positionTime.y+pos.y*.5-67.));
     hdr = mix(hdr,volumeAt(uv,dist,ray),1.-exp(-tau));
-    float horizontal = max(abs(pos.x),abs(pos.z));
-    float edge = smoothstep(.70,1.,horizontal/max(48.,deltaFar.w));
+    float horizontal = length(pos.xz);
+    float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
     float air = 1.-exp(-max(0.,dist-32.)*(.0013+.003*weather));
     hdr = mix(hdr,skyAir(ray,solar,weather)*vec3(.83,.80,.76),mix(air,1.,edge));
     imageStore(lightImage,p,vec4(hdr,water ? 2. : 1.));
