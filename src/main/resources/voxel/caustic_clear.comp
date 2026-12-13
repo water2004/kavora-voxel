@@ -1,0 +1,5 @@
+layout(binding=48,r32ui) uniform writeonly uimage3D packets;
+
+void main() {
+    imageStore(packets,ivec3(gl_GlobalInvocationID),uvec4(0));
+}

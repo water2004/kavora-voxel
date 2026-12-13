@@ -4,6 +4,7 @@
 
 #include "geometry.glsl"
 
+#define PRIMARY_SURFACE
 #include "surface.glsl"
 
 // Moisture darkens the substrate. A connected film smooths it most

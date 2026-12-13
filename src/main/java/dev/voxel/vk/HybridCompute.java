@@ -234,6 +234,8 @@ public final class HybridCompute implements AutoCloseable {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
                     }
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
+                    case CAUSTIC_CLEAR, CAUSTIC_FILTER -> kernels.run(cmd, pass, sets, 128, 128, 8);
+                    case CAUSTIC_TRACE -> kernels.run(cmd, pass, sets, 256, 256);
                     case WEATHER_CLEAR -> {
                         if (weatherRadius > 0) kernels.run(cmd, pass, sets, Math.max(width,512), Math.max(height,1024));
                     }
@@ -343,6 +345,8 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
         // Three terrain shadow boundaries, followed by 256² coverage distances.
         create(cmd, s, 47, horizon ? 1024 : 1, horizon ? 3136 : 1, VK_FORMAT_R32_SFLOAT, null);
+        create(cmd, s, 48, 128, 128, 8, VK_FORMAT_R32_UINT, null);     // incident packets
+        create(cmd, s, 49, 128, 128, 8, VK_FORMAT_R32_SFLOAT, periodic); // focused solar flux
         // VulkanGpuSampler in 26.3 sets U/V and leaves the calloc'd W
         // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);
