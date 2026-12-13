@@ -40,7 +40,7 @@ public final class HybridRenderer {
     private Matrix4f projection;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
-    private float prevSun, prevRain;
+    private float prevSun, prevRain, prevTime, captureOffset;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
@@ -57,6 +57,9 @@ public final class HybridRenderer {
         debugView = view;
         history = false;
     }
+
+    /** Exact animation sample for fixed-clock reference sequences. */
+    public void setCaptureOffset(float seconds) { captureOffset = seconds; }
 
     public void beginFrame() {
         var client = Minecraft.getInstance();
@@ -162,13 +165,20 @@ public final class HybridRenderer {
         uniforms.putFloat((float)-Math.sin(a)).putFloat((float)Math.cos(a)).putFloat(0).putFloat(rain);
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
+        float seconds = fixedTime >= 0 ? fixedTime + captureOffset
+                : (float)((state.gameTime % 1310720 + (double)state.worldPartialTicks) * .05);
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
-                .putFloat(fixedTime >= 0 ? fixedTime : (state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
+                .putFloat(seconds);
         uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
         previousNanos = now;
-        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0).putLong(0);
+        // A paused simulation can still render. Water advection uses game time,
+        // whereas the exposure controller responds to wall-clock time.
+        float advance = seconds - prevTime;
+        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
+                .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(0);
+        prevTime = seconds;
         int sample = (frame-1)&7, last = (frame-2)&7;
         uniforms.putFloat(JITTER_X[sample]).putFloat(JITTER_Y[sample])
                 .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]).flip();

@@ -28,6 +28,7 @@ public final class Capture {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String MODE = System.getProperty("voxel.scenes", "");
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final boolean ANIMATE = Boolean.getBoolean("voxel.animate");
     private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
     private static final String SHADERS = System.getProperty("voxel.shaderRoot");
@@ -209,7 +210,7 @@ public final class Capture {
         };
         // Optional static reference at each pose on exactly the same camera path.
         boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE;
-        if (followPath && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
+        if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
@@ -218,7 +219,8 @@ public final class Capture {
             PENDING.decrementAndGet();
         });
         if (sequence && ++motion < duration) {
-            if (!followPath || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
+            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(motion / 60f);
+            if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
             if (scene == Scene.SWITCH) {
@@ -242,6 +244,7 @@ public final class Capture {
             }
             return;
         }
+        if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(0);
         if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
         stableFrames = readyTicks = motion = 0;
