@@ -1,5 +1,6 @@
 #include "sky.glsl"
 #include "trace.glsl"
+#include "emitters.glsl"
 
 void main() {
     ivec3 q = gridInvocation();
@@ -15,5 +16,16 @@ void main() {
             trans *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
         }
     }
+    vec3 local = vec3(0.);
+    if (kind(data)!=0u && kind(data)!=2u) {
+        vec3 center = vec3(cell)+.5;
+        int tile = lightTile(center);
+        if (lights[tile]!=0u) {
+            local = lampRays(center,vec3(0.),true,tile);
+            float density = crowdCoverage(tile,center);
+            local = mix(local,max(.7*local,localFlux(data)*1.45),density);
+        }
+    }
+    lamps[gridIndex(q)] = packEnergy(local);
     beams[gridIndex(q)] = packUnorm4x8(vec4(trans,open));
 }

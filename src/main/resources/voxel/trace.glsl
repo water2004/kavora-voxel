@@ -83,13 +83,14 @@ bool shapeHit(uvec2 v, vec3 o, vec3 inv, float end, inout Hit h) {
     return true;
 }
 
-Hit trace(vec3 origin, vec3 d, int limit, bool visibility) {
+Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
     Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(d),vec3(1e-6));
     vec3 tMax = (vec3(p) + max(vec3(s), vec3(0.)) - origin)*inv;
     for (int i=0;i<limit;i++) {
+        if (target.x>=0 && all(equal(p,target))) break;
         uvec2 v = voxel(p);
         uint k = kind(v);
         if (k == 0u) break;
@@ -118,6 +119,10 @@ Hit trace(vec3 origin, vec3 d, int limit, bool visibility) {
         h.t = t;
     }
     return h;
+}
+
+Hit trace(vec3 origin,vec3 d,int limit,bool visibility) {
+    return traceTo(origin,d,limit,visibility,ivec3(-1));
 }
 
 vec3 visibilityAt(vec3 p, vec3 d, int steps) {

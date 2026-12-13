@@ -3,7 +3,12 @@ layout(binding=0) uniform sampler2D scene;
 layout(binding=1) uniform sampler2D depthTex;
 // OpticalPalette, one 96-byte record per baked block state.
 struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; };
-layout(std430,binding=2) readonly buffer World { uvec2 cells[1048576]; Optical palette[32768]; };
+layout(std430,binding=2) readonly buffer World {
+    uvec2 cells[1048576];
+    Optical palette[32768];
+    uvec4 bricks[16384];
+    uint lights[20480];
+};
 layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;
     mat4 vp;

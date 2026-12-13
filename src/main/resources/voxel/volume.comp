@@ -23,7 +23,7 @@ void main() {
         vec3 q = eye+ray*((float(i)+jitter)*(dist/6.));
         uvec2 sampleV = atPoint(q);
         float open = kind(sampleV)==0u ? 1. : skyAccess(sampleV);
-        lamps += localFlux(sampleV)+scatteredAt(ivec3(floor(q)),ray,open,.45);
+        lamps += lampEstimate(ivec3(floor(q)),sampleV)+scatteredAt(ivec3(floor(q)),ray,open,.45);
         if (solar.y>-.02 && open>.01)
             occlusion += open*luminance(visibilityAt(q,solar,12));
     }

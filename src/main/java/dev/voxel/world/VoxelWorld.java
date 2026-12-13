@@ -27,7 +27,7 @@ import java.util.function.BiConsumer;
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     static final int CELL_BYTES = 256 * PAGE_BYTES;
-    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);
@@ -45,6 +45,7 @@ public final class VoxelWorld {
     private final BitSet resampleSky = new BitSet(256);
     private final BitSet dirty = new BitSet(256);
     private final int[] cells = new int[CELL_BYTES / 4];
+    private final EmitterGrid emitters = new EmitterGrid(cells);
     private final BlockOptics optics = new BlockOptics();
     private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
     private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(CELL_BYTES).order(ByteOrder.nativeOrder());
@@ -114,6 +115,7 @@ public final class VoxelWorld {
             reload.set(0, 256);
             edits.clear();
         }
+        int oldX = minX, oldY = minY, oldZ = minZ;
         minX = origin(camX, minX, 64);
         minY = origin(camY, minY, 32);
         minZ = origin(camZ, minZ, 64);
@@ -137,6 +139,7 @@ public final class VoxelWorld {
                     if (reload.get(p) || edits.get(p) || page.sky != skyLayer || resampleSky.get(p)) {
                         page.sky = skyLayer;
                         edited |= capture(p, page, sky);
+                        if (reload.get(p) || edits.get(p)) emitters.capture(p, chunk == null, upload);
                     }
                 }
             }
@@ -164,6 +167,7 @@ public final class VoxelWorld {
         }
         dirty.clear();
         optics.palette.flush(upload);
+        emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
 
     private boolean capture(int p, Page page, LayerLightEventListener sky) {

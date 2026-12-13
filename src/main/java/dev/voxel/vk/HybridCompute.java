@@ -35,7 +35,7 @@ public final class HybridCompute implements AutoCloseable {
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
-    private static final long FIELD_BYTES = 64 * 40 * 64 * (4 + 6 * 8);
+    private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
     private final int worldBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];

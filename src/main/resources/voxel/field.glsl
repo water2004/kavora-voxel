@@ -2,6 +2,7 @@
 // E/pi for the +/- hemispheres on each axis. Never wrap across the outer edge.
 layout(std430,binding=13) buffer LightGrid {
     uint beams[163840];
+    uint lamps[163840];
     uvec2 lobes[491520];
     uvec2 draft[491520];
 };
@@ -24,6 +25,12 @@ uint packEnergy(vec3 x) { return packUnorm4x8(vec4(sqrt(max(vec3(0.),x))*.5,0.))
 vec3 energy(uint word) {
     vec3 x = unpackUnorm4x8(word).rgb;
     return x*x*4.;
+}
+vec3 lampEstimate(ivec3 cell,uvec2 data) {
+    ivec3 q = cell-gridBase();
+    vec3 distant = localFlux(data)*1.4;
+    if (!inGrid(q)) return distant;
+    return mix(distant,energy(lamps[gridIndex(q)]),gridCoverage(q));
 }
 vec3 exteriorSky(vec3 n,float open) {
     return diffuseSky()*(.59+.33*n.y)*open*open;
