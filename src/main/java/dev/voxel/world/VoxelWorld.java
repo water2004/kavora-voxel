@@ -25,14 +25,14 @@ import java.util.function.BiConsumer;
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 carries type (high byte), mist affinity (bits 16..23) and palette index (low 15 bits).
+ * Word 0 carries type (high byte), mist affinity (bits 16..23), area flag (15) and palette index.
  * Word 1 is 0xSEBBGGRR sky, emission and local light.
  * Type zero denotes unknown data, distinct from loaded air.
  */
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     static final int CELL_BYTES = 256 * PAGE_BYTES;
-    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES + LavaSurfaces.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);

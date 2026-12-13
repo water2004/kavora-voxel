@@ -1,5 +1,6 @@
 #include "sky.glsl"
 #include "trace.glsl"
+#include "lava.glsl"
 
 // A continuous sky boundary plus diffuse transport from the first visible
 // face. This is radiance sampled over solid angle, with no inverse-square
@@ -21,6 +22,11 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         uint k = kind(v);
         if (k==0u) { p -= stepDir; break; }
         if (k==1u || k==7u) continue;
+        if ((v.x&0x8000u)!=0u) {
+            if (integratedFace(lavaList(cell),p,-stepDir)) return vec3(0.);
+            if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
+            return throughput*MOLTEN;
+        }
         if (k==5u) { throughput *= mix(vec3(.08),vec3(.98),pigment(v)); continue; }
         if (k==3u) { wet += min(next.x,min(next.y,next.z))-end; continue; }
         if (k==6u) { throughput *= .58; continue; }
@@ -99,5 +105,10 @@ void main() {
         minus += outerProduct(a,neg)+outerProduct(b,pos);
         weight += abs(d);
     }
-    for (int i=0;i<3;i++) draft[base+i] = uvec2(packEnergy(plus[i]/weight[i]),packEnergy(minus[i]/weight[i]));
+    for (int i=0;i<3;i++) {
+        plus[i] /= weight[i];
+        minus[i] /= weight[i];
+    }
+    lavaIrradiance(lavaList(cell),cell,plus,minus);
+    for (int i=0;i<3;i++) draft[base+i] = uvec2(packEnergy(plus[i]),packEnergy(minus[i]));
 }

@@ -9,6 +9,7 @@ layout(std430,binding=2) readonly buffer World {
     int bricks[16384]; // flat water layers (0 = air), -1 = requires cell lookups
     uint lights[2048*26]; // 8³ tiles, two header words and 24 emitter positions
     uint precipitation[8192];
+    uint patches[256*17]; // exposed lava faces per receiving section
 };
 layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;

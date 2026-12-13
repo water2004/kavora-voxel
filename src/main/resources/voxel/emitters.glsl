@@ -138,11 +138,11 @@ vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area,Highligh
     if (coverage<=0.) return estimate;
     vec3 origin = p+.026*n;
     int tile = lightTile(origin);
+    if (lights[tile]==0u) return estimate;
     float detail = coverage*(1.-crowdCoverage(tile,origin,DETAIL_LIMIT));
     if (detail<=0.) return estimate;
-    vec3 lit = vec3(0.);
     vec3 unused;
-    if (lights[tile]!=0u) lit = lampRays(origin,n,false,tile,area,h,specular,unused);
+    vec3 lit = lampRays(origin,n,false,tile,area,h,specular,unused);
     specular *= detail;
     return mix(estimate,lit,detail);
 }

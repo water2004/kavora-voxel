@@ -34,10 +34,12 @@ final class EmitterGrid {
     private final int[] physical = new int[BRICKS];
     private final int[] entries = new int[TILES * TILE_WORDS];
     private final int[] cells;
+    private final LavaSurfaces lava;
     private boolean initial = true, rebuild = true;
 
     EmitterGrid(int[] cells) {
         this.cells = cells;
+        lava = new LavaSurfaces(cells);
     }
 
     void capture(int page, boolean unloaded, BiConsumer<Integer, ByteBuffer> upload) {
@@ -45,6 +47,7 @@ final class EmitterGrid {
         Arrays.fill(sources, start, start + 64, 0);
         Arrays.fill(summary, unloaded ? -1 : 0);
         Arrays.fill(water, 0);
+        boolean extended = false;
         if (!unloaded) {
             for (int i = 0; i < 4096; i++) {
                 int src = 2 * (page * 4096 + i);
@@ -56,9 +59,13 @@ final class EmitterGrid {
                 long flag = 1L << bit;
                 if (type == BlockOptics.WATER) water[brick] |= flag;
                 else summary[brick] = -1;
-                if (emission != 0) sources[start + brick] |= flag;
+                // Extended lava sheets are sampled by solid angle. They
+                // still block rays and provide the coarse propagated field.
+                if ((cells[src] & BlockOptics.AREA) != 0) extended = true;
+                else if (emission != 0) sources[start + brick] |= flag;
             }
         }
+        lava.changed(page,extended);
         boolean changed = false;
         for (int i = 0; i < 64; i++) {
             int slot = start + i;
@@ -80,6 +87,7 @@ final class EmitterGrid {
     }
 
     void flush(int minX, int minY, int minZ, boolean moved, BiConsumer<Integer, ByteBuffer> upload) {
+        lava.flush(minX,minY,minZ,moved,upload);
         if (!rebuild && !moved) return;
         Arrays.fill(occupied, 0);
         Arrays.fill(entries, 0);
