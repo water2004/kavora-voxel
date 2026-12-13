@@ -1,0 +1,211 @@
+package dev.voxel.world;
+
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.chunk.DataLayer;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.lighting.LayerLightEventListener;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.function.BiConsumer;
+
+/**
+ * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
+ * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
+ * Word 0 is 0xTTBBGGRR material. Word 1 is 0xSEBBGGRR sky, emission and local light.
+ * Type zero denotes unknown data, distinct from loaded air.
+ */
+public final class VoxelWorld {
+    public static final int PAGE_BYTES = 4096 * 8;
+    public static final int BYTES = 256 * PAGE_BYTES;
+
+    public interface Tracked {
+        void voxel$watch(VoxelWorld observer);
+    }
+
+    private static final class Page {
+        SectionPos pos;
+        LevelChunk chunk;
+        DataLayer sky;
+    }
+
+    private final Page[] pages = new Page[256];
+    private final BitSet edits = new BitSet(256);
+    private final BitSet reload = new BitSet(256);
+    private final BitSet resampleSky = new BitSet(256);
+    private final BitSet dirty = new BitSet(256);
+    private final int[] cells = new int[BYTES / 4];
+    private final LocalLight light = new LocalLight(cells, dirty);
+    private final BlockOptics optics = new BlockOptics();
+    private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
+    private final IntBuffer uploadWords = uploadBytes.asIntBuffer();
+    private final int[] skyRow = new int[256];
+    private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
+    private ClientLevel level;
+    private int minX, minY, minZ;
+    private long editRevision;
+
+    public VoxelWorld() {
+        Arrays.setAll(pages, i -> new Page());
+    }
+
+    public int minX() { return minX; }
+    public int minY() { return minY; }
+    public int minZ() { return minZ; }
+    public long editRevision() { return editRevision; }
+
+    private static int slot(int x, int y, int z) {
+        return (x & 7) | (z & 7) << 3 | (y & 3) << 6;
+    }
+
+    private int page(int x, int y, int z) {
+        if ((x - (minX >> 4) & ~7) != 0 || (z - (minZ >> 4) & ~7) != 0 || (y - (minY >> 4) & ~3) != 0) {
+            return -1;
+        }
+        return slot(x, y, z);
+    }
+
+    public void blockChanged(BlockPos pos) {
+        int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+        if (p >= 0) edits.set(p);
+    }
+
+    public void chunkLoaded(ChunkPos pos) {
+        // The client can apply an entire packet to an existing chunk object in place.
+        for (int y = minY >> 4; y < (minY >> 4) + 4; y++) {
+            int p = page(pos.x(), y, pos.z());
+            if (p >= 0) reload.set(p);
+        }
+    }
+
+    public void skyChanged(int x, int y, int z) {
+        // Sections without their own data layer inherit skylight from above.
+        for (int sy = minY >> 4; sy <= y && sy < (minY >> 4) + 4; sy++) {
+            int p = page(x, sy, z);
+            if (p >= 0) resampleSky.set(p);
+        }
+    }
+
+    private static int origin(int camera, int current, int radius) {
+        // Hysteresis keeps bobbing and small reversals from repeatedly replacing a whole plane.
+        return Math.abs(camera - current - radius) <= 9 ? current : (camera + 8 & ~15) - radius;
+    }
+
+    /** The upload callback must consume the direct buffer before returning. Offsets are bytes. */
+    public void update(ClientLevel level, int camX, int camY, int camZ, BiConsumer<Integer, ByteBuffer> upload) {
+        if (this.level != level) {
+            if (this.level != null) ((Tracked) this.level).voxel$watch(null);
+            this.level = level;
+            ((Tracked) level).voxel$watch(this);
+            reload.set(0, 256);
+            edits.clear();
+        }
+        minX = origin(camX, minX, 64);
+        minY = origin(camY, minY, 32);
+        minZ = origin(camZ, minZ, 64);
+        var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
+        boolean edited = false;
+        for (int x = minX >> 4; x < (minX >> 4) + 8; x++) {
+            for (int z = minZ >> 4; z < (minZ >> 4) + 8; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+                for (int y = minY >> 4; y < (minY >> 4) + 4; y++) {
+                    int p = slot(x, y, z);
+                    Page page = pages[p];
+                    if (page.pos == null || page.pos.x() != x || page.pos.y() != y || page.pos.z() != z) {
+                        page.pos = SectionPos.of(x, y, z);
+                        reload.set(p);
+                    }
+                    if (page.chunk != chunk) {
+                        page.chunk = chunk;
+                        reload.set(p);
+                    }
+                    DataLayer skyLayer = chunk == null ? null : sky.getDataLayerData(page.pos);
+                    if (reload.get(p) || edits.get(p) || page.sky != skyLayer || resampleSky.get(p)) {
+                        page.sky = skyLayer;
+                        edited |= capture(p, page, sky);
+                    }
+                }
+            }
+        }
+        if (edited) editRevision++;
+        if (!reload.isEmpty()) {
+            for (int p = 0; p < pages.length; p++) {
+                SectionPos pos = pages[p].pos;
+                int x = pos.x(), y = pos.y(), z = pos.z();
+                light.link(p, page(x - 1, y, z), page(x + 1, y, z), page(x, y, z - 1),
+                        page(x, y, z + 1), page(x, y - 1, z), page(x, y + 1, z));
+            }
+            light.relink(reload);
+        }
+        reload.clear();
+        edits.clear();
+        resampleSky.clear();
+        light.propagate(65_536);
+        for (int p = dirty.nextSetBit(0); p >= 0;) {
+            int end = dirty.nextClearBit(p);
+            int size = (end - p) * PAGE_BYTES;
+            uploadWords.clear().put(cells, p * PAGE_BYTES / 4, size / 4);
+            upload.accept(p * PAGE_BYTES, uploadBytes.clear().limit(size));
+            p = dirty.nextSetBit(end);
+        }
+        dirty.clear();
+    }
+
+    private boolean capture(int p, Page page, LayerLightEventListener sky) {
+        boolean reset = reload.get(p);
+        int start = p * 4096;
+        if (reset) {
+            light.resetPage(p);
+            dirty.set(p);
+        }
+        if (page.chunk == null) {
+            Arrays.fill(cells, start * 2, (start + 4096) * 2, 0);
+            return false;
+        }
+        int sectionIndex = level.getSectionIndexFromSectionY(page.pos.y());
+        LevelChunkSection section = sectionIndex >= 0 && sectionIndex < level.getSectionsCount()
+                ? page.chunk.getSection(sectionIndex) : null;
+        boolean empty = section == null || section.hasOnlyAir();
+        boolean geometry = reset || edits.get(p);
+        boolean changed = false;
+        if (page.sky == null) {
+            for (int i = 0; i < 256; i++) {
+                sample.set(page.pos.minBlockX() + (i & 15), page.pos.minBlockY(), page.pos.minBlockZ() + (i >> 4));
+                skyRow[i] = sky.getLightValue(sample);
+            }
+        }
+        for (int j = 0; j < 4096; j++) {
+            int i = start + j;
+            int x = j & 15, y = j >> 8, z = (j >> 4) & 15;
+            int current = cells[2 * i + 1];
+            int skyValue = page.sky == null ? skyRow[j & 255] : page.sky.get(x, y, z);
+            int packed = (current & 0x0fffffff) | skyValue << 28;
+            if (geometry) {
+                var state = empty ? null : section.getBlockState(x, y, z);
+                int material = empty ? BlockOptics.AIR << 24 : optics.material(state);
+                int emission = empty ? 0 : state.getLightEmission();
+                packed = skyValue << 28 | emission << 24 | (reset ? 0 : current & 0xffffff);
+                if (reset || material != cells[2 * i] || (current >>> 24 & 15) != emission) {
+                    cells[2 * i] = material;
+                    if (!reset || emission != 0) light.schedule(i);
+                    changed = true;
+                }
+            }
+            if (current != packed) {
+                cells[2 * i + 1] = packed;
+                changed = true;
+            }
+        }
+        if (changed) dirty.set(p);
+        return changed && edits.get(p) && !reset;
+    }
+}
