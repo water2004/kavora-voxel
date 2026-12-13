@@ -17,7 +17,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vert
         incident = mix(fallback,light,proximity);
         ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
     } else proximity = 0.;
-    return diffuseRadiance(base*base,block,p,n,incident,indirect*proximity,ao,proximity,leaves,false);
+    return diffuseRadiance(base*base,block,p,n,incident,indirect,ao,proximity,leaves,false);
 }
 
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective

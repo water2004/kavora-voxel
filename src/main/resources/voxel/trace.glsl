@@ -1,20 +1,3 @@
-// Incoming diffuse transfer at air-cell centers, anchored to the world block grid.
-// One average RGB and three signed first moments. Indices never wrap across the field.
-layout(std430,binding=13) buffer LightGrid { uvec4 field[]; };
-const ivec3 gridSize = ivec3(64,40,64);
-ivec3 gridBase() { return ivec3(floor(eye))-gridSize/2; }
-int gridIndex(ivec3 q) { return q.x + 64*(q.z + 64*q.y); }
-vec3 irradianceAt(ivec3 local, vec3 n) {
-    ivec3 q = local-gridBase();
-    if (any(greaterThanEqual(uvec3(q),uvec3(gridSize)))) return vec3(0.);
-    uvec4 v = field[gridIndex(q)];
-    vec3 mean = unpackUnorm4x8(v.x).rgb;
-    mat3 first = mat3(unpackSnorm4x8(v.y).rgb,unpackSnorm4x8(v.z).rgb,unpackSnorm4x8(v.w).rgb);
-    vec3 edge = min(vec3(q),vec3(gridSize-1-q));
-    float fade = smoothstep(0.,6.,min(edge.x,min(edge.y,edge.z)));
-    return fade*max(vec3(0.),mean+.85*first*n);
-}
-
 // Match VoxelWorld's toroidal 16³ sections. Clip before wrapping, including negative coordinates.
 const ivec3 extent = ivec3(128,64,128);
 uvec2 voxel(ivec3 local) {
@@ -40,6 +23,8 @@ vec3 diffuseSky() {
     vec3 day = mix(vec3(.34,.215,.18),vec3(.235,.323,.475),smoothstep(0.,.48,solar.y));
     return mix(vec3(.017,.032,.067),day,daylight()) * (1.-.38*weather);
 }
+
+#include "field.glsl"
 
 struct Hit {
     uvec2 data;

@@ -16,7 +16,7 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
         if (kind(c)==2u || kind(c)==0u) continue;
         light += vec4(localFlux(c),skyAccess(c))*k;
         sum += k;
-        bounce += irradianceAt(base+delta,n)*k;
+        bounce += irradianceAt(base+delta,n,skyAccess(c))*k;
     }
     ao = .35+.65*sqrt(min(1.,sum));
     bounce /= max(.001,sum);
@@ -41,8 +41,8 @@ vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 
     }
     float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
     direct += moon*vec3(.050,.081,.144)*open*open;
-    vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
-    vec3 irradiance = (sky+light.rgb*2.2+indirect*1.85)*ao+direct;
+    vec3 ambient = mix(exteriorSky(n,open),indirect,proximity);
+    vec3 irradiance = (ambient+light.rgb*2.2)*ao+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
     vec3 glow = pigment(block)*emission(block);
     return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
