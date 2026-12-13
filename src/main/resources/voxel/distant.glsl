@@ -1,3 +1,4 @@
+#include "emission.glsl"
 #include "ridge.glsl"
 #include "atlas.glsl"
 
@@ -51,7 +52,7 @@ vec3 terrainEmitter(uint materials,vec3 base) {
     uint id = materials&65535u;
     if (id==0u) return base;
     float level = float(palette[id].info.z>>28)/15.;
-    return unpackUnorm4x8(palette[id].info.x).rgb*level;
+    return unpackUnorm4x8(palette[id].info.x).rgb*(level*lampGain(level));
 }
 
 // Two by two chunks always cover a radius of eight metres. Empty groups
@@ -186,6 +187,8 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     if (hit.lod==0 && type!=7) ambient += distantLights(p,n);
     vec3 pigment = terrainAlbedo(hit,p,ray);
+    uint id = hit.materials&65535u;
+    if (type==7 && (palette[id].info.z&(1u<<26u))!=0u) return molten(pigment);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += (vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));
     return lit;

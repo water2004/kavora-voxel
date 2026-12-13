@@ -115,6 +115,9 @@ final class OpticalPalette {
             data.putInt(start + 64, uv(overlay.getU0(), overlay.getV0()));
             data.putInt(start + 68, uv(overlay.getU1(), overlay.getV1()));
         }
+        // Distant columns retain the palette index, without the local
+        // cell's area bit. Carry the same fluid emission law to them.
+        if (state.is(Blocks.LAVA)) flags |= 1 << 26;
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
         data.putInt(start + 8, flags | state.getLightEmission() << 28);

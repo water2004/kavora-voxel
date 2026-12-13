@@ -1,3 +1,4 @@
+#include "emission.glsl"
 #include "finish.glsl"
 // Resolve isolated emitters against the surface, moderate groups in
 // the shared grid, and unbounded aggregates through LocalLight.
@@ -119,7 +120,7 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
         vec3 d = delta*inversesqrt(max(.0001,r2));
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
-        float intensity = 5.8*e*e*sqrt(e)*falloff*falloff/(r2+.38);
+        float intensity = 5.8*e*e*sqrt(e)*lampGain(e)*falloff*falloff/(r2+.38);
         vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
         vec3 source = trans*pigment(emitter)*intensity;
         sum += source*factor;

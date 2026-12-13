@@ -4,6 +4,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     float lod = clamp(log2(max(1.,length(point-eye)*32./float(screen.y))),0.,3.);
     vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
     vec3 albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
+    if ((hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);

@@ -66,5 +66,9 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
 }
 
 vec3 emitted(uvec2 block,vec3 albedo,float proximity) {
-    return pigment(block)*emission(block)*proximity*(.22+3.*albedo);
+    float strength = emission(block);
+    float bright = max(albedo.r,max(albedo.g,albedo.b));
+    float core = smoothstep(.07,.49,bright);
+    float mask = kind(block)==2u ? .28+.72*core : .023+.977*core;
+    return pigment(block)*strength*strength*proximity*mask*(.65+3.4*albedo);
 }
