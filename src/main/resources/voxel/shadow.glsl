@@ -49,13 +49,29 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
     float angle = dot(n,lightDir);
     vec2 slope = vec2(dot(n.xy,vec2(lightDir.y,-lightDir.x)),n.z) * (sign(angle)/max(abs(angle),.17));
     vec3 sum = vec3(0.);
+    float nearest = 8., occluded = 0.;
     for (int i=0;i<4;i++) {
         ivec2 offset = ivec2(i&1,i>>1);
         vec2 uv = vec2(offset)-f;
         vec2 w = 1.-abs(uv);
         ivec2 q = clamp(at+offset,ivec2(0),imageSize(shadowAtlas)-1);
         float correction = clamp(dot(slope,uv)/density,-.28,.28);
-        sum += (w.x*w.y)*evaluateColumn(imageLoad(shadowAtlas,q),c.z+correction-.008);
+        uvec4 entry = imageLoad(shadowAtlas,q);
+        float receiver = c.z+correction-.008;
+        float separation = receiver-float(entry.x)/shadowUnits;
+        if (separation>0.) {
+            nearest = min(nearest,separation);
+            occluded += w.x*w.y;
+        }
+        sum += (w.x*w.y)*evaluateColumn(entry,receiver);
+    }
+    // Fixed-size PCF over-blurs contacting objects. Use exact, short
+    // visibility near a mixed edge and keep the colour of the open taps.
+    if (occluded>.0001 && occluded<.9999 && nearest<3.4 &&
+            dot(p-eye,p-eye)<23.*23.) {
+        Hit contact = trace(p,lightDir,4,true);
+        vec3 hard = kind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
+        sum = mix(hard,sum,smoothstep(.35,3.4,nearest));
     }
     return sum;
 }
