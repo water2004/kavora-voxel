@@ -135,7 +135,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
-                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun) {
+                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun, int skyStride) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -178,13 +178,19 @@ public final class HybridCompute implements AutoCloseable {
                     case CLOUD_WEATHER -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 512, 512);
                     }
-                    case CLOUD_SHADOW -> kernels.run(cmd, pass, sets, 192, 192);
+                    case CLOUD_SHADOW -> {
+                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
+                    }
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
                     case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
-                    case SKYVIEW -> kernels.run(cmd, pass, sets, 192, 112);
-                    case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
+                    case SKYVIEW -> {
+                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
+                    }
+                    case ENVIRONMENT -> {
+                        if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
+                    }
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);

@@ -42,6 +42,8 @@ public final class HybridRenderer {
     private Matrix4f projection;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
+    private int steadySky;
+    private final boolean fullSky = Boolean.getBoolean("voxel.fullSky");
     private float prevSun, prevRain, prevTime, captureOffset;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
@@ -140,6 +142,22 @@ public final class HybridRenderer {
         copied = true;
     }
 
+    // The environment table is world-aligned and excludes the bright discs.
+    // Below the deck, a one-metre translation shifts its nearest feature by
+    // much less than one angular texel. Refresh one row out of four only
+    // while that bound, the illumination and the advection rate are stable.
+    private int skyStride(boolean continuous, Vec3 eye, float sun, float rain, float advance) {
+        double distance = eye.distanceToSqr(prevEye);
+        boolean same = continuous && distance == 0 && advance == 0 && sun == prevSun && rain == prevRain;
+        steadySky = same ? Math.min(steadySky + 1, 5) : 0;
+        if (fullSky || !continuous) return 1;
+        if (steadySky >= 4) return 0;
+        double budget = Math.max(0, 960 - eye.y) * .001;
+        if (advance < 0 || advance > .05f || Math.abs(prevSun - sun) > .0003f ||
+                Math.abs(prevRain - rain) > .002f || Math.sqrt(distance) + 9*advance > budget) return 1;
+        return 4;
+    }
+
     public void shade(GameRenderer renderer) {
         if (!active) return;
         active = false;
@@ -181,13 +199,15 @@ public final class HybridRenderer {
                 : (float)((state.gameTime % 1310720 + (double)state.worldPartialTicks) * .05);
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
                 .putFloat(seconds);
-        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView);
+        float advance = seconds - prevTime;
+        int skyStride = skyStride(continuous, eye, a, rain, advance);
+        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1);
+        uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
         previousNanos = now;
         // A paused simulation can still render. Water advection uses game time,
         // whereas the exposure controller responds to wall-clock time.
-        float advance = seconds - prevTime;
         uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
                 .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(ActorPass.INSTANCE.sun.phaseCode());
         prevTime = seconds;
@@ -197,7 +217,7 @@ public final class HybridRenderer {
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth());
+                ActorPass.INSTANCE.sun.depth(), skyStride);
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;

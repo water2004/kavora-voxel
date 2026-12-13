@@ -51,7 +51,7 @@ layout(binding=27) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
-#define hasMaterials (sizeFlags.z != 0)
+#define hasMaterials ((sizeFlags.z & 1) != 0)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz
