@@ -2,7 +2,6 @@ package dev.voxel.world;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -10,6 +9,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.MapColor;
 
 import java.util.IdentityHashMap;
@@ -55,7 +55,7 @@ final class BlockOptics {
             String path = BuiltInRegistries.BLOCK.getKey(block).getPath();
             rgb = lamp(path, rgb);
             if (kind == AIR) kind = THIN;
-        } else if ((kind == THIN || kind == AIR) && state.getFluidState().is(FluidTags.WATER)) {
+        } else if ((kind == THIN || kind == AIR) && state.getFluidState().getType().isSame(Fluids.WATER)) {
             // Seagrass and kelp occupy fluid cells, including the surface of shallow water.
             return pack(WATER, 0x487c98);
         }
