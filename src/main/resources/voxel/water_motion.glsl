@@ -1,4 +1,5 @@
 #include "waves.glsl"
+#include "ripple.glsl"
 
 // Partial derivatives of a bilinear patch in metres. Gather order is
 // (01,11,10,00). The two frequency bands are sampled in world coordinates.
@@ -40,6 +41,7 @@ vec2 opticalOffset(vec3 p, float code, out float confidence) {
     vec2 x = positionTime.xz+p.xz;
     float footprint = length(inverseVP[1].xyz)*2.*d/float(screen.y)/max(.012,abs(v.y));
     mat3 wave = (wavePatch(swellTex,x,64.,9.,footprint)+wavePatch(chopTex,x,16.,2.2,footprint))*waveStrength(x);
+    wave += rainPatch(eye+p,footprint,true);
     vec3 axis = vec3(0,1,0)-wave[2];
     float inv = inversesqrt(dot(axis,axis));
     vec3 n = axis*inv;

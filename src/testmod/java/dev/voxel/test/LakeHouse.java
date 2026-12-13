@@ -46,7 +46,8 @@ final class LakeHouse {
     // Null preserves natural blocks outside the building. Air carves the interior only.
     private static Block material(int x, int y, int z, Scene scene) {
         int ax = Math.abs(x), az = Math.abs(z);
-        boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK || scene == Scene.STORM;
+        boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK
+                || scene == Scene.STORM || scene == Scene.RIPPLES || scene == Scene.RAINLIGHT;
         boolean post = az == 3 || az == 7;
         if (y == 0) {
             if (x == -7 && az > 1) return null;

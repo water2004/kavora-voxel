@@ -1,3 +1,4 @@
+#include "ripple.glsl"
 #include "finish.glsl"
 
 // Gather radiance, not reflected colour. Neighbouring floor tiles may have
@@ -30,7 +31,7 @@ void main() {
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,id,ns);
     float film = texelFetch(opaqueLightTex,p,0).a-1.;
-    ns = visibleNormal(n,normalize(mix(ns,n,.62*film)),v);
+    ns = visibleNormal(n,coatedNormal(eye+pos,n,ns,film),v);
     float r = camera.a;
     vec4 integral = lobe(dot(ns,v),r);
     vec3 gain = sharpFraction(integral,filmFresnel(mat,film),dist);

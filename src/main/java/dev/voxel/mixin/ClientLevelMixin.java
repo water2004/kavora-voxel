@@ -1,6 +1,10 @@
 package dev.voxel.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import dev.voxel.HybridRenderer;
 import dev.voxel.world.VoxelWorld;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
@@ -23,6 +27,15 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
     private void voxel$block(BlockPos pos, BlockState oldState, BlockState state, CallbackInfo ci) {
         if (voxel$observer != null) voxel$observer.blockChanged(pos);
+    }
+
+    // Replace only the blue rain sprite. Leave weather sounds, smoke
+    // over hot surfaces and any particles unrelated to weather intact.
+    @WrapWithCondition(method = "tickWeatherEffects", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
+    private boolean voxel$rainSprite(ClientLevel level, ParticleOptions particle, double x, double y, double z,
+                                     double vx, double vy, double vz) {
+        return particle != ParticleTypes.RAIN || !HybridRenderer.INSTANCE.replacedWeather();
     }
 
     @Inject(method = "onChunkLoaded", at = @At("HEAD"))

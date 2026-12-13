@@ -1,3 +1,4 @@
+#include "ripple.glsl"
 #include "sky.glsl"
 #include "trace.glsl"
 
@@ -46,7 +47,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec3 albedo = base*base;
     DryMaterial mat = dryMaterial(id,albedo);
     film = moisten(p,n,id,albedo,mat);
-    ns = normalize(mix(ns,n,.62*film));
+    ns = coatedNormal(p,n,ns,film);
     vec3 v = normalize(eye-p);
     ns = visibleNormal(n,ns,v);
     float nv = saturate(dot(ns,v));

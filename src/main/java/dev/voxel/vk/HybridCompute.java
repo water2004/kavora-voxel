@@ -234,9 +234,12 @@ public final class HybridCompute implements AutoCloseable {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
                     }
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
+                    case WEATHER_CLEAR -> {
+                        if (weatherRadius > 0) kernels.run(cmd, pass, sets, Math.max(width,512), Math.max(height,1024));
+                    }
                     case PRECIPITATION -> {
                         if (weatherRadius > 0) {
-                            int side = 2 * weatherRadius + 3;
+                            int side = 2 * weatherRadius + 5;
                             kernels.run(cmd, pass, sets, side * 8, side * 8);
                         }
                     }
@@ -274,7 +277,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 76);
+        var sets = kernels.descriptors(s, 78);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -345,6 +348,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 70, 512, 512, hdr, periodic);
         create(cmd, s, 72, 192, 192, hdr, linear);
         create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
+        create(cmd, s, 76, 512, 1024, VK_FORMAT_R32_UINT, nearest);    // rain slopes and their time derivative
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

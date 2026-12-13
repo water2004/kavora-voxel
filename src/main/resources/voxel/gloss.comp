@@ -25,7 +25,7 @@ void main() {
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,solidSurfaceId(data),ns);
     float film = texelFetch(opaqueLightTex,p,0).a-1.;
-    ns = visibleNormal(n,normalize(mix(ns,n,.62*film)),v);
+    ns = visibleNormal(n,coatedNormal(eye+pos,n,ns,film),v);
     vec3 d = reflect(-v,ns);
     if (dot(n,d)<.001) d = normalize(d+n*(.001-dot(n,d)));
 

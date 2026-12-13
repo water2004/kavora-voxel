@@ -241,7 +241,12 @@ public final class HybridRenderer {
         // the original renderer draw its complete weather instead.
         boolean replace = terrain.captured() && precip.radius <= 10;
         int radius = replace && (!precip.rainColumns.isEmpty() || !precip.snowColumns.isEmpty()) ? precip.radius : 0;
-        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4);
+        int splashes = switch (Minecraft.getInstance().options.particles().get()) {
+            case MINIMAL -> 0;
+            case DECREASED -> 1;
+            default -> 2;
+        };
+        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -311,7 +316,7 @@ public final class HybridRenderer {
         if (neutral != null) neutral.destroyBuffers();
         compute = null;
         opaque = neutral = null;
-        active = history = false;
+        replacedWeather = active = history = false;
         world = null;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
         level = null;

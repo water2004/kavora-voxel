@@ -58,7 +58,8 @@ layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
 #define hasMaterials ((sizeFlags.z & 1) != 0)
-#define weatherRadius (sizeFlags.z >> 4)
+#define weatherRadius ((sizeFlags.z >> 4)&15)
+#define splashLevel ((sizeFlags.z >> 8)&3)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz

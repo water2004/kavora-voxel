@@ -1,4 +1,5 @@
 #include "waves.glsl"
+#include "ripple.glsl"
 
 // Project the pixel onto the horizontal wave field. Filter more strongly
 // along the long direction, retaining cross-wave detail at grazing angles.
@@ -26,6 +27,7 @@ vec3 waveNormal(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float 
     float wind = waveStrength(x)*mix(.22,1.,open);
     vec4 wave = (a+b)*wind;
     vec2 slope = wave.zw;
+    if (geometry.y>.92) slope += rainPatch(eye+pos,footprint.x,false)[2].xz;
     vec3 n = normalize(geometry-vec3(slope.x,0.,slope.y));
     sigma = .004+wind*.031*sqrt(max(0.,2.-longBand*longBand-shortBand*shortBand));
     return n;
