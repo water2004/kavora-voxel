@@ -44,8 +44,8 @@ DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
         float brightness = luminance(linearAlbedo);
         float mean = id==20 ? .66 : id==21 ? .28 : id==22 ? .32 : id==29 ? .075 : .68;
         float relief = clamp(brightness/mean-1.,-.7,.5);
-        float metal = saturate((id==22 ? .54 : .88)+.21*relief);
-        vec3 tint = mix(conductor,linearAlbedo,.42);
+        float metal = id==22 ? .48 : .80;
+        vec3 tint = min(vec3(.998),mix(conductor,linearAlbedo,.60)*(1.+.50*relief));
         vec3 f0 = mix(vec3(.043),tint,metal);
         return DryMaterial(f0,r-.14*relief,metal,id==22 ? .12 : .0);
     }
