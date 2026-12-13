@@ -44,6 +44,18 @@ enum Scene {
     FLIGHT(-418, 96, -478, -56, 17, 3000),
     OCEAN(6, 64, -76, -78, 3, 23500),
 
+    SNELL(7, 55, -75, -90, -70, 4700),
+    KELP(15, 53, -78, 117, -20, 3600),
+    SEABED(9, 55, -74, -108, 35, 4250),
+    BLUEHOUR(6, 57, -76, -82, -32, 23700),
+    MOONPOOL(7, 56, -75, -78, -67, 17700),
+    PIERLIGHT(916, 59, 941, 94, -21, 13500),
+    REEDS(-414, 59, -448, 155, -16, 4250),
+    REEF(1088, 55, -1600, 0, 14, 4300),
+    FAN(1056, 51.5, -1640, 109, -9, 3050),
+    CORAL(1024, 53, -1644, 78, 4, 4680),
+    DIVE(7, 64, -75, -91, 20, 4400),
+
     // Scouted via seed 57 base terrain columns and structure bounds.
     HEADLAND(-1471, 65, -2945, -71, -7, 23880),
     LAGOON(-3655, 64, -124, 102, 0, 12300),
@@ -142,7 +154,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
+            case PIERLIGHT, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
             default -> false;
         };
     }

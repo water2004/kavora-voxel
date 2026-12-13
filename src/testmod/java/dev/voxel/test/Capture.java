@@ -269,7 +269,7 @@ public final class Capture {
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
         if (WAIT_HORIZON && stableFrames==0 && scene.dimension()==net.minecraft.world.level.Level.OVERWORLD &&
-                scene!=Scene.UNDERWATER && !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
+                !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.
         if (stableFrames==0 && !dev.voxel.HybridRenderer.INSTANCE.capturePhaseReady()) return;
@@ -297,13 +297,14 @@ public final class Capture {
         System.setProperty("voxel.scene", "warmup");
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
-            case PASSAGE, SWITCH -> 180;
+            case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
             case STROLL, CROSSING, PAN_METAL -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
-        boolean followPath = scene == Scene.PAN_METAL || scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE
+        boolean followPath = scene == Scene.DIVE || scene == Scene.PAN_METAL || scene == Scene.MOTION
+                || scene == Scene.SHOREPAN || scene == Scene.GLIDE
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
                 || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
@@ -325,6 +326,9 @@ public final class Capture {
                     boolean light = motion == 20;
                     server.execute(() -> Scene.lodge(server.overworld(), light));
                 }
+            } else if (scene == Scene.DIVE) {
+                float a = t*t*(3-2*t);
+                mc.player.snapTo(scene.x+4*t, scene.y-10*a, scene.z-.5*t, scene.yaw+22*a, scene.pitch-91*a);
             } else if (scene == Scene.PASSAGE) {
                 // Turn away from the sky without a hard cut or change in time of day.
                 float a = Math.clamp((motion-10)/80f, 0f, 1f);
