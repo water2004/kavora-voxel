@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.voxel.test.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["CaptureMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

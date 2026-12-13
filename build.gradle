@@ -30,11 +30,28 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 
+sourceSets {
+    testmod {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
 loom {
+    mods {
+        voxelrenderer { sourceSet sourceSets.main }
+        voxeltest { sourceSet sourceSets.testmod }
+    }
     runs {
         client {
             vmArgs '-Xmx4G', '--enable-native-access=ALL-UNNAMED'
             programArgs '--width', project.findProperty('width') ?: '1280', '--height', project.findProperty('height') ?: '720'
+        }
+        scenes {
+            inherit client
+            source sourceSets.testmod
+            vmArgs "-Dvoxel.scenes=${project.findProperty('scenes') ?: 'smoke'}", '-Dvoxel.profile=true'
+            System.properties.findAll { k,v -> k.startsWith('voxel.') }.each { k,v -> vmArgs "-D$k=$v" }
         }
     }
 }

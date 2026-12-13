@@ -1,0 +1,151 @@
+package dev.voxel.test;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.storage.LevelResource;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Development-only automated capture for a dedicated Loom game directory. */
+public final class Capture {
+    static final String WORLD = "VoxelScenes";
+    static final long SEED = 57;
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final String MODE = System.getProperty("voxel.scenes", "");
+    private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final AtomicInteger PENDING = new AtomicInteger();
+    private static Scene[] scenes;
+    private static Path world;
+    private static CompletableFuture<Void> preparing;
+    private static int index, stableFrames, readyTicks, motion;
+    private static long lastStep;
+
+    public static void tick(Minecraft mc) {
+        if (MODE.isBlank() || !mc.isGameLoadFinished()) return;
+        if (scenes == null) {
+            if (mc.gui.overlay() != null || mc.level != null) return;
+            scenes = switch (MODE) {
+                case "smoke" -> new Scene[]{Scene.DAYLIGHT, Scene.WATER, Scene.TORCH};
+                case "full" -> Scene.values();
+                default -> Arrays.stream(MODE.split(","))
+                    .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
+            };
+            lastStep = System.nanoTime();
+            mc.options.pauseOnLostFocus = false;
+            launch(mc);
+            return;
+        }
+        if (System.nanoTime() - lastStep > 180_000_000_000L) {
+            throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
+        }
+        if (index == scenes.length) {
+            if (PENDING.get() == 0) {
+                LOG.info("Voxel capture completed");
+                mc.stop();
+            }
+            return;
+        }
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
+        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+        Scene scene = scenes[index];
+        if (preparing == null) {
+            if (!server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(world)) {
+                throw new IllegalStateException("Unexpected capture path");
+            }
+            LOG.info("Preparing voxel scene {}", scene);
+            var id = mc.player.getUUID();
+            preparing = server.submit(() -> scene.prepare(server, id));
+            return;
+        }
+        if (!preparing.isDone() || stableFrames > 0) return;
+        preparing.join();
+        if (mc.player.tickCount % 100 == 0) {
+            LOG.info("Waiting for {} at {}, time {}, rain {}, ready ticks {}", scene, mc.player.position(),
+                mc.level.getOverworldClockTime(), mc.level.getRainLevel(1), readyTicks);
+        }
+        if (mc.player.distanceToSqr(scene.x, scene.y, scene.z) > 1) return;
+        if (Math.abs(mc.level.getRainLevel(1) - (scene == Scene.RAIN ? 1 : 0)) > 0.02) return;
+        if (mc.level.getOverworldClockTime() != scene.time) return;
+        int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
+        int radius = Math.min(3, mc.options.renderDistance().get() - 1);
+        for (int z = cz - radius; z <= cz + radius; z++) {
+            for (int x = cx - radius; x <= cx + radius; x++) {
+                if (!mc.level.hasChunk(x, z)) return;
+            }
+        }
+        readyTicks++;
+    }
+
+    private static void launch(Minecraft mc) {
+        world = mc.getLevelSource().getLevelPath(WORLD).toAbsolutePath().normalize();
+        Path marker = world.resolve(".voxeltest-57");
+        System.setProperty("voxel.scene", "warmup");
+        var flows = mc.createWorldOpenFlows();
+        try {
+            if (Files.exists(world)) {
+                if (!Files.isRegularFile(marker) || Files.isSymbolicLink(world)) {
+                    throw new IllegalStateException("Refusing to use existing world " + world);
+                }
+                if (Files.exists(world.resolve("level.dat"))) {
+                    flows.openWorld(WORLD, mc::stop);
+                    return;
+                }
+            } else {
+                Files.createDirectory(world);
+                Files.createFile(marker);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        var difficulty = new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false);
+        var settings = new LevelSettings(WORLD, GameType.CREATIVE, difficulty, true, WorldDataConfiguration.DEFAULT);
+        flows.createFreshLevel(WORLD, settings, new WorldOptions(SEED, true, false),
+            WorldPresets::createNormalWorldDimensions, mc.gui.screen());
+    }
+
+    public static void afterRender(Minecraft mc) {
+        if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
+            mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 ? 60 : 24)) return;
+        Scene scene = scenes[index];
+        String name = scene.name().toLowerCase(Locale.ROOT);
+        if (stableFrames++ == 0) {
+            LOG.info("Sampling voxel scene {} at {} ticks, rain {}", name,
+                mc.level.getOverworldClockTime(), mc.level.getRainLevel(1));
+            System.setProperty("voxel.scene", name);
+        }
+        if (stableFrames <= SAMPLES) return;
+
+        System.setProperty("voxel.scene", "warmup");
+        PENDING.incrementAndGet();
+        String file = scene == Scene.MOTION ? String.format(Locale.ROOT, "motion-%03d.png", motion) : name + ".png";
+        Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
+            LOG.info("Voxel capture {}", result.getString());
+            PENDING.decrementAndGet();
+        });
+        if (scene == Scene.MOTION && ++motion < 60) {
+            float t = motion / 59f;
+            mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
+            return;
+        }
+        index++;
+        stableFrames = readyTicks = 0;
+        preparing = null;
+        lastStep = System.nanoTime();
+    }
+}

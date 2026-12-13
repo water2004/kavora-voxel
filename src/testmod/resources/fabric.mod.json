@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "voxeltest",
+  "version": "1.0.0",
+  "name": "VoxelRenderer capture scenes",
+  "environment": "client",
+  "mixins": ["voxeltest.mixins.json"]
+}

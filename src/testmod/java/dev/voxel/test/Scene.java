@@ -1,0 +1,113 @@
+package dev.voxel.test;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.clock.WorldClocks;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gamerules.GameRules;
+
+import java.util.Set;
+import java.util.UUID;
+import static net.minecraft.world.level.block.Blocks.*;
+
+/** Camera positions are player feet in the normal 26.3 world with seed 57. */
+enum Scene {
+    DAYLIGHT(-398, 85, -454, 158, 14, 3200),
+    WATER(-414, 65, -448, 156, 2, 8400),
+    SUNRISE(-365, 65, -434, -80, 4, 23700),
+    SUNSET(-372, 66, -424, 104, 4, 11950),
+    NIGHT(-414, 65, -448, 156, 2, 17800),
+    MOUNTAIN(-367, 117, -514, 152, 1, 2100),
+    FOREST(-426, 70, -457, 115, -4, 9600),
+    PLAINS(-309, 81, -480, 121, 12, 3800),
+    CAVE(-366, -23, -470, -95, 20, 6000),
+    WINDOW(2100),
+    DARK(18000),
+    TORCH(18000),
+    REMOVED(18000),
+    RAIN(-414, 65, -448, 156, 2, 8400),
+    MOTION(-414, 65, -448, 134, 2, 8400);
+
+    final double x, y, z;
+    final float yaw, pitch;
+    final int time;
+
+    Scene(double x, double y, double z, float yaw, float pitch, int time) {
+        this.x = x + 0.5;
+        this.y = y;
+        this.z = z + 0.5;
+        this.yaw = yaw;
+        this.pitch = pitch;
+        this.time = time;
+    }
+
+    Scene(int time) {
+        this(-332, 74.8, -465, 0, 5, time);
+    }
+
+    void prepare(MinecraftServer server, UUID id) {
+        ServerLevel level = server.overworld();
+        var player = server.getPlayerList().getPlayer(id);
+        if (player == null || level.getSeed() != Capture.SEED ||
+            !server.getWorldData().getLevelName().equals(Capture.WORLD)) {
+            throw new IllegalStateException("Unexpected scene world");
+        }
+        var rules = level.getGameRules();
+        rules.set(GameRules.SPAWN_MOBS, false, server);
+        rules.set(GameRules.RANDOM_TICK_SPEED, 0, server);
+        rules.set(GameRules.SPECTATORS_GENERATE_CHUNKS, true, server);
+        var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
+        server.clockManager().setPaused(clock, true);
+        server.clockManager().setTotalTicks(clock, time);
+        server.getPlayerList().broadcastAll(server.clockManager().createFullSyncPacket());
+        server.setWeatherParameters(this == RAIN ? 0 : 100000, 100000, this == RAIN, false);
+        player.setGameMode(GameType.SPECTATOR);
+        player.teleportTo(level, x, y, z, Set.of(), yaw, pitch, true);
+        switch (this) {
+            case WINDOW, DARK, TORCH, REMOVED -> lodge(level, this == TORCH);
+            case CAVE -> {
+                set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
+                set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
+            }
+        }
+    }
+
+    // Broad windows, a single-block dividing wall and two colored light sources.
+    // The room remains identical between DARK, TORCH and REMOVED.
+    private static void lodge(ServerLevel level, boolean light) {
+        var corner = new BlockPos(-332, 73, -466);
+        for (int z = 0; z <= 11; z++) {
+            for (int x = -6; x <= 6; x++) {
+                for (int y = -3; y <= 6; y++) {
+                    int ax = Math.abs(x);
+                    Block b = AIR;
+                    if (y < 0) b = STONE_BRICKS;
+                    else if (y == 0) b = SPRUCE_PLANKS;
+                    else if (y == 6) b = DARK_OAK_PLANKS;
+                    else if (z == 0 || z == 11 || ax == 6) {
+                        b = OAK_PLANKS;
+                        if ((z == 11 && ax <= 4) || (ax == 6 && z >= 4 && z <= 8)) {
+                            if (y >= 2 && y <= 4) b = GLASS;
+                        }
+                        if (z == 11 && (ax == 0 || ax == 5) || ax == 6 && z % 3 == 0) b = SPRUCE_LOG;
+                    } else if (y == 5 && z % 3 == 0) b = DARK_OAK_PLANKS;
+                    else if (ax == 5 && z <= 5 && y <= 3) b = BOOKSHELF;
+                    else if (ax == 3 && z == 7 && y == 1) b = POLISHED_ANDESITE;
+                    else if (x == -4 && z == 7 && y <= 4) b = STONE_BRICKS;
+                    else if (ax == 3 && z == 7 && y == 2 && light) b = x < 0 ? Blocks.TORCH : SOUL_TORCH;
+                    set(level, corner.offset(x, y, z), b);
+                }
+            }
+        }
+    }
+
+    private static void set(ServerLevel level, BlockPos pos, Block block) {
+        if (!level.getBlockState(pos).is(block)) {
+            level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+}
