@@ -50,6 +50,14 @@ public final class HybridRenderer {
     public boolean active() { return active; }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
 
+    public GpuTextureView particleLightmap(GpuTextureView bound) {
+        // Particle groups snapshot the lightmap during feature preparation.
+        if (!active && neutral != null && bound == neutral.getColorTextureView()) {
+            return Minecraft.getInstance().gameRenderer.lightmap();
+        }
+        return bound;
+    }
+
     /** Used only by the opt-in capture client, on the render thread. */
     public void reloadShaders(Path directory, int view) throws IOException {
         if (compute == null) throw new IllegalStateException("No active Vulkan pipeline");

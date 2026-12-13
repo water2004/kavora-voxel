@@ -79,6 +79,9 @@ abstract class LevelRendererMixin {
             }
             renderer.terrain.draw(target, chunks, chunkLayerSampler,
                     textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.TRANSLUCENT);
+            // Keep weather, late particles, world border and outlines out of the
+            // material buffers. All geometry passes have closed at this point.
+            renderer.shade(gameRenderer);
         }
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Voxel translucency", target.getColorTextureView(), Optional.empty(),
