@@ -111,6 +111,14 @@ public final class Capture {
             }
             if (!LakeHouse.ready(mc.level, scene)) return;
         }
+        if (scene.pasture()) {
+            if (!built) {
+                built = true;
+                preparing = server.submit(() -> Pasture.build(server.overworld()));
+                return;
+            }
+            if (!Pasture.ready(mc.level)) return;
+        }
         readyTicks++;
     }
 
@@ -178,6 +186,11 @@ public final class Capture {
             WorldPresets::createNormalWorldDimensions, mc.gui.screen());
     }
 
+    public static void beforeExtract(Minecraft mc) {
+        if (scenes != null && index < scenes.length && scenes[index].pasture() && built && mc.level != null)
+            Pasture.pose(mc, scenes[index] == Scene.STROLL ? motion : -1);
+    }
+
     public static void afterRender(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
@@ -207,10 +220,11 @@ public final class Capture {
         int duration = switch (scene) {
             case MOTION, SHOREPAN, GLIDE -> 60;
             case PASSAGE, SWITCH -> 180;
+            case STROLL -> 120;
             default -> BURST;
         };
         // Optional static reference at each pose on exactly the same camera path.
-        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE;
+        boolean followPath = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE || scene == Scene.STROLL;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;

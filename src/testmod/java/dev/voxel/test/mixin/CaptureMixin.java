@@ -15,6 +15,12 @@ abstract class CaptureMixin {
     }
 
     @Inject(method = "renderFrame", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V"))
+    private void voxeltest$pose(boolean advance, CallbackInfo ci) {
+        if (advance) Capture.beforeExtract((Minecraft) (Object) this);
+    }
+
+    @Inject(method = "renderFrame", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/GameRenderer;render()V", shift = At.Shift.AFTER))
     private void voxeltest$capture(boolean advance, CallbackInfo ci) {
         if (advance) Capture.afterRender((Minecraft) (Object) this);

@@ -47,12 +47,12 @@ enum Scene {
     // Scouted via seed 57 base terrain columns and structure bounds.
     HEADLAND(-1471, 65, -2945, -71, -7, 23880),
     LAGOON(-3655, 64, -124, 102, 0, 12300),
-    FEN(-4208, 63.6, -3676, -102, 1, 23650),
+    FEN(-4216, 63.1, -3681, -93, 0, 23650),
     COPPER(1546, 63.7, 1656, 67, 0, 11700),
-    SHAFTS(-3907, 66.5, -3798, -104, -8, 680),
-    BLOSSOM(-1744, 104, -522, 57, -3, 9850),
+    SHAFTS(-3914, 66.8, -3803, -94, -12, 630),
+    BLOSSOM(-1755, 102.5, -522, -126, -7, 9850),
     BLUETS(2362, 102.8, 715, -73, 5, 9200),
-    BAMBOO(1953, 98.8, -1076, 118, -10, 10850),
+    BAMBOO(1944, 100.5, -1080, 112, -14, 10850),
     BELLS(-1857, 112, -419, -122, 17, 23870),
     CIRQUE(5554, 217, 4034, -138, 1, 10820),
     VAULT(2582, -47, 3011, 162, 12, 6000),
@@ -62,6 +62,9 @@ enum Scene {
     WARPED(442, 38, -641, 22, 6, 6000),
     AERIE(1358, 119, -1780, -173, 3, 6000),
 
+    PASTURE(2362, 88.65, 683, 0, 15, 2200),
+    STROLL(2362, 88.65, 683, 0, 15, 2200),
+    LAMPLIGHT(2362, 88.15, 684, 0, 15, 17400),
     BACKLIGHT(-444, 81, -462, 103, -13, 11200),
     SUNPATH(-402, 64, -366, 106, 0, 12370),
 
@@ -99,6 +102,10 @@ enum Scene {
             case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK -> true;
             default -> false;
         };
+    }
+
+    boolean pasture() {
+        return this == PASTURE || this == STROLL || this == LAMPLIGHT;
     }
 
     boolean raining() {
