@@ -62,6 +62,7 @@ public final class Capture {
         }
         var server = mc.getSingleplayerServer();
         if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
+        if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
         Scene scene = scenes[index];
         if (preparing == null) {

@@ -22,8 +22,8 @@ enum Scene {
     SUNSET(-372, 66, -424, 104, 4, 11950),
     NIGHT(-414, 65, -448, 156, 2, 17800),
     MOUNTAIN(-367, 117, -514, 152, 1, 2100),
-    FOREST(-426, 70, -457, 115, -4, 9600),
-    PLAINS(-309, 81, -480, 121, 12, 3800),
+    FOREST(-444, 81, -462, 115, -4, 9600),
+    PLAINS(-340, 77, -475, 119, 8, 3800),
     CAVE(-366, -23, -470, -95, 20, 6000),
     WINDOW(2100),
     DARK(18000),
@@ -63,7 +63,6 @@ enum Scene {
         var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         server.clockManager().setPaused(clock, true);
         server.clockManager().setTotalTicks(clock, time);
-        server.getPlayerList().broadcastAll(server.clockManager().createFullSyncPacket());
         server.setWeatherParameters(this == RAIN ? 0 : 100000, 100000, this == RAIN, false);
         player.setGameMode(GameType.SPECTATOR);
         player.teleportTo(level, x, y, z, Set.of(), yaw, pitch, true);
