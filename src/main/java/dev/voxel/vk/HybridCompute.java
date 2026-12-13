@@ -43,7 +43,7 @@ public final class HybridCompute implements AutoCloseable {
     private VulkanGpuSampler nearest, linear;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
-    private StorageImage volume, lighting, display, opaqueLight, hierarchy;
+    private StorageImage volume, lighting, display, opaqueLight, hierarchy, environment;
     private GpuProfile profile;
     private boolean closed;
 
@@ -157,6 +157,7 @@ public final class HybridCompute implements AutoCloseable {
                     if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
                 }
                 switch (pass) {
+                    case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     case IRRADIANCE -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case VOLUME -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
@@ -188,7 +189,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 20);
+        var sets = kernels.descriptors(s, 22);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -215,6 +216,8 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(17), opaqueLight.view(), smooth);
         image(s, sets.get(18), hierarchy.view(), VK_NULL_HANDLE);
         image(s, sets.get(19), hierarchy.view(), point);
+        image(s, sets.get(20), environment.view(), VK_NULL_HANDLE);
+        image(s, sets.get(21), environment.view(), smooth);
         return sets;
     }
 
@@ -229,6 +232,7 @@ public final class HybridCompute implements AutoCloseable {
         int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
         volume = create(cmd, s, (w + 1) / 2, (h + 1) / 2, hdr, false);
         lighting = create(cmd, s, w, h, hdr, false);
+        environment = create(cmd, s, 512, 160, hdr, false);
         opaqueLight = create(cmd, s, w, h, hdr, false);
         // 2x2 on top, 4x4, 8x8 and 16x16 side by side on the lower shelf.
         hierarchy = create(cmd, s, ((w+15)/16)*8, ((h+15)/16)*12, VK_FORMAT_R32_SFLOAT, false);
@@ -248,13 +252,13 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     private void releaseImages() {
-        for (var image : new StorageImage[] {volume, lighting, display, history[0], history[1], opaqueLight, hierarchy}) {
+        for (var image : new StorageImage[] {volume, lighting, display, history[0], history[1], opaqueLight, hierarchy, environment}) {
             if (image != null) {
                 allocatedBytes -= image.allocatedBytes();
                 encoder.queueForDestroy(() -> image.destroy(device));
             }
         }
-        volume = lighting = display = history[0] = history[1] = opaqueLight = hierarchy = null;
+        volume = lighting = display = history[0] = history[1] = opaqueLight = hierarchy = environment = null;
         width = height = 0;
     }
 

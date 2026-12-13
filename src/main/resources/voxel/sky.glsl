@@ -181,9 +181,9 @@ float cloudBeamSource(vec4 response, float tau, float rho) {
     return response.x * atten.x + tau * dot(response.yz, atten.yz) + response.w * (1.0 - atten.w);
 }
 
-vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
+vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
     vec3 air = skyAir(d, sun, rain);
-    vec3 background = air + skyDiscs(d, sun, rain);
+    vec3 background = air;
     if (!reflection) background += nightDetails(d, sun, rain);
     // A shallow spherical cap bends the layer away at the horizon. Solve
     // t * d.y + t^2 / (2 R) = height using the stable quadratic root.
@@ -191,7 +191,7 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     float base = 476.0 - camera.y;
     vec2 delta = vec2(base, base + 220.0);
     vec2 discriminant = vec2(d.y * d.y) + (2.0 / radius) * delta;
-    if (discriminant.y < 0.0 || (d.y <= 0.0 && base > 0.0)) return background;
+    if (discriminant.y < 0.0 || (d.y <= 0.0 && base > 0.0)) return vec4(background,1.);
     vec2 root = sqrt(max(discriminant, vec2(0.0)));
     vec2 limits;
     if (d.y < 0.0) {
@@ -203,7 +203,7 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     }
     limits = clamp(limits, 0.0, 12800.0);
     float span = limits.y - limits.x;
-    if (span <= 0.0) return background;
+    if (span <= 0.0) return vec4(background,1.);
     vec3 origin = vec3(camera.x - 5.0 * seconds, -base, camera.z - seconds);
 
     float day = smoothstep(-0.15, 0.12, sun.y);
@@ -257,14 +257,26 @@ vec3 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     }
     float visibility = exp(-limits.x * (0.000229 + 0.00019 * rain))
                      * (1.0 - smoothstep(5000.0, 10900.0, limits.x));
-    return mix(air, radiance + tr * air, visibility)
-         + (background - air) * mix(1.0, tr, smoothstep(0.005, 0.07, d.y));
+    float clear = mix(1.0, tr, smoothstep(0.005, 0.07, d.y));
+    return vec4(mix(air, radiance + tr * air, visibility) + (background-air)*clear, clear);
 }
 
 vec3 renderSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float rain) {
-    return cloudySky(dir, sunDir, cameraWorld, timeSeconds, rain, false);
+    vec4 sky = cloudySky(dir, sunDir, cameraWorld, timeSeconds, rain, false);
+    return sky.rgb + skyDiscs(dir, sunDir, rain)*sky.a;
 }
 
-vec3 reflectedSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float rain) {
-    return cloudySky(dir, sunDir, cameraWorld, timeSeconds, rain, true);
+vec4 environment(vec3 d) {
+    vec2 res = textureSize(environmentTex,0);
+    // Inverse of the horizon-weighted elevation map, with a longitude texel
+    // of wraparound at both sides. The solar disc is integrated separately.
+    float u = atan(d.z,d.x+1e-7) * .159154943 + .5;
+    float h = asin(clamp(d.y,0.,1.))*.63661977;
+    float v = (sqrt(.16+2.4*h)-.4)/1.2;
+    return textureLod(environmentTex,vec2((1.+u*(res.x-2.))/res.x,v),0.);
+}
+
+vec3 reflectedSky(vec3 dir) {
+    vec4 env = environment(dir);
+    return env.rgb + skyDiscs(dir, solar, weather)*env.a;
 }
