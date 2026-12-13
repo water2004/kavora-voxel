@@ -1,3 +1,6 @@
+#include "sky.glsl"
+#include "trace.glsl"
+
 // A negative alpha identifies a sky sample. Otherwise store mean incident radiance
 // along a segment, before applying its analytical transmittance at full resolution.
 void main() {

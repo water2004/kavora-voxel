@@ -11,7 +11,7 @@ import dev.voxel.world.VoxelWorld;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
@@ -40,17 +40,20 @@ public final class HybridRenderer {
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
     private float prevSun, prevRain;
+    private int debugView = Integer.getInteger("voxel.view", 0);
+    private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
 
     private HybridRenderer() {}
 
     public boolean active() { return active; }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
 
-    private static String read(String name) throws IOException {
-        try (var in = HybridRenderer.class.getResourceAsStream("/voxel/" + name)) {
-            if (in == null) throw new IOException("Missing shader " + name);
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8) + "\n";
-        }
+    /** Used only by the opt-in capture client, on the render thread. */
+    public void reloadShaders(Path directory, int view) throws IOException {
+        if (compute == null) throw new IllegalStateException("No active Vulkan pipeline");
+        compute.reload(directory);
+        debugView = view;
+        history = false;
     }
 
     public void beginFrame() {
@@ -70,11 +73,7 @@ public final class HybridRenderer {
                 return;
             }
             try {
-                String common = read("frame.glsl");
-                String optics = common + read("sky.glsl") + read("trace.glsl");
-                compute = new HybridCompute(device, VoxelWorld.BYTES, optics + read("irradiance.comp"),
-                        optics + read("volume.comp"),
-                        optics + read("lighting.comp"), common + read("resolve.comp"));
+                compute = new HybridCompute(device, VoxelWorld.BYTES);
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
                 LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
@@ -158,8 +157,8 @@ public final class HybridRenderer {
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
-                .putFloat((state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
-        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(Integer.getInteger("voxel.view", 0)).flip();
+                .putFloat(fixedTime >= 0 ? fixedTime : (state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
+        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData());
         if (!history) world = null;

@@ -15,8 +15,8 @@ if not groups:
     sys.exit("No sampled frames. Run the capture client with Vulkan and classic transparency.")
 
 out = csv.writer(sys.stdout, lineterminator="\n")
-times = ["gpu_frame_ms", "before_ms", "upload_ms", "irradiance_ms", "volume_ms", "lighting_ms",
-         "resolve_ms", "copy_ms", "after_ms", "cpu_record_ms", "cpu_interval_ms"]
+columns = list(next(iter(groups.values()))[0])
+times = columns[columns.index("gpu_frame_ms"):columns.index("after_ms")+1] + ["cpu_record_ms", "cpu_interval_ms"]
 out.writerow(["scene", "width", "height", "samples"] + ["p50_" + t for t in times] +
              ["p95_gpu_frame_ms", "p95_cpu_interval_ms", "p50_vma_local_allocated_mib",
               "p50_vma_local_reserved_mib", "p50_hybrid_mib", "max_upload_kib", "upload_frames"])

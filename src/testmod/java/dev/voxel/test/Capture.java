@@ -28,6 +28,9 @@ public final class Capture {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String MODE = System.getProperty("voxel.scenes", "");
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final String SHADERS = System.getProperty("voxel.shaderRoot");
+    private static final Path REVIEW = Path.of("voxel-review.txt");
+    private static boolean idle, reviewed;
     private static final AtomicInteger PENDING = new AtomicInteger();
     private static Scene[] scenes;
     private static Path world;
@@ -53,15 +56,12 @@ public final class Capture {
             launch(mc);
             return;
         }
+        if (index == scenes.length) {
+            if (PENDING.get() == 0) reviewOrStop(mc);
+            return;
+        }
         if (System.nanoTime() - lastStep > 180_000_000_000L) {
             throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
-        }
-        if (index == scenes.length) {
-            if (PENDING.get() == 0) {
-                LOG.info("Voxel capture completed");
-                mc.stop();
-            }
-            return;
         }
         var server = mc.getSingleplayerServer();
         if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
@@ -110,6 +110,43 @@ public final class Capture {
         readyTicks++;
     }
 
+    // Optional developer loop. A request contains only a view number and a
+    // comma-separated list of predefined scenes. No external commands are run.
+    private static void reviewOrStop(Minecraft mc) {
+        if (!idle) {
+            LOG.info("Voxel capture completed");
+            idle = true;
+            if (SHADERS != null) mc.getFramerateLimitTracker().setFramerateLimit(10);
+        }
+        if (SHADERS == null || System.nanoTime() - lastStep > 300_000_000_000L) {
+            mc.stop();
+            return;
+        }
+        if (!Files.isRegularFile(REVIEW)) return;
+        try {
+            String command = Files.readString(REVIEW).trim();
+            Files.delete(REVIEW);
+            if (command.equals("quit")) {
+                mc.stop();
+                return;
+            }
+            String[] parts = command.split(" +", 2);
+            int view = Integer.parseInt(parts[0]);
+            var next = Arrays.stream(parts[1].split(","))
+                .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
+            dev.voxel.HybridRenderer.INSTANCE.reloadShaders(Path.of(SHADERS), view);
+            mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
+            mc.getFramerateLimitTracker().onInputReceived();
+            scenes = next;
+            index = 0;
+            lastStep = System.nanoTime();
+            reviewed = true;
+            idle = false;
+        } catch (IOException | RuntimeException e) {
+            LOG.error("Voxel review failed", e);
+        }
+    }
+
     private static void launch(Minecraft mc) {
         world = mc.getLevelSource().getLevelPath(WORLD).toAbsolutePath().normalize();
         Path marker = world.resolve(".voxeltest-57");
@@ -139,7 +176,7 @@ public final class Capture {
 
     public static void afterRender(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
-            mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 ? 60 : 24)) return;
+            mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
         Scene scene = scenes[index];
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {

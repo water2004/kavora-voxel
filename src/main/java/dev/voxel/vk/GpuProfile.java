@@ -18,7 +18,7 @@ import static org.lwjgl.vulkan.VK12.*;
 /** Read timestamps only when RenderPearl retires the submission. No queue waits. */
 final class GpuProfile extends VulkanQueryPool {
     private static final int SLOT_COUNT = VulkanCommandEncoder.MAX_SUBMITS_IN_FLIGHT + 1;
-    private static final int MARKS = 9;
+    private static final int MARKS = Pass.ORDER.length + 5;
     private final VulkanDevice device;
     private final PrintWriter csv;
     private final StringBuilder line = new StringBuilder(192);
@@ -61,9 +61,9 @@ final class GpuProfile extends VulkanQueryPool {
         validMask = -1L >>> (64 - bits);
         localHeapMask = localMask;
         periodMs = device.getDeviceInfo().timestampPeriod() * 1e-6;
-        csv.println("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,"
-            + "upload_ms,irradiance_ms,volume_ms,lighting_ms,resolve_ms,copy_ms,after_ms,upload_bytes,hybrid_bytes,"
-            + "vma_local_allocated_bytes,vma_local_reserved_bytes");
+        csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
+        for (Pass pass : Pass.ORDER) csv.print(pass.name + "_ms,");
+        csv.println("copy_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes");
     }
 
     void begin() {

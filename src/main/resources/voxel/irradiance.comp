@@ -1,3 +1,6 @@
+#include "sky.glsl"
+#include "trace.glsl"
+
 // One deterministic diffuse bounce. Six axial beams visit the first reflecting face.
 // This is a coarse quadrature, with explicit visibility, not a converged path integral.
 vec3 beam(ivec3 start, ivec3 stepDir) {

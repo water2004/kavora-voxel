@@ -10,7 +10,9 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.voxel.mixin.DeviceAccess;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.OptionalDouble;
 import org.lwjgl.system.MemoryStack;
@@ -37,7 +39,7 @@ public final class HybridCompute implements AutoCloseable {
     private final int worldBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
-    private final ComputeKernels kernels;
+    private ComputeKernels kernels;
     private VulkanGpuSampler nearest, linear;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
@@ -49,11 +51,11 @@ public final class HybridCompute implements AutoCloseable {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
     }
 
-    public HybridCompute(GpuDevice gpu, int worldBytes, String... shaderSources) {
+    public HybridCompute(GpuDevice gpu, int worldBytes) throws IOException {
         device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
         encoder = device.createCommandEncoder();
         this.worldBytes = worldBytes;
-        kernels = new ComputeKernels(device.vkDevice(), shaderSources);
+        kernels = new ComputeKernels(device.vkDevice(), null);
         try (MemoryStack s = MemoryStack.stackPush()) {
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
@@ -77,6 +79,12 @@ public final class HybridCompute implements AutoCloseable {
             close();
             throw e;
         }
+    }
+
+    public void reload(Path directory) throws IOException {
+        var replacement = new ComputeKernels(device.vkDevice(), directory);
+        encoder.queueForDestroy(kernels::destroy);
+        kernels = replacement;
     }
 
     private VulkanGpuSampler sampler(FilterMode filter) {
@@ -135,25 +143,29 @@ public final class HybridCompute implements AutoCloseable {
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            bind(cmd, stack, target, opaqueDepth, opaqueColor, solidData, translucentData, params, uniforms.remaining());
+            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, params, uniforms.remaining());
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 0, edge, null, null);
             if (profile != null) profile.mark(cmd, 2);
-            kernels.run(cmd, 0, 64, 64 * 40);
-            edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
-            for (int pass = 1; pass < 4; ++pass) {
-                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    0, edge, null, null);
-                if (profile != null) profile.mark(cmd, 2 + pass);
-                if (pass == 1) kernels.run(cmd, pass, (width + 1) / 2, (height + 1) / 2);
-                else kernels.run(cmd, pass, width, height);
+            edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            for (Pass pass : Pass.ORDER) {
+                if (pass.ordinal() > 0) {
+                    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            0, edge, null, null);
+                    if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
+                }
+                switch (pass) {
+                    case IRRADIANCE -> kernels.run(cmd, pass, sets, 64, 64 * 40);
+                    case VOLUME -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    default -> kernels.run(cmd, pass, sets, width, height);
+                }
             }
             edge.dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 0, edge, null, null);
-            if (profile != null) profile.mark(cmd, 6);
+            if (profile != null) profile.mark(cmd, Pass.ORDER.length + 2);
             var copy = VkImageCopy.calloc(1, stack);
             copy.extent().set(width, height, 1);
             copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
@@ -162,7 +174,7 @@ public final class HybridCompute implements AutoCloseable {
             vkCmdCopyImage(cmd, display.image(), VK_IMAGE_LAYOUT_GENERAL, destination, VK_IMAGE_LAYOUT_GENERAL, copy);
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
             if (profile != null) {
-                profile.mark(cmd, 7);
+                profile.mark(cmd, Pass.ORDER.length + 3);
                 profile.record(width, height, bytes, allocatedBytes);
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
@@ -172,18 +184,18 @@ public final class HybridCompute implements AutoCloseable {
         }
     }
 
-    private void bind(VkCommandBuffer cmd, MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
+    private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuBufferSlice params, int uniformBytes) {
-        var sets = ComputeKernels.descriptors(s);
+        var sets = kernels.descriptors(s, 16);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
         long color = ((VulkanGpuTextureView) target.getColorTextureView()).vkImageView();
         image(s, sets.get(0), color, smooth);
         image(s, sets.get(1), depth, point);
-        sets.get(2).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s).buffer(worldBuffer).range(worldBytes));
-        sets.get(3).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
+        sets.get(2).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s).buffer(worldBuffer).range(worldBytes));
+        sets.get(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
         image(s, sets.get(4), history[historyIndex].view(), smooth);
         image(s, sets.get(5), history[historyIndex ^ 1].view(), VK_NULL_HANDLE);
@@ -194,14 +206,15 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(10), lighting.view(), VK_NULL_HANDLE);
         image(s, sets.get(11), lighting.view(), smooth);
         image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
-        sets.get(13).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
+        sets.get(13).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(worldBuffer).offset(worldBytes).range(FIELD_BYTES));
         image(s, sets.get(14), solidData == null ? color : ((VulkanGpuTextureView) solidData).vkImageView(), point);
         image(s, sets.get(15), translucentData == null ? color : ((VulkanGpuTextureView) translucentData).vkImageView(), point);
-        kernels.bind(cmd, sets);
+        return sets;
     }
 
     private static void image(MemoryStack stack, VkWriteDescriptorSet set, long view, long sampler) {
+        set.descriptorType(sampler == VK_NULL_HANDLE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         set.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
             .imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL).sampler(sampler));
     }

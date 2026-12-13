@@ -1,3 +1,6 @@
+#include "sky.glsl"
+#include "trace.glsl"
+
 vec3 difference(sampler2D depths,vec3 center, ivec2 p, ivec2 stepPx) {
     ivec2 a = clamp(p+stepPx,ivec2(0),screen-1);
     ivec2 b = clamp(p-stepPx,ivec2(0),screen-1);
