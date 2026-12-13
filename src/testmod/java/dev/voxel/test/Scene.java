@@ -49,6 +49,7 @@ enum Scene {
 
     // Seed 57, a sheltered river inlet in the taiga far from the original sites.
     PRISM(903, 65.9, 930, -6, 14, 1520),
+    GLAZE(904, 65.6, 936, -90, 9, 570),
     BAFFLE(903, 65.9, 930, -6, 14, 18000),
     APERTURE(903, 65.9, 930, -6, 14, 18000),
     CABIN(922, 64, 943, 108, -4, 13100),
@@ -77,7 +78,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PRISM, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK -> true;
+            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK -> true;
             default -> false;
         };
     }

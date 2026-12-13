@@ -39,6 +39,7 @@ final class LakeHouse {
         return level.getBlockState(FLOOR.offset(5, 2, 1)).is(STAINED_GLASS.lightBlue())
             && level.getBlockState(FLOOR.offset(-3, 2, 3)).is(material(-3, 2, 3, scene))
             && level.getBlockState(FLOOR.offset(-3, 2, 4)).is(material(-3, 2, 4, scene))
+            && level.getBlockState(FLOOR.offset(3, 2, 1)).is(material(3, 2, 1, scene))
             && level.getBlockState(FLOOR.offset(7, 2, 3)).is(material(7, 2, 3, scene));
     }
 
@@ -85,6 +86,11 @@ final class LakeHouse {
             return x == -1 ? STRIPPED_SPRUCE_LOG : SMOOTH_QUARTZ;
         }
         if (x == -3 && z == 4 && y == 2 && scene != Scene.PRISM) return SHROOMLIGHT;
+        // A second, displaced sheet in front of the blue window. The
+        // same ray can reach this glass, the exterior glass and the river.
+        if (scene == Scene.GLAZE && x == 3 && z == 1 && (y == 2 || y == 3)) {
+            return STAINED_GLASS.magenta();
+        }
         if (x == 2 && az == 5) {
             if (y == 1) return STRIPPED_SPRUCE_WOOD;
             if (y == 2) return exterior ? LANTERN : POTTED_FERN;
