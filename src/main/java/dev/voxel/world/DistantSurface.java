@@ -8,7 +8,7 @@ import static dev.voxel.world.DistantColumns.*;
 final class DistantSurface {
     // Scan-only class. Several blocks of snow and their fractional cap
     // share one upper interval so the second layer can describe the rock.
-    static final int SNOW = 8;
+    static final int SNOW = 8, LAVA = 9;
 
     interface Source {
         int minY();
@@ -60,6 +60,12 @@ final class DistantSurface {
                 below--;
             }
             int thickness = y - below;
+            // Long lava falls, like the surface water column, can run
+            // past the four-bit thickness. Keep the bottom in drop.
+            if (kind == LAVA && thickness == 16) {
+                while (below >= bottom && y - below < VOID && source.sample(x, below, z) >> 4 == LAVA)
+                    below--;
+            }
             int drop = VOID;
             String floor = null;
             boolean wet = false;
@@ -78,7 +84,8 @@ final class DistantSurface {
                     break;
                 }
             }
-            result.set(i, pack(top, kind == SNOW ? PARTIAL : kind, thickness, drop, wet), material, floor);
+            int stored = kind == SNOW ? PARTIAL : kind == LAVA ? EMISSIVE : kind;
+            result.set(i, pack(top, stored, thickness, drop, wet), material, floor);
         }
         return result.finish();
     }

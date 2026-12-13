@@ -85,7 +85,9 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
     float bottom = columnBase(cell);
     float drop = columnDrop(cell);
     float ground = columnGround(cell);
-    if (columnKind(cell)==3 && drop<255.) bottom = min(bottom,ground);
+    int type = columnKind(cell);
+    bool longFall = type==7 && ((cell.x>>19)&15u)==15u;
+    if ((type==3 || longFall) && drop<255.) bottom = min(bottom,ground);
     // Parameterize vertical intersections from the original ray as well.
     // A split of a 4 m footprint into four 1 m steps must pick the same
     // normal when a surface coincides with an interior step boundary.

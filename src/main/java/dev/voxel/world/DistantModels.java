@@ -90,7 +90,7 @@ final class DistantModels implements DistantSurface.Source {
     private static int classify(BlockState state) {
         int kind = BlockOptics.describe(state) >>> 24;
         if (kind == WATER || state.is(Blocks.LAVA)) {
-            return (kind == WATER ? WATER : EMISSIVE) << 4
+            return (kind == WATER ? WATER : DistantSurface.LAVA) << 4
                     | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
         }
         if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return DistantSurface.SNOW << 4 | 9;
