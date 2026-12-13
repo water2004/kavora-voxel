@@ -11,7 +11,9 @@ bool columnWater(TerrainHit hit) {
 
 vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     float y = p.y+float(originFrame.y);
-    bool floorLayer = hit.lower || (columnDrop(hit.data)==0. && y<columnTop(hit.data)-1.);
+    float depth = columnTop(hit.data)-y;
+    bool cliff = columnDrop(hit.data)==0. && depth>1.;
+    bool floorLayer = hit.lower || cliff;
     vec3 base = unpackTerrain(floorLayer ? hit.data.y>>16 : hit.data.y);
     uint id = floorLayer ? hit.materials>>16 : hit.materials&65535u;
     if (id==0u) return base*base;
@@ -23,8 +25,19 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));
     float lod = clamp(log2(max(1.,16.*span)),0.,4.);
     vec3 uv = fract(p-hit.n*.0005);
-    vec4 texel = blockFace(id,faceIndex(hit.n),uv,lod,tint);
+    int face = faceIndex(hit.n);
+    if (cliff && depth<2. && (palette[hit.materials&65535u].info.z&(1u<<27u))!=0u) {
+        // The blocks below a grass top can change before the sampled
+        // subsoil. Use the dirt face of the cap for the intervening metre.
+        id = hit.materials&65535u;
+        uv = face<4 ? uv.xzy : uv.zxy;
+        face = 0;
+    }
+    vec4 texel = blockFace(id,face,uv,lod,tint);
     float coverage = smoothstep(.04,.6,texel.a);
+    // At grazing angles most canopy footprints include alpha holes.
+    // Preserve the mean colour measured on covered texels.
+    if (!hit.lower && columnKind(hit.data)==4) coverage *= .48*smoothstep(.32,.8,texel.a);
     vec3 color = mix(base,texel.rgb,coverage);
     return color*color;
 }
@@ -45,7 +58,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 sun = light*visibility;
     float thickness = 1.+float((hit.data.x>>19)&15u);
     bool overhead = hit.lower && columnDrop(hit.data)>thickness;
-    float open = overhead ? .58 : leaves ? .69 : 1.;
+    float open = overhead ? .60 : leaves ? .71 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
     if (water) {
         float depth = hit.lower ? 32. : max(.5,columnDrop(hit.data)-1./9.);
