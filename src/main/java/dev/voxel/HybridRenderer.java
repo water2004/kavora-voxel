@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
+import dev.voxel.terrain.ActorPass;
 import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
 import java.io.IOException;
@@ -202,6 +203,7 @@ public final class HybridRenderer {
 
     public void close() {
         if (compute != null) compute.close();
+        ActorPass.INSTANCE.reset();
         terrain.close();
         if (opaque != null) opaque.destroyBuffers();
         if (neutral != null) neutral.destroyBuffers();

@@ -1,12 +1,15 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.ActorPass;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.GameRenderer;
@@ -41,6 +44,15 @@ abstract class LevelRendererMixin {
                 textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.OPAQUE);
     }
 
+    @WrapOperation(method = "executeSolid", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private void voxel$solidFeatures(PreparedFrame features, RenderPass pass, Operation<Void> original) {
+        var renderer = HybridRenderer.INSTANCE;
+        if (renderer.active() && renderer.terrain.captured())
+            ActorPass.INSTANCE.record(pass, () -> original.call(features, pass));
+        else original.call(features, pass);
+    }
+
     @WrapWithCondition(method = {"executeSolid", "executeClassicTransparency"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Z)V"))
     private boolean voxel$originalTerrain(ChunkSectionsToRender chunks, ChunkSectionLayerGroup group, RenderPass pass,
@@ -69,6 +81,9 @@ abstract class LevelRendererMixin {
         if (!HybridRenderer.INSTANCE.active() || oit) return;
         var target = gameRenderer.mainRenderTarget();
         var renderer = HybridRenderer.INSTANCE;
+        if (renderer.terrain.captured()) {
+            ActorPass.INSTANCE.writeData(renderer.terrain.solidData(), target.getDepthTextureView());
+        }
         renderer.copyOpaque(target);
         if (renderer.terrain.captured()) {
             try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(

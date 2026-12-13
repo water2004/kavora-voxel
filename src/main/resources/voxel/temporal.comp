@@ -32,6 +32,7 @@ void main() {
     vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),texelFetch(depthTex,p,0).r);
     bool sky = current.w<0. || current.w>=8192.;
     if (!sky && current.w>=5.) pos = normalize(pos)*max(.01,current.w-5.);
+    bool actor = current.w==.5;
     bool liquid = current.w>1.5;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
     float optical = 1.;
@@ -60,10 +61,16 @@ void main() {
         // A rotation produces the same flow at different depths. A depth
         // discontinuity invalidates history only when parallax separates it.
         float z = sky ? 1e4 : max(length(before),.1);
-        float prevZ = prev.w<0. ? 1e4 : max(prev.w,.1);
-        float depthError = (sky != (prev.w<0.)) ? 1. : abs(prevZ-z)/z;
+        // Classify the nearest sample. Filtering signed depth tags would
+        // otherwise mix moving entities with static surfaces or the sky.
+        float tag = texelFetch(history,clamp(ivec2(oldUV*screen),ivec2(0),screen-1),0).w;
+        bool wasActor = tag < -1.5;
+        float prevZ = wasActor ? max(.1,-tag-2.) : prev.w<0. ? 1e4 : max(prev.w,.1);
+        float depthError = (sky != (prev.w<0. && !wasActor)) ? 1. : abs(prevZ-z)/z;
         float parallax = translation*abs(1./z-1./prevZ)*float(screen.y);
         float keep = 1.-smoothstep(.02,.09,depthError)*smoothstep(.05,.90,parallax);
+        if (actor!=wasActor) keep = 0.;
+        else if (actor) keep *= .24*(1.-smoothstep(.025,.12,depthError));
         vec3 bounded = clamp(prev.rgb,lo,hi);
         float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
         keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);
@@ -74,5 +81,5 @@ void main() {
         }
         color = mix(color,bounded,keep);
     }
-    imageStore(nextHistory,p,vec4(color,sky ? -1. : min(60000.,length(pos))));
+    imageStore(nextHistory,p,vec4(color,sky ? -1. : actor ? -(2.+min(60000.,length(pos))) : min(60000.,length(pos))));
 }

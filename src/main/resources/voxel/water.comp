@@ -158,13 +158,19 @@ void main() {
     vec4 base = texelFetch(scene,p,0);
     vec4 data = translucent ? texelFetch(translucentMaterial,p,0) : texelFetch(solidMaterial,p,0);
     int id = hasMaterials && (translucent || base.a<.98) ? surfaceId(data) : 0;
+    vec4 opaque = texelFetch(opaqueLightTex,p,0);
+    if (!translucent && opaque.a==.5) id = 16;
+    if (debugView==6) {
+        imageStore(lightImage,p,vec4(id==16 ? vec3(1.,data.a,vertexOcclusion(data)) : vec3(0.),1.));
+        return;
+    }
     if (debugView==1 || debugView==2) {
         vec3 n = id!=0 ? decodeNormal(data.xy) : surfaceNormal(depthTex,p,pos);
         vec3 color = debugView==1 ? n*.5+.5 : fract(vec3(.573,.729,.353)*float(id));
         imageStore(lightImage,p,vec4(color,1.));
         return;
     }
-    vec3 hdr = texelFetch(opaqueLightTex,p,0).rgb;
+    vec3 hdr = opaque.rgb;
     vec3 q = eye + pos;
     bool water = false;
     float parallax = 1.;
@@ -228,7 +234,7 @@ void main() {
         if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
     }
     vec3 transmitted = (hdr*mist.a+mist.rgb)*transmissionToEye;
-    float endpoint = water ? 2.+parallax : 1.;
+    float endpoint = water ? 2.+parallax : id==16 ? .5 : 1.;
     if (throughPane) {
         // Narrow bright frames and dominant reflections remain attached to
         // the pane. Clear patches follow the transmitted receiver instead.
