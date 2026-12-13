@@ -47,6 +47,11 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     return color*color;
 }
 
+vec3 terrainEmitter(uint materials,vec3 base) {
+    uint id = materials&65535u;
+    return id==0u ? base : unpackUnorm4x8(palette[id].info.x).rgb;
+}
+
 // Integrate the nearby rim of the visible hemisphere. Use the column
 // directly outside the face for lateral samples, including at chunk seams.
 float columnAmbient(vec3 p,vec3 n) {
@@ -106,7 +111,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     vec3 pigment = terrainAlbedo(hit,p,ray);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
-    if (type==7) lit += (vec3(.22)+3.*pigment)*sqrt(pigment);
+    if (type==7) lit += (vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));
     return lit;
 }
 
