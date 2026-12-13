@@ -31,7 +31,12 @@ final class DistantChunk {
         private final int[] words = new int[DistantColumns.WORDS];
 
         private int id(String name) {
-            return name == null ? 0 : dictionary.computeIfAbsent(name, ignored -> dictionary.size() + 1);
+            if (name == null) return 0;
+            var found = dictionary.get(name);
+            if (found != null) return found;
+            int next = dictionary.size() + 1;
+            dictionary.put(name, next);
+            return next;
         }
 
         void set(int index, int shape, String top, String lower) {

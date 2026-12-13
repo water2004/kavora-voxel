@@ -1,6 +1,7 @@
 package dev.voxel.world;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -42,7 +43,7 @@ final class DistantModels implements DistantSurface.Source {
     private static final Style MISSING = Style.constant(0x8410, 0);
     private final Registry<Biome> biomes;
     private final IdentityHashMap<BlockState, Integer> shapes = new IdentityHashMap<>();
-    private final LinkedHashMap<Long, String> names = new LinkedHashMap<>(256, .75f, true);
+    private final Long2ObjectLinkedOpenHashMap<String> names = new Long2ObjectLinkedOpenHashMap<>();
     private final LinkedHashMap<String, Style> styles = new LinkedHashMap<>(256, .75f, true);
     private final TintView view = new TintView();
     private final Style[] table = new Style[513];
@@ -110,10 +111,10 @@ final class DistantModels implements DistantSurface.Source {
         // Sample the real 4x4x4 packet biome directly. ClientLevel's blend can probe unloaded neighbours.
         Biome biome = chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).value();
         long code = DistantStore.key(Block.getId(state), biomes.getId(biome));
-        String key = names.get(code);
+        String key = names.getAndMoveToLast(code);
         if (key != null) return key;
         key = BlockStateParser.serialize(state) + " " + biomes.getKey(biome);
-        if (names.size() >= 8192) names.pollFirstEntry();
+        if (names.size() >= 8192) names.removeFirst();
         names.put(code, key);
         if (!styles.containsKey(key)) remember(key, bake(state, biome));
         return key;
