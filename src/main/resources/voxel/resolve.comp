@@ -35,7 +35,13 @@ void main() {
     color += .054*(spread-bloomFlux(color));
     float s = solar.y;
     float gain = exp2(imageLoad(meter,ivec2(0)).x);
-    vec3 wb = 1.-vec3(0,.215,.44)*smoothstep(-.09,.015,s)*(1.-smoothstep(.07,.22,s));
+    float warmth = smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
+    // Warm the exposed sky and lit midtones while keeping skylit
+    // shadows cool. Desaturate the hottest highlights gradually.
+    float Y = luminance(color)*gain;
+    float key = Y/(Y+.046);
+    vec3 tint = mix(vec3(-.44,-.06,.36),vec3(1.29,-.09,-1.88),key);
+    vec3 wb = exp2((tint-smoothstep(-1.7,1.2,log2(max(Y,1e-6)))*vec3(1.27,1.10,.29))*warmth);
     vec3 mapped = film(color*gain*wb);
     mapped = mix(vec3(luminance(mapped)),mapped,.994);
     mapped *= 1.-.21*dot(uv-.5,uv-.5);

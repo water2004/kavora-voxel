@@ -31,6 +31,12 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
     return sky;
 }
 
+// Radiance reference for the sky and the angular footprint integral on
+// glossy interfaces. Bound the disc for a finite presentation range.
+vec3 solarDisc(vec3 sun,float rain) {
+    return 56.*sunColor(sun,rain)*(1.-rain);
+}
+
 vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
     float c = dot(d,sun);
     if (abs(c)<.9985) return vec3(0.);
@@ -38,9 +44,9 @@ vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
     vec2 uv = vec2(dot(tangent,d),dot(cross(sun,tangent),d));
     float mask = 1.-smoothstep(.025,.028,max(abs(uv.x),abs(uv.y)));
     float lunar = 1.-smoothstep(.001,.0012,dot(uv,uv));
-    vec3 disc = c>0. ? 12.*sunColor(sun,rain)*mask : vec3(.99,.94,.82)*lunar*moonTint();
+    vec3 disc = c>0. ? solarDisc(sun,rain)*mask : vec3(.99,.94,.82)*lunar*moonTint()*(1.-rain);
     float limit = tangentMu(airHeight());
-    return disc*smoothstep(limit-.004,limit+.004,d.y)*(1.-rain);
+    return disc*smoothstep(limit-.004,limit+.004,d.y);
 }
 
 vec3 fastSky(vec3 d, vec3 sun, float rain) {

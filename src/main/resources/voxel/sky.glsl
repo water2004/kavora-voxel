@@ -218,8 +218,10 @@ vec3 reflectedSky(vec3 dir, float sigma) {
     if (dot(dir,solar)<.93) return env.rgb+env.a*skyDiscs(dir,solar,weather);
     vec3 t = vec3(solar.y,-solar.x,0.);
     vec2 u = abs(vec2(dot(dir,t),dir.z));
-    vec2 w = vec2(2.2*sigma);
+    // At grazing angles a tilt perpendicular to the plane of incidence
+    // has less effect on the reflected direction.
+    vec2 w = 2.5*sigma*vec2(1.,max(.53,abs(solar.y)));
     vec2 prob = smoothstep(-w,w,u+.0265)-smoothstep(-w,w,u-.0265);
-    vec3 glint = 19.*sunColor(solar,weather)*(1.-weather)*prob.x*prob.y;
+    vec3 glint = solarDisc(solar,weather)*prob.x*prob.y;
     return env.rgb + glint*env.a;
 }
