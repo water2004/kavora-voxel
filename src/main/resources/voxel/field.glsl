@@ -88,6 +88,7 @@ vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
 }
 
 vec3 exteriorSky(vec3 n,float open) {
+    if (inEnd) return diffuseSky();
     return diffuseSky()*(.59+.33*n.y)*open*open;
 }
 vec3 irradianceAt(ivec3 local,vec3 n,float open) {

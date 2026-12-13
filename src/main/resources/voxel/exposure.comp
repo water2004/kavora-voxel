@@ -31,6 +31,8 @@ void main() {
     float prior = log2(mix(.87,1.45,night)+3.75*exp(-d*d));
     float key = mix(-3.49,-4.6,night);
     float aim = clamp(mix(prior,key-average,.57),-.75,3.15);
+    if (inNether) aim = clamp(mix(.7,-4.35-average,.43),-.65,3.45);
+    if (inEnd) aim = clamp(mix(1.6,-4.26-average,.35),.6,2.9);
     // Keep adapting through local scene edits. Only discontinuous cameras
     // and render target changes invalidate the previous meter reading.
     float ev = aim;

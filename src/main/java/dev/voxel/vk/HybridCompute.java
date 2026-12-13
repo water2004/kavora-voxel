@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.voxel.mixin.DeviceAccess;
+import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -158,7 +159,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          int skyStride, float lightAngle, int weatherRadius) {
+                          Skybox skybox, int skyStride, float lightAngle, int weatherRadius) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -166,6 +167,7 @@ public final class HybridCompute implements AutoCloseable {
         if (!uniforms.isDirect() || uniforms.remaining() == 0 || uniforms.remaining() > 16384) {
             throw new IllegalArgumentException("Invalid frame uniforms");
         }
+        boolean daylight = skybox == Skybox.OVERWORLD;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             if (profile != null) profile.mark(cmd, 1);
@@ -205,30 +207,32 @@ public final class HybridCompute implements AutoCloseable {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 512, 512);
                     }
                     case CLOUD_SHADOW -> {
-                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
+                        if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
                     }
                     case CLOUD_ROWS, CLOUD_COLUMNS -> {
-                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192 * 8, 8);
+                        if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192 * 8, 8);
                     }
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
                     case BOUNDS -> {
-                        if (horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
+                        if (daylight && horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
                     }
                     case RIDGE -> {
                         // The cache selects the blocker, never the angle of its shadow.
                         // Rebuild when the ordering may drift, on a change of sweep
                         // direction, or as soon as the terrain changes.
-                        if (horizon && (atmosphereDirty || distantDirty || (lightAngle < 0) != (ridgeAngle < 0)
+                        if (daylight && horizon && (atmosphereDirty || distantDirty || (lightAngle < 0) != (ridgeAngle < 0)
                                 || Math.abs(lightAngle - ridgeAngle) >= .00016f)) {
                             kernels.run(cmd, pass, sets, 128*8, 24*8);
                             ridgeAngle = lightAngle;
                         }
                     }
-                    case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
+                    case SHADOW -> {
+                        if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
+                    }
                     case SKYVIEW -> {
-                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
+                        if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
                     }
                     case ENVIRONMENT -> {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
@@ -250,7 +254,10 @@ public final class HybridCompute implements AutoCloseable {
                     case SUNLIGHT, IRRADIANCE, PANELS, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
                     case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
-                    case VOLUME, GLOSS -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    case VOLUME -> {
+                        if (daylight) kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    }
+                    case GLOSS -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     default -> kernels.run(cmd, pass, sets, width, height);
                 }
             }

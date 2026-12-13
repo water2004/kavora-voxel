@@ -288,7 +288,7 @@ void main() {
     }
 
     float horizontal = length(pos.xz);
-    float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
+    float edge = smoothstep(terrestrial ? .64 : .81,.96,horizontal/max(48.,deltaFar.w));
     if (!immersed && !openSky && !(throughPane && !water && opaqueZ<=0.)) {
         hdr = aerialTerrain(hdr,ray,dist,positionTime.y);
         if (edge>0.) {

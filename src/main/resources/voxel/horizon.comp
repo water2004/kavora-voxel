@@ -29,6 +29,17 @@ void main() {
     // row of raster chunks. LIGHTING blends only matching opaque hits.
     // This scratch value has no camera atmosphere and carries no depth.
     vec3 pos = reconstruct(uv,z>0. ? z : 1.);
+    if (!terrestrial) {
+        if (z>0.) return;
+        vec3 d = normalize(pos);
+        vec3 c = environment(d).rgb;
+        if (inEnd) {
+            c += directLight()*exp(-65.*max(0.,1.-dot(d,solar)));
+            c += vec3(.32,.22,.64)*endFlash.w*exp(-22.*max(0.,1.-dot(d,endFlash.xyz)));
+        }
+        imageStore(opaqueLightImage,pixel,vec4(c,-1.));
+        return;
+    }
     float transition = overlapWeight(pos);
     if (z>0. && transition<=0.) return;
     vec3 ray = normalize(pos);

@@ -50,14 +50,14 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
-    if (cosine>0. && submerged) {
+    if (!inNether && cosine>0. && submerged) {
         float path;
         vec3 tr = waterSunlight(r,air,lightDir,path);
 #ifdef PRIMARY_SURFACE
         tr *= causticGain(r,air,lightDir,path);
 #endif
         direct = directLight()*tr*cosine;
-    } else if (cosine>0. && open>0.) {
+    } else if (!inNether && cosine>0. && open>0.) {
         vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,lightDir,0.)) : vec3(1.);
         if (proximity>0.) {
             vec3 visible = secondaryRay ? columnVisibility(p+n*.034,lightDir)

@@ -46,6 +46,7 @@ layout(binding=73) uniform sampler2D cloudShadowTex;
 
 // The cache is generated for the current frame's time and dominant light.
 float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
+    if (!terrestrial) return 1.;
     if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
     vec3 local = worldPos-positionTime.xyz;
     vec2 uv = (local*cloudPlane(light))/(CLOUD_PITCH*vec2(textureSize(cloudShadowTex,0)));
@@ -296,10 +297,15 @@ vec3 renderSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float
 }
 
 vec4 environment(vec3 d) {
+    if (inNether) return vec4(0.);
     vec2 res = textureSize(environmentTex,0);
     // Inverse of the horizon-weighted elevation map, with a longitude texel
     // of wraparound at both sides. The solar disc is integrated separately.
     float u = atan(d.z,d.x+1e-7) * .159154943 + .5;
+    if (inEnd) {
+        float v = asin(clamp(d.y,-1.,1.))*.318309886+.5;
+        return textureLod(environmentTex,vec2((1.+u*(res.x-2.))/res.x,v),0.);
+    }
     float h = asin(clamp(d.y,0.,1.))*.63661977;
     float v = (sqrt(.16+2.4*h)-.4)/1.2;
     return textureLod(environmentTex,vec2((1.+u*(res.x-2.))/res.x,v),0.);
@@ -309,6 +315,7 @@ vec4 environment(vec3 d) {
 // The difference of two CDFs widens the glint without increasing its integral.
 vec3 reflectedSky(vec3 dir, float sigma) {
     vec4 env = environment(dir);
+    if (!terrestrial) return env.rgb;
     if (dot(dir,solar)<.93) return env.rgb+env.a*skyDiscs(dir,solar,weather);
     vec3 t = vec3(solar.y,-solar.x,0.);
     vec2 u = abs(vec2(dot(dir,t),dir.z));

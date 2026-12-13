@@ -197,6 +197,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
 // Continue the low-altitude part of the 124 m froxel integration over
 // long distances. Integrate a falling density profile along a linear ray.
 vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
+    if (!terrestrial) return Lout;
     vec3 a = airPerspective(Lout,ray,meters);
     if (meters<=124.) return a;
     float d = meters-124.;
@@ -211,6 +212,7 @@ vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
 }
 
 vec3 boundaryLight(vec3 ray) {
+    if (!terrestrial) return environment(ray).rgb;
     if (ray.y>=.001) return reflectedSky(ray,.0005);
     return skyAir(ray,solar,weather);
 }

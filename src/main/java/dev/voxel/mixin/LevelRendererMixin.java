@@ -93,7 +93,7 @@ abstract class LevelRendererMixin {
         try {
             if (renderer.terrain.captured()) {
                 var state = gameRenderer.gameRenderState().levelRenderState;
-                ActorPass.INSTANCE.sun.render(state.cameraRenderState.pos, renderer.sunAngle());
+                if (renderer.hasKeyLight()) ActorPass.INSTANCE.sun.render(state.cameraRenderState.pos, renderer.sunAngle());
                 renderer.terrain.recordActors(target.getDepthTextureView());
             }
         } finally {

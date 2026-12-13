@@ -67,6 +67,10 @@ public final class DistantWindow implements DistantTerrain.Sink {
         reset();
     }
 
+    public static void invalidate(BiConsumer<Integer,ByteBuffer> upload) {
+        upload.accept(0, direct(HEADER));
+    }
+
     @Override
     public void reset() {
         // Only render-thread code allocates generations. Zero belongs to

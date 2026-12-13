@@ -37,6 +37,8 @@ vec3 lampScatter(vec3 p,uvec2 data,vec3 ray,float g) {
     return mix(fallback,local,gridCoverage(q));
 }
 
+#include "cinder.glsl"
+
 // Low-frequency world-locked moist air near the condensation layer.
 // Voxel data contains a habitat estimate at quart-biome resolution.
 float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
@@ -103,8 +105,14 @@ void main() {
         return;
     }
     float nearby = type==0u ? 0. : coverage(p);
+    if (inNether) {
+        vec4 medium = cinderAir(p,world);
+        vec3 field = scatteredAt(cell,ray,0.,.18)+lampScatter(p,v,ray,.18);
+        imageStore(fogAtlas,index,vec4(medium.rgb+.53*field,medium.w*(b-a)));
+        return;
+    }
     float open = mix(1.,skyAccess(v),nearby);
-    float extinction = extinctionAt(world,v,nearby,open);
+    float extinction = inEnd ? .0017 : extinctionAt(world,v,nearby,open);
     float g = .45;
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);

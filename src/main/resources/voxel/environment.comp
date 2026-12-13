@@ -1,5 +1,16 @@
 #include "sky.glsl"
 
+// Broad violet light of the void. Keep the point sources and flash out
+// of this low-frequency table. Both hemispheres are visible from an island.
+vec3 deepField(vec3 d) {
+    float gas = cloudNoise(d*3.,16,true);
+    float wisp = cloudNoise(d*9.+gas*2.,32,true);
+    float dust = cloudNoise(d*27.+wisp*3.,64,true);
+    float t = gas*.51+wisp*.34+dust*.15;
+    vec3 colour = mix(vec3(.33,.19,1.),vec3(.92,.28,.74),smoothstep(.35,.78,wisp));
+    return vec3(.0009,.0006,.0025)+colour*(.019*smoothstep(.27,.85,t))*(1.-.78*dust);
+}
+
 // Unoccluded directional radiance for secondary misses. Alpha retains cloud
 // transmittance so tiny, very bright sources are not blurred into the map.
 void main() {
@@ -9,6 +20,12 @@ void main() {
     vec2 res = imageSize(environmentImage);
     vec2 uv = (vec2(p)+vec2(-.5,.5))/(res-vec2(2.,0.));
     float phi = (uv.x-.5)*6.2831853;
+    if (inEnd) {
+        float a = (uv.y-.5)*3.14159265;
+        vec3 dir = vec3(cos(phi)*cos(a),sin(a),sin(phi)*cos(a));
+        imageStore(environmentImage,p,vec4(deepField(dir),1.));
+        return;
+    }
     float theta = uv.y*(.4+.6*uv.y)*1.5707963;
     vec3 d = vec3(cos(phi)*cos(theta),sin(theta),sin(phi)*cos(theta));
     imageStore(environmentImage,p,cloudySky(d,solar,positionTime.xyz,secondsNow,weather,true));

@@ -43,7 +43,7 @@ void main() {
     }
     float s = solar.y;
     float gain = exp2(imageLoad(meter,ivec2(0)).x);
-    float warmth = smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
+    float warmth = float(terrestrial)*smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
     // Grade the chromaticity of the exposed light. A cool sky reflected
     // in water should not acquire the orange cast of a solar reflection.
     vec3 x = color*gain;

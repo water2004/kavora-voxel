@@ -25,6 +25,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 timing; // wall-clock dt, view continuity, simulation dt, actor shadow phase
     vec4 jitterPixels; // current xy, previous zw
     uvec4 weatherMask[11]; // two pairs of rain/snow column rows per vector
+    vec4 endFlash; // direction and intensity of the current End flash
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
@@ -62,6 +63,9 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define weatherRadius ((sizeFlags.z >> 4)&15)
 #define splashLevel ((sizeFlags.z >> 8)&3)
 #define immersed ((sizeFlags.z & 1024) != 0)
+#define inNether ((sizeFlags.z & 2048) != 0)
+#define inEnd ((sizeFlags.z & 4096) != 0)
+#define terrestrial ((sizeFlags.z & 6144) == 0)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz
@@ -135,6 +139,7 @@ float noise(vec2 pixel) {
 // Match Sodium's horizontal and vertical visibility limits. Only the
 // final strip can sample the registered light from the other renderer.
 float overlapWeight(vec3 pos) {
+    if (!terrestrial) return 0.;
     float range = max(abs(pos.y),length(pos.xz));
     return smoothstep(0.865,1.020,range/max(48.,deltaFar.w));
 }

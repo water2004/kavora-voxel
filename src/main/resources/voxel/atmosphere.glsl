@@ -9,8 +9,16 @@ vec3 airLight(int index) {
 
 // The disc can remain partially visible when its centre is below the
 // horizon. Only the single shadowed beam fades out during handoff.
-vec3 directLight() { return airLight(int(keyBeam.z))*(keyBeam.w/AIR_PI); }
-vec3 airDiffuse() { return airLight(6); }
+vec3 directLight() {
+    if (inNether) return vec3(0.);
+    if (inEnd) return vec3(.129,.107,.155);
+    return airLight(int(keyBeam.z))*(keyBeam.w/AIR_PI);
+}
+vec3 airDiffuse() {
+    if (inNether) return vec3(0.);
+    if (inEnd) return vec3(.017,.012,.031)+endFlash.w*vec3(.044,.038,.087);
+    return airLight(6);
+}
 vec3 moonTint() { return airLight(1)/vec3(.157,.244,.322); }
 
 vec3 skyAir(vec3 d, vec3 sun, float rain) {
@@ -85,6 +93,7 @@ vec3 pathDensity(float h, float mu, float ds) {
 // One segment with a constant incident field at the observer. Does not
 // include local mist, in-scattering from blocks or a camera-path fog pass.
 vec3 airPerspective(vec3 sceneLinear, vec3 ray, float meters) {
+    if (!terrestrial) return sceneLinear;
     float ds = max(0.,meters)*.001;
     vec3 density = pathDensity(airHeight(),ray.y,ds);
     vec3 tau = airExtinction(density,weather)*ds;

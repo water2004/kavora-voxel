@@ -12,7 +12,12 @@ uint slot(uvec2 v) { return v.x & 32767u; }
 vec3 pigment(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.x).rgb; }
 vec3 averageBase(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.w).rgb; }
 vec3 localFlux(uvec2 v) { return unpackUnorm4x8(v.y).rgb; }
-float skyAccess(uvec2 v) { return float(v.y >> 28) / 15.0; }
+float skyAccess(uvec2 v) {
+    if (terrestrial) return float(v.y >> 28)/15.;
+    // The End admits light on both sides of the island, despite having
+    // no vanilla sky-light volume. Visibility is queried geometrically.
+    return inEnd ? 1. : 0.;
+}
 float emission(uvec2 v) { return float((v.y >> 24) & 15u) / 15.0; }
 float coverage(vec3 p) {
     vec3 e = min(p,vec3(extent)-p);

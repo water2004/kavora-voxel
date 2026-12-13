@@ -98,6 +98,7 @@ void main() {
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
     vec4 fallback = id!=0 ? vec4(vec3(1.,.51,.19)*pow(blockLight,3.),solidSky(data)) : vec4(0.,0.,0.,1.);
+    if (!terrestrial) fallback.a = inEnd ? 1. : 0.;
     vec4 appearance;
     float film;
     vec3 hdr = shadeSurface(base.rgb,q,n,ns,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback,appearance,film);

@@ -25,6 +25,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -38,12 +39,13 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
     private TextureTarget opaque, neutral;
     private ClientLevel level;
+    private Skybox skybox;
     private VoxelWorld world;
     private DistantTerrain distant;
     private DistantWindow horizon;
@@ -66,6 +68,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public boolean hasKeyLight() { return skybox != Skybox.NONE; }
     public float sunAngle() { return sunAngle; }
     public boolean replacedWeather() { return replacedWeather; }
     public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
@@ -98,6 +101,7 @@ public final class HybridRenderer {
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
             world = null;
             level = client.level;
+            skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
         if (disabled) return;
@@ -134,7 +138,8 @@ public final class HybridRenderer {
         active = compute != null && level != null && !renderer.useImprovedTransparency()
                 && (camera.fogType == FogType.NONE || camera.fogType == FogType.WATER) && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
-                && level.dimensionType().skybox() == Skybox.OVERWORLD;
+                && (skybox == Skybox.OVERWORLD || (skybox == Skybox.NONE && level.dimension() == Level.NETHER)
+                        || (skybox == Skybox.END && level.dimension() == Level.END));
         copied = replacedWeather = false;
         terrain.reset();
         ActorPass.INSTANCE.sun.begin();
@@ -146,7 +151,12 @@ public final class HybridRenderer {
         // Sodium suppresses the sky pass underwater. When the player
         // joins submerged, no SkyRenderer may have been created yet.
         var sky = state.skyRenderState;
-        if (sky.skybox == Skybox.OVERWORLD) {
+        if (skybox != Skybox.OVERWORLD) {
+            // The End's luminous disc stays on the same XY meridian as
+            // the shadow sweep. The Nether has no celestial light.
+            sunAngle = skybox == Skybox.END ? -1.254f : 0;
+            rain = 0;
+        } else if (sky.skybox == Skybox.OVERWORLD) {
             sunAngle = sky.sunAngle;
             rain = 1 - sky.rainBrightness;
         } else {
@@ -203,7 +213,11 @@ public final class HybridRenderer {
         var block = camera.blockPos;
         compute.beginWorldUpdate();
         if (world == null || !world.currentModels()) {
-            if (distant == null && DistantWindow.ENABLED) {
+            if (level.dimension() != Level.OVERWORLD || skybox != Skybox.OVERWORLD) {
+                // The device outlives a level. Retire the previous ring and
+                // emitter bits before any reflection reads the shared buffer.
+                if (DistantWindow.ENABLED) DistantWindow.invalidate(compute::uploadDistant);
+            } else if (distant == null && DistantWindow.ENABLED) {
                 distant = new DistantTerrain(level);
                 horizon = new DistantWindow(distant, compute::uploadDistant);
                 archiveWarning = false;
@@ -256,7 +270,8 @@ public final class HybridRenderer {
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
                 .putFloat((float)(seconds % 65536));
         float advance = (float)(seconds - prevTime);
-        int skyStride = skyStride(continuous, eye, a, rain, advance);
+        int skyStride = skybox == Skybox.OVERWORLD ? skyStride(continuous, eye, a, rain, advance)
+                : skybox == Skybox.END && !continuous ? 1 : 0;
         var precip = state.weatherRenderState;
         // A mod may extend vanilla's 3..10 block range. In that case let
         // the original renderer draw its complete weather instead.
@@ -268,7 +283,7 @@ public final class HybridRenderer {
             default -> 2;
         };
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
-                | (immersed ? 1 << 10 : 0);
+                | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -291,11 +306,19 @@ public final class HybridRenderer {
         // clock precise and advect precipitation on an integer lattice.
         uniforms.putInt(mask+168, (int)((long)(seconds / 256) & 1023));
         uniforms.putFloat(mask+172, (float)(seconds % 256));
+        var flash = skybox == Skybox.END ? level.endFlashState() : null;
+        if (flash != null) {
+            // SkyRenderer draws its flash along Ry(180-y) Rx(-90-x) +Y.
+            double y = Math.toRadians(180 - flash.getYAngle());
+            double x = Math.toRadians(-90 - flash.getXAngle());
+            uniforms.putFloat((float)(Math.sin(y)*Math.sin(x))).putFloat((float)Math.cos(x))
+                    .putFloat((float)(Math.cos(y)*Math.sin(x))).putFloat(flash.getIntensity(state.worldPartialTicks));
+        } else uniforms.putLong(0).putLong(0);
         uniforms.flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
+                ActorPass.INSTANCE.sun.depth(), skybox, skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
         if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;

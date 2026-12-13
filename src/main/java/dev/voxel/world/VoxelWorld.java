@@ -8,6 +8,7 @@ import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -25,7 +26,7 @@ import java.util.function.BiConsumer;
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 carries type (high byte), mist affinity (bits 17..23), sheets (16), area (15) and palette index.
+ * Word 0 carries type (high byte), biome medium (bits 17..23), sheets (16), area (15) and palette index.
  * Word 1 is 0xSEBBGGRR sky, emission and local light.
  * Type zero denotes unknown data, distinct from loaded air.
  */
@@ -204,6 +205,16 @@ public final class VoxelWorld {
         return 109;
     }
 
+    // The same quart lattice stores aerosol composition below the roof.
+    // Each biome is a category. Blend physical coefficients on the GPU.
+    private static int volcanicBiome(Holder<Biome> biome) {
+        if (biome.is(Biomes.SOUL_SAND_VALLEY)) return 1;
+        if (biome.is(Biomes.CRIMSON_FOREST)) return 2;
+        if (biome.is(Biomes.WARPED_FOREST)) return 3;
+        if (biome.is(Biomes.BASALT_DELTAS)) return 4;
+        return 0;
+    }
+
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
         boolean reset = reload.get(p);
         int start = p * 4096;
@@ -221,9 +232,12 @@ public final class VoxelWorld {
         boolean empty = section == null || section.hasOnlyAir();
         boolean geometry = reset || edits.get(p);
         if (geometry) {
-            for (int i = 0; i < 64; i++) {
-                int mist = section == null ? 109 : mistAffinity(section.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3));
-                climate[i] = (mist & 254) << 16;
+            boolean volcanic = level.dimension() == Level.NETHER;
+            if (section == null) Arrays.fill(climate, volcanic ? 0 : 54 << 17);
+            else for (int i = 0; i < 64; i++) {
+                var biome = section.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3);
+                int medium = volcanic ? volcanicBiome(biome) : mistAffinity(biome) >> 1;
+                climate[i] = medium << 17;
             }
         }
         boolean changed = false;

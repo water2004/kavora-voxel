@@ -65,7 +65,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         return throughput*min(vec3(3.),outgoing);
     }
     float open = skyAccess(voxel(p));
-    vec3 horizon = d.y>.0 ? sky : sky*.23+direct*min(.16,lightDir.y*.16);
+    vec3 horizon = inEnd || d.y>.0 ? sky : sky*.23+direct*min(.16,lightDir.y*.16);
     if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
     return throughput*horizon*open*open;
 }
