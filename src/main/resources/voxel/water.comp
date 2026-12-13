@@ -6,6 +6,7 @@
 #include "surface.glsl"
 #include "reflection.glsl"
 #include "glass.glsl"
+#include "distant.glsl"
 
 // Project the pixel onto the horizontal wave field. Filter more strongly
 // along the long direction, retaining cross-wave detail at grazing angles.
@@ -142,8 +143,14 @@ void main() {
     float dist = length(pos);
     vec3 ray = pos/dist;
     vec4 mist = fogAt(uv,z<=0. ? 124. : dist);
+    if (debugView==8) {
+        vec4 far = texelFetch(opaqueLightTex,p,0);
+        imageStore(lightImage,p,vec4(z<=0. && far.a>=5. ? far.rgb : vec3(0.),1.));
+        return;
+    }
     if (z<=0.) {
         vec4 sky = texelFetch(opaqueLightTex,p,0);
+        if (sky.a>=5. && sky.a<129.) mist = fogAt(uv,sky.a-5.);
         imageStore(lightImage,p,vec4(sky.rgb*mist.a+mist.rgb,sky.a));
         return;
     }
@@ -185,7 +192,7 @@ void main() {
         water = id!=0 ? id==14 : (n.y>.86 && kind(atPoint(q-.07*n))==3u) ||
                 (coverage(q)<.01 && (sourcePlane || (n.y>.86 && base.b>base.r*1.18)));
         if (throughPane) {
-            float behind = opaqueZ<=0. ? 1e4 : length(reconstruct(uv,opaqueZ));
+            float behind = opaqueZ<=0. ? (opaque.a<0. ? 1e4 : opaque.a-5.) : length(reconstruct(uv,opaqueZ));
             Pane pane = panePath(pos,ray,n,id,base,behind-dist);
             transmissionToEye = pane.transmittance;
             // Subtract the foreground in-scatter from the transmitted
@@ -194,7 +201,7 @@ void main() {
             vec3 nearPath = airPerspective(pane.radiance,ray,dist);
             paneLight = mist.rgb*(1.-pane.transmittance)+mist.a*(nearPath-pane.transmittance*air);
             water = pane.water>0.;
-            openSky = !water && opaqueZ<=0.;
+            openSky = !water && opaqueZ<=0. && opaque.a<0.;
             dist = water ? dist+pane.water : behind;
             pos = ray*dist;
             q = eye+pos;
@@ -229,9 +236,13 @@ void main() {
 
     float horizontal = length(pos.xz);
     float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
-    if (!openSky) {
-        hdr = airPerspective(hdr,ray,dist);
-        if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
+    if (!openSky && !(throughPane && !water && opaqueZ<=0.)) {
+        hdr = aerialTerrain(hdr,ray,dist,positionTime.y);
+        if (edge>0.) {
+            vec2 heading = pos.xz/max(.1,horizontal);
+            float known = knownBeyond(eye.xz+heading*deltaFar.w,heading);
+            hdr = mix(hdr,skyAir(ray,solar,weather),edge*(1.-known));
+        }
     }
     vec3 transmitted = (hdr*mist.a+mist.rgb)*transmissionToEye;
     float endpoint = water ? 2.+parallax : id==16 ? .5 : 1.;

@@ -1,0 +1,182 @@
+// DistantWindow. Coordinates in the SSBO are absolute integers. Carry
+// ray origins relative to the local voxel volume to preserve precision.
+layout(std430,binding=46) readonly buffer Distant {
+    ivec4 ring;   // centre chunk XZ, generation, highest possible surface
+    ivec4 known;  // minimum and exclusive maximum observed chunks
+    ivec4 sectors[256]; // region XZ, ceiling, 4x4 groups of four chunks
+    uvec2 padding[28];
+    uvec2 pages[];
+} terrain;
+
+struct ColumnPage {
+    int base;
+    int lod;
+    float ceiling;
+};
+struct TerrainHit {
+    float t;
+    vec3 n;
+    uvec2 data;
+    int lod;
+    bool lower;
+};
+
+int columnKind(uvec2 data) { return int(data.x>>16)&7; }
+float columnTop(uvec2 data) { return float(bitfieldExtract(int(data.x),0,16))*(1./9.); }
+float columnDrop(uvec2 data) { return float((data.x>>23)&255u); }
+float columnBase(uvec2 data) {
+    return ceil(columnTop(data))-1.-float((data.x>>19)&15u);
+}
+float columnGround(uvec2 data) {
+    return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
+}
+
+// The chunk remains addressable through the coarser page while a new
+// high-resolution strip is being restored from the archive.
+ColumnPage pageAt(ivec2 chunk) {
+    ivec2 dc = chunk-terrain.ring.xy;
+    int radius = max(max(dc.x,-1-dc.x),max(dc.y,-1-dc.y));
+    int first = radius<32 ? 0 : radius<64 ? 1 : radius<128 ? 2 : 3;
+    const ivec3 base = ivec3(0,262*4096,262*4096+70*16384);
+    const ivec3 stride = ivec3(262,70,18);
+    for (int i=first;i<3;i++) {
+        int size = 64<<i;
+        ivec2 slot = chunk & (size-1);
+        int at = base[i]+stride[i]*(slot.x+size*slot.y);
+        if (any(notEqual(ivec2(terrain.pages[at]),chunk))) continue;
+        ivec2 tag = ivec2(terrain.pages[at+1]);
+        if (tag.x==terrain.ring.z) return ColumnPage(at,i,float(tag.y));
+    }
+    return ColumnPage(-1,2,-32768.);
+}
+
+uvec2 columnAt(ColumnPage page,ivec2 column) {
+    ivec2 p = (column&15)>>page.lod;
+    int start = page.base+(page.lod<2 ? 6 : 2);
+    return terrain.pages[start+p.x+p.y*(16>>page.lod)];
+}
+
+float columnCeiling(ColumnPage page,ivec2 column) {
+    int i = ((column.x>>2)&3) + (column.y&12);
+    uvec2 packed = terrain.pages[page.base+2+(i>>2)];
+    return float(bitfieldExtract(int(packed[(i>>1)&1]),(i&1)*16,16));
+}
+
+vec2 tileExit(ivec2 col, int width, ivec2 stepMask, vec2 rayOrigin, vec2 inv) {
+    ivec2 corner = (col & ~(width-1))-originFrame.xz+stepMask*width;
+    precise vec2 t = (vec2(corner)-rayOrigin)*inv;
+    return t;
+}
+
+// Intersect the upper interval and the unbounded floor separately.
+// A gap beneath a roof or treetop stays open to nearly horizontal rays.
+bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end,
+               out float hit, out vec3 face, out bool lower) {
+    float top = columnTop(cell);
+    float bottom = columnBase(cell);
+    float drop = columnDrop(cell);
+    float ground = columnGround(cell);
+    if (columnKind(cell)==3 && drop<255.) bottom = min(bottom,ground);
+    // Parameterize vertical intersections from the original ray as well.
+    // A split of a 4 m footprint into four 1 m steps must pick the same
+    // normal when a surface coincides with an interior step boundary.
+    vec3 times = (vec3(top,bottom,ground)-y0)*invY;
+    hit = t;
+    face = normal;
+    lower = false;
+    if (invY<0.) {
+        if (t<=times.x) {
+            hit = times.x;
+            face = vec3(0,1,0);
+        } else if (t>=times.y) {
+            if (drop>=255.) return false;
+            if (t<=times.z && drop!=0.) {
+                hit = times.z;
+                face = vec3(0,1,0);
+            }
+            lower = true;
+        }
+    } else {
+        if (t>=times.x) return false;
+        if (t<=times.y) {
+            if (drop==0. || (drop<255. && t<times.z)) lower = true;
+            else {
+                hit = times.y;
+                face = vec3(0,-1,0);
+            }
+        }
+    }
+    return hit<end;
+}
+
+TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) {
+    TerrainHit miss = TerrainHit(-1.,vec3(0.),uvec2(0),0,false);
+    float highest = float(terrain.ring.w);
+    if (terrain.ring.z==0 || highest<=-32768.) return miss;
+    float startY = origin.y+float(originFrame.y);
+    float dy = d.y;
+    if (abs(dy)<1e-7) dy = 1e-7;
+    float heightLimit = (highest+.01-startY)/dy;
+    if (dy>0.) last = min(last,heightLimit);
+    else first = max(first,heightLimit);
+    if (last<=first) return miss;
+    vec2 dir = mix(max(vec2(1e-7),d.xz),min(vec2(-1e-7),d.xz),lessThan(d.xz,vec2(0.)));
+    vec2 inv = 1./dir;
+    vec2 forward = sign(dir);
+    ivec2 stepDir = ivec2(forward);
+    ivec2 stepMask = ivec2(greaterThan(dir,vec2(0.)));
+    vec2 lo = vec2(max(terrain.known.xy,terrain.ring.xy-128)*16-originFrame.xz);
+    vec2 hi = vec2(min(terrain.known.zw,terrain.ring.xy+128)*16-originFrame.xz);
+    vec2 a = (lo-origin.xz)*inv, b = (hi-origin.xz)*inv;
+    vec2 enter = min(a,b), exitAt = max(a,b);
+    float t = max(first,max(enter.x,enter.y));
+    last = min(last,min(exitAt.x,exitAt.y));
+    vec3 face = vec3(0.,1.,0.);
+    ivec2 prior = ivec2(2147483647);
+    ColumnPage page = ColumnPage(-1,2,-32768.);
+    for (int i=0;i<budget && t<last;i++) {
+        vec2 p = origin.xz+t*dir;
+        float y = startY+t*dy;
+        // The reconstructed point can be one ulp on the wrong side
+        // of a boundary. Classify it with the same ray parameter used
+        // by tileExit, including exact ties at a corner.
+        ivec2 local = ivec2(floor(p));
+        precise vec2 nearT = (vec2(local+1-stepMask)-origin.xz)*inv;
+        precise vec2 farT = (vec2(local+stepMask)-origin.xz)*inv;
+        local += stepDir*(ivec2(lessThanEqual(farT,vec2(t)))-ivec2(greaterThan(nearT,vec2(t))));
+        ivec2 col = local+originFrame.xz;
+        ivec2 chunk = col>>4;
+        ivec2 region = col>>8;
+        ivec4 group = terrain.sectors[(region.x&15)+16*(region.y&15)];
+        vec2 boundary = tileExit(col,256,stepMask,origin.xz,inv);
+        float end = min(last,min(boundary.x,boundary.y));
+        if (all(equal(group.xy,region)) && min(y,startY+end*dy)<=float(group.z)) {
+            int bit = ((chunk.x>>2)&3)+(chunk.y&12);
+            if ((group.w & (1<<bit))==0) {
+                boundary = tileExit(col,64,stepMask,origin.xz,inv);
+            } else {
+                if (any(notEqual(chunk,prior))) {
+                    page = pageAt(chunk);
+                    prior = chunk;
+                }
+                boundary = tileExit(col,16,stepMask,origin.xz,inv);
+                end = min(last,min(boundary.x,boundary.y));
+                if (page.base>=0 && min(y,startY+end*dy)<=page.ceiling) {
+                    boundary = tileExit(col,4,stepMask,origin.xz,inv);
+                    end = min(last,min(boundary.x,boundary.y));
+                    if (page.lod==2 || min(y,startY+end*dy)<=columnCeiling(page,col)) {
+                        boundary = tileExit(col,1<<page.lod,stepMask,origin.xz,inv);
+                        end = min(last,min(boundary.x,boundary.y));
+                        uvec2 data = columnAt(page,col);
+                        float hit; vec3 n; bool lower;
+                        if (columnKind(data)>1 && columnHit(data,face,startY,1./dy,t,end,hit,n,lower))
+                            return TerrainHit(hit,n,data,page.lod,lower);
+                    }
+                }
+            }
+        }
+        face = boundary.x<boundary.y ? vec3(-forward.x,0,0) : vec3(0,0,-forward.y);
+        t = min(boundary.x,boundary.y);
+    }
+    return miss;
+}

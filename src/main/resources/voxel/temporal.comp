@@ -29,11 +29,12 @@ void main() {
     vec4 current = texelFetch(lightTex,p,0);
     // History lives at unjittered output centres. Cancel the two raster
     // sample offsets before evaluating velocity or filtering the old image.
-    vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),texelFetch(depthTex,p,0).r);
+    float depth = texelFetch(depthTex,p,0).r;
+    vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),depth);
     bool sky = current.w<0.;
     if (!sky && current.w>=5.) pos = normalize(pos)*max(.01,current.w-5.);
     bool actor = current.w==.5;
-    bool liquid = current.w>1.5;
+    bool liquid = current.w>1.5 && depth>0.;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
     if (current.w < -1.) {
         // Use the same temporal reconstruction as geometry, with the

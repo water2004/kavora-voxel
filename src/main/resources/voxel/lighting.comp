@@ -20,30 +20,13 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vert
     return diffuseRadiance(base*base,block,p,n,incident,indirect,ao,proximity,leaves,false);
 }
 
-// Resolve sky behind opaque silhouettes and refracting surfaces. Weight by
-// traced coverage at the boundary. The disc stays sharp at full resolution.
-vec4 skySample(vec2 uv) {
-    vec3 ray = normalize(reconstruct(uv,1.));
-    vec2 extent = vec2(textureSize(volumeTex,0));
-    vec2 cell = clamp(uv*extent,vec2(.5),extent-.5);
-    vec2 moments = textureLod(lightTex,cell/vec2(screen),0.).rg;
-    if (moments.x<.001) return vec4(fastSky(ray,solar,weather),-1.);
-    vec4 clouds = textureLod(volumeTex,uv,0.)/moments.x;
-    vec3 disc = skyDiscs(ray,solar,weather)*clouds.a;
-    float motion = (moments.y/moments.x)*luminance(clouds.rgb)/max(1e-5,luminance(clouds.rgb+disc));
-    return vec4(clouds.rgb+disc,-1.-motion);
-}
-
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective
 // depend on the query path and must be applied after tracing the reflection.
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
     float z = texelFetch(solidDepth,p,0).r;
-    if (z<=0.) {
-        imageStore(opaqueLightImage,p,skySample(pixelUv(p)));
-        return;
-    }
+    if (z<=0.) return; // Filled by HORIZON.
     vec3 pos = reconstruct(pixelUv(p),z);
     vec4 base = texelFetch(solidColor,p,0);
     vec4 data = texelFetch(solidMaterial,p,0);

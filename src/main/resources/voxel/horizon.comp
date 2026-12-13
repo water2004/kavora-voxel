@@ -1,0 +1,54 @@
+#include "sky.glsl"
+#include "distant.glsl"
+
+// Resolve sky behind opaque silhouettes and refracting surfaces. Weight by
+// traced coverage at the boundary. The disc stays sharp at full resolution.
+vec4 skySample(vec2 uv, out float clear) {
+    clear = 1.;
+    vec3 ray = normalize(reconstruct(uv,1.));
+    vec2 extent = vec2(textureSize(volumeTex,0));
+    vec2 cell = clamp(uv*extent,vec2(.5),extent-.5);
+    vec2 moments = textureLod(lightTex,cell/vec2(screen),0.).rg;
+    if (moments.x<.001) return vec4(fastSky(ray,solar,weather),-1.);
+    vec4 clouds = textureLod(volumeTex,uv,0.)/moments.x;
+    clear = saturate(clouds.a);
+    vec3 disc = skyDiscs(ray,solar,weather)*clouds.a;
+    float motion = (moments.y/moments.x)*luminance(clouds.rgb)/max(1e-5,luminance(clouds.rgb+disc));
+    return vec4(clouds.rgb+disc,-1.-motion);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel,screen))) return;
+    if (texelFetch(solidDepth,pixel,0).r>0.) return;
+    vec2 uv = pixelUv(pixel);
+    vec3 ray = normalize(reconstruct(uv,1.));
+    float clear;
+    vec4 result = skySample(uv,clear);
+    // Only fill holes behind the game's raster depth. Never cover nearby
+    // entities, cutout silhouettes or freshly edited parts of the world.
+    float start = max(24.,deltaFar.w-24.);
+    TerrainHit hit = distantRay(eye,ray,start,4096.,512);
+    if (hit.t>=0.) {
+        vec3 p = eye+ray*hit.t;
+        vec3 surface = distantSurface(hit,p,ray);
+        vec3 lit = aerialTerrain(surface,ray,hit.t,positionTime.y);
+        float horizontal = length(ray.xz);
+        vec2 heading = ray.xz/max(horizontal,.0001);
+        float valid = knownBeyond(p.xz,heading);
+        float fade = (1.-valid)*smoothstep(.1,.6,horizontal);
+        fade = max(fade,smoothstep(1550.,1920.,hit.t*horizontal));
+        lit = mix(lit,skyAir(ray,solar,weather),fade);
+        // At altitude the observed terrain lies below the cloud deck.
+        // Replace only the transmitted clear atmosphere behind the layer.
+        bool throughCloud = positionTime.y>CLOUD_BASE && ray.y<0.;
+        if (throughCloud) lit = max(vec3(0.),result.rgb+clear*(lit-skyAir(ray,solar,weather)));
+        float tag = throughCloud && clear<.5 ? result.a : 5.+hit.t;
+        result = vec4(lit,tag);
+        if (debugView==8) {
+            vec3 label = hit.lod==0 ? vec3(.2,.76,.53) : hit.lod==1 ? vec3(1.,.62,.09) : vec3(.62,.36,1.);
+            result = vec4(label*(.62+.38*hit.n.y),5.+hit.t);
+        }
+    }
+    imageStore(opaqueLightImage,pixel,result);
+}

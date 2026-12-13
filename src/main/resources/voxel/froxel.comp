@@ -60,6 +60,7 @@ void main() {
     if (open>.01) {
         ivec3 q = cell-gridBase();
         float coarse = inGrid(q) ? gridCoverage(q)*(1.-smoothstep(.55,.8,mu)) : 0.;
+        if (nearby<1. && coarse<.999) trans *= ridgeLight(p,lightDir,0.);
         if (nearby>0. && coarse<.999) {
             vec3 incident = columnVisibility(p,lightDir);
             trans = mix(trans,incident,nearby);

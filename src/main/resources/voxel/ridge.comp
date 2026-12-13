@@ -1,0 +1,38 @@
+#include "ridge.glsl"
+
+// Parallel prefix maximum of height + slope*travel, one line per
+// workgroup. Each lane first reduces one contiguous chunk in X.
+shared float leading[64];
+void main() {
+    if (terrain.ring.z==0) return;
+    int lane = int(gl_LocalInvocationIndex);
+    int row = int(gl_WorkGroupID.x+gl_WorkGroupID.y*gl_NumWorkGroups.x);
+    vec3 L = solar.y<0. ? -solar : solar;
+    int stepX = L.x<0. ? 1 : -1;
+    int x = L.x<0. ? lane*16 : 1023-lane*16;
+    ivec2 column = (terrain.ring.xy-32)*16+ivec2(x,row);
+    ColumnPage page = pageAt(column>>4);
+    float slope = ridgeSlope(L);
+    float values[16];
+    float best = -65536.;
+    for (int i=0;i<16;i++) {
+        values[i] = best;
+        if (page.base>=0 && page.ceiling>-32768.) {
+            float h = blockerTop(columnAt(page,column+ivec2(i*stepX,0)));
+            best = max(best,h+float(lane*16+i+1)*slope);
+        }
+    }
+    leading[lane] = best;
+    barrier();
+    for (int offset=1;offset<64;offset*=2) {
+        if (lane>=offset) best = max(best,leading[lane-offset]);
+        barrier();
+        leading[lane] = best;
+        barrier();
+    }
+    float previous = lane>0 ? leading[lane-1] : -65536.;
+    for (int i=0;i<16;i++) {
+        float edge = max(previous,values[i])-float(lane*16+i)*slope;
+        imageStore(ridgeImage,ivec2(x+i*stepX,row),vec4(edge));
+    }
+}

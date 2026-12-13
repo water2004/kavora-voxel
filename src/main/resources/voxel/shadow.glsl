@@ -1,4 +1,5 @@
 #include "actor_visibility.glsl"
+#include "ridge.glsl"
 
 // Solar and lunar directions lie in world XY in the 26.3 Overworld.
 // Use the orthogonal heading in XY and exact Z to index light columns.
@@ -37,7 +38,7 @@ vec3 columnVisibility(vec3 p,vec3 lightDir) {
     vec3 c = shadowSpace(p,lightDir);
     ivec2 texel = ivec2(floor(c.xy*shadowDensity()));
     if (any(greaterThanEqual(uvec2(texel),uvec2(imageSize(shadowAtlas))))) return vec3(1.);
-    return evaluateColumn(imageLoad(shadowAtlas,texel),c.z-.004);
+    return evaluateColumn(imageLoad(shadowAtlas,texel),c.z-.004)*ridgeBeyondLocal(p,lightDir);
 }
 
 // Reproject onto the receiving plane at each PCF sample to avoid slope
@@ -75,5 +76,5 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
         vec3 hard = kind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
         sum = mix(hard,sum,smoothstep(.35,3.4,nearest));
     }
-    return sum*actorVisibility(p,n,lightDir);
+    return sum*actorVisibility(p,n,lightDir)*ridgeBeyondLocal(p,lightDir);
 }

@@ -202,6 +202,7 @@ public final class HybridCompute implements AutoCloseable {
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
+                    case RIDGE -> kernels.run(cmd, pass, sets, 128*8, 8*8);
                     case SHADOW -> kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
                     case SKYVIEW -> {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
@@ -305,6 +306,7 @@ public final class HybridCompute implements AutoCloseable {
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
         create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
+        create(cmd, s, 47, 1024, 1024, VK_FORMAT_R32_SFLOAT, null); // terrain light horizon
         // VulkanGpuSampler in 26.3 sets U/V and leaves the calloc'd W
         // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);
