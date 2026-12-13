@@ -65,15 +65,23 @@ vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open,vec3 geometry)
     vec4 refraction = screenRay(pos-.012*geometry,dir,true,distanceInWater);
     vec3 bottom = refraction.rgb;
     if (refraction.a<.999) {
-        vec2 alt = uv+clamp((n.xz-geometry.xz)*.16,vec2(-.017),vec2(.017));
-        vec3 h = reconstruct(alt,textureLod(solidDepth,alt,0.).r);
-        float travel = max(dot(pos-h,geometry)/muT,0.);
-        if (travel<.05 || any(greaterThan(abs(alt-.5),vec2(.499)))) {
-            alt = uv;
-            h = reconstruct(uv,textureLod(solidDepth,uv,0.).r);
-            travel = max(dot(pos-h,geometry)/muT,0.);
+        vec3 from = eye+pos-.01*geometry;
+        Hit h = trace(from,dir,20,false);
+        vec3 coarse = vec3(0.);
+        float travel = 32.;
+        if (kind(h.data)!=0u) {
+            travel = h.t;
+            h.trans = vec3(1.);
+            coarse = secondary(h,from,dir);
+            vec3 at = pos+dir*travel;
+            vec4 pt = vp*vec4(at,1.);
+            vec2 ar = .5+.5*pt.xy/pt.w;
+            if (pt.w>.01 && all(lessThan(abs(ar-.5),vec2(.499)))) {
+                vec3 surface = reconstruct(ar,textureLod(solidDepth,ar,0.).r);
+                float match = 1.-smoothstep(.06,.42,length(surface-at));
+                coarse = mix(coarse,textureLod(opaqueLightTex,ar,0.).rgb,match);
+            }
         }
-        vec3 coarse = textureLod(opaqueLightTex,alt,0.).rgb;
         bottom = mix(coarse,bottom,refraction.a);
         distanceInWater = mix(travel,distanceInWater,refraction.a);
     }

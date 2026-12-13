@@ -55,6 +55,16 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
             continue;
         }
         if (travel < .03 || error>3.*thickness) break;
+        if (transmission) {
+            // A submerged point particle can span dozens of refracted pixels when
+            // hit by nearly tangent rays. Require a resolved depth surface.
+            vec4 support = textureGather(solidDepth,uv+.5/vec2(screen),0);
+            vec4 opposite = textureGather(solidDepth,uv-.5/vec2(screen),0);
+            float eps = closest*max(.004,.025/max(a.w,1.));
+            vec4 agreeing = vec4(lessThan(abs(support-closest),vec4(eps)))+
+                vec4(lessThan(abs(opposite-closest),vec4(eps)));
+            if (dot(agreeing,vec4(1.))<5. || error>max(.035,pixelWorld*2.5)) break;
+        }
         float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
         float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
         vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
