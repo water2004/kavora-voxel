@@ -47,6 +47,34 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     return color*color;
 }
 
+// Integrate the nearby rim of the visible hemisphere. Use the column
+// directly outside the face for lateral samples, including at chunk seams.
+float columnAmbient(vec3 p,vec3 n) {
+    vec3 v = p+n*.002;
+    ivec2 origin = ivec2(floor(v.xz))+originFrame.xz;
+    vec2 f = fract(v.xz);
+    float y = v.y+float(originFrame.y);
+    bool top = n.y>.5;
+    float occlusion = 0.;
+    for (int i=0;i<4;i++) {
+        ivec2 d = ivec2((i&1)==0,(i&1)!=0)*(i<2 ? 1 : -1);
+        float cosine = dot(vec2(d),n.xz);
+        if (cosine<0.) continue;
+        ivec2 col = origin+d;
+        ColumnPage page = pageAt(col>>4);
+        if (page.base<0 || page.ceiling<=y) continue;
+        uvec2 c = columnAt(page,col);
+        float h = blockerTop(c)-y;
+        if (h<=0.) continue;
+        if (columnDrop(c)>.0 && columnBase(c)>y+1.5)
+            h = columnDrop(c)>=255. ? 0. : max(0.,columnGround(c)-y);
+        float edge = .5+dot(.5-f,vec2(d));
+        float w = h/(h+.23+2.1*edge);
+        occlusion += w*(top ? .36 : .32+.23*cosine);
+    }
+    return max(.42,1.-occlusion);
+}
+
 // Shared lighting for a camera hit or an off-screen reflection. Return
 // surface radiance only. The caller knows the length and direction of air.
 vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
@@ -75,6 +103,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
         vec3 body = mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
         return body;
     }
+    if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     vec3 pigment = terrainAlbedo(hit,p,ray);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += (vec3(.22)+3.*pigment)*sqrt(pigment);
