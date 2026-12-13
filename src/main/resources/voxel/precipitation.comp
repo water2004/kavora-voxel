@@ -155,8 +155,8 @@ void main() {
     const vec2 wind = RAIN_WIND;
     // All speeds are half-integers and wrap after 64 s in a 32 m slab.
     // Preserve fractional travel late in a game and at large world x/z.
-    int cycle = int(floor(secondsNow/64.));
-    float clock = mod(secondsNow,64.);
+    int cycle = windCycle*4+int(floor(windTime/64.));
+    float clock = mod(windTime,64.);
     vec2 frame = eye.xz-wind*clock;
     ivec2 offset = ivec2(gl_WorkGroupID.xy)-weatherRadius-2;
     ivec2 patchBase = ivec2(floor(frame))+offset;

@@ -26,7 +26,7 @@ vec4 coefficient(ivec2 index, int band) {
     uvec2 canonical = uvec2(mode*int(signK)+64+band*128);
     float phase = float(waveSeed(canonical)>>8)*(tauWave/16777216.);
     float speed = signK*round(sqrt(9.81*frequency)*(256./tauWave))*(tauWave/256.);
-    float angle = signK*phase-speed*mod(secondsNow,256.);
+    float angle = signK*phase-speed*windTime;
     vec2 h = amount*vec2(cos(angle),sin(angle));
     return vec4((1.+speed)*h,multiply(h,vec2(-k.y,k.x)));
 }

@@ -55,7 +55,8 @@ public final class HybridRenderer {
     private int frame, width, height;
     private int steadySky;
     private final boolean fullSky = Boolean.getBoolean("voxel.fullSky");
-    private float prevSun, prevRain, prevTime, captureOffset;
+    private float prevSun, prevRain, captureOffset;
+    private double prevTime;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
@@ -157,6 +158,10 @@ public final class HybridRenderer {
         copied = true;
     }
 
+    private double sunTravel(float angle) {
+        return Math.abs(Math.IEEEremainder(angle - prevSun, 2 * Math.PI));
+    }
+
     // The environment table is world-aligned and excludes the bright discs.
     // Below the deck, a one-metre translation shifts its nearest feature by
     // much less than one angular texel. Refresh one row out of four only
@@ -168,7 +173,7 @@ public final class HybridRenderer {
         if (fullSky || !continuous) return 1;
         if (steadySky >= 4) return 0;
         double budget = Math.max(0, 960 - eye.y) * .001;
-        if (advance < 0 || advance > .05f || Math.abs(prevSun - sun) > .0003f ||
+        if (advance < 0 || advance > .05f || sunTravel(sun) > .0003 ||
                 Math.abs(prevRain - rain) > .002f || Math.sqrt(distance) + 9*advance > budget) return 1;
         return 4;
     }
@@ -212,7 +217,7 @@ public final class HybridRenderer {
         float a = sky.sunAngle, rain = 1 - sky.rainBrightness;
         boolean continuous = history && width == target.width && height == target.height
                 && eye.distanceToSqr(prevEye) < 16
-                && Math.abs(prevSun - a) < .04f && Math.abs(prevRain - rain) < .25f;
+                && sunTravel(a) < .04 && Math.abs(prevRain - rain) < .25f;
         boolean valid = continuous && world.editRevision() == revision;
         width = target.width;
         height = target.height;
@@ -230,11 +235,11 @@ public final class HybridRenderer {
         uniforms.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon() ? 1 : 0).putFloat(light.weight());
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
-        float seconds = fixedTime >= 0 ? fixedTime + captureOffset
-                : (float)((state.gameTime % 1310720 + (double)state.worldPartialTicks) * .05);
+        double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset
+                : (state.gameTime + (double)state.worldPartialTicks) * .05;
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
-                .putFloat(seconds);
-        float advance = seconds - prevTime;
+                .putFloat((float)(seconds % 65536));
+        float advance = (float)(seconds - prevTime);
         int skyStride = skyStride(continuous, eye, a, rain, advance);
         var precip = state.weatherRenderState;
         // A mod may extend vanilla's 3..10 block range. In that case let
@@ -265,6 +270,10 @@ public final class HybridRenderer {
             for (ColumnInstance c : precip.rainColumns) markWeather(block, c, mask);
             for (ColumnInstance c : precip.snowColumns) markWeather(block, c, mask+4);
         }
+        // Twenty-one pairs leave the last two words free. Keep the FFT
+        // clock precise and advect precipitation on an integer lattice.
+        uniforms.putInt(mask+168, (int)((long)(seconds / 256) & 1023));
+        uniforms.putFloat(mask+172, (float)(seconds % 256));
         uniforms.flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),

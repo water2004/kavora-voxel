@@ -67,6 +67,9 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define SUN_RADIUS solarRain.z
 #define weather solarRain.w
 #define secondsNow positionTime.w
+// Row 20 occupies XY. ZW hold the cycle counter and phase within 256 s.
+#define windCycle int(weatherMask[10].z)
+#define windTime uintBitsToFloat(weatherMask[10].w)
 
 vec3 mainLight() { return vec3(keyBeam.xy,0.); }
 
