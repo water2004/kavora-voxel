@@ -72,11 +72,7 @@ void main() {
     ivec3 q = gridInvocation();
     ivec3 cell = gridBase()+q;
     int base = 3*draftIndex(cell);
-    // The raw integrals have a persistent world address. A camera cut or an
-    // edit invalidates all phases. Always populate newly exposed cells now.
-    ivec3 old = cell-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
-    int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
-    if (eyeHistory.w>.0 && inGrid(old) && phase!=(originFrame.w&3)) return;
+    if (!refreshProbe(cell)) return;
     uint type = kind(voxel(cell));
     if (type==0u || type==2u) {
         draft[base] = draft[base+1] = draft[base+2] = uvec2(0);
@@ -109,6 +105,5 @@ void main() {
         plus[i] /= weight[i];
         minus[i] /= weight[i];
     }
-    lavaIrradiance(lavaList(cell),cell,plus,minus);
     for (int i=0;i<3;i++) draft[base+i] = uvec2(packEnergy(plus[i]),packEnergy(minus[i]));
 }

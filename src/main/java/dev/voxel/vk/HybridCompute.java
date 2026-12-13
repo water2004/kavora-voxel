@@ -245,7 +245,7 @@ public final class HybridCompute implements AutoCloseable {
                     }
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     case SPAN -> kernels.run(cmd, pass, sets, (width + 31) / 32, (height + 31) / 32);
-                    case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
+                    case SUNLIGHT, IRRADIANCE, PANELS, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
                     case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case VOLUME, GLOSS -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);

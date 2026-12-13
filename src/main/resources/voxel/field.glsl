@@ -18,6 +18,15 @@ ivec3 gridInvocation() {
     return ivec3(gl_GlobalInvocationID.x,gl_GlobalInvocationID.y/64u,gl_GlobalInvocationID.y%64u);
 }
 bool inGrid(ivec3 q) { return all(lessThan(uvec3(q),uvec3(gridSize))); }
+
+// All stages touching the world-indexed draft must agree on the
+// update phase, including edits and newly exposed cells on a scroll.
+bool refreshProbe(ivec3 cell) {
+    ivec3 old = cell-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
+    int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
+    return eyeHistory.w<=0. || !inGrid(old) || phase==(originFrame.w&3);
+}
+
 float gridCoverage(ivec3 q) {
     vec3 edge = min(vec3(q),vec3(gridSize-1-q));
     return smoothstep(0.,6.,min(edge.x,min(edge.y,edge.z)));

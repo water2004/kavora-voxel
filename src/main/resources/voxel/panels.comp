@@ -1,0 +1,20 @@
+#include "atmosphere.glsl"
+#include "trace.glsl"
+#include "lava.glsl"
+
+// Use the same storage and work phases as the diffuse quadrature.
+// Keep emitter geometry and shadow traversal out of the hot GI loop.
+void main() {
+    ivec3 cell = gridBase()+gridInvocation();
+    int list = lavaList(cell);
+    if (patches[list]==0u || !refreshProbe(cell)) return;
+    uint k = kind(voxel(cell));
+    if (k==0u || k==2u) return;
+    mat3 plus = mat3(0.), minus = mat3(0.);
+    lavaIrradiance(list,cell,plus,minus);
+    int base = 3*draftIndex(cell);
+    for (int i=0;i<3;i++) {
+        uvec2 pair = draft[base+i];
+        draft[base+i] = uvec2(packEnergy(energy(pair.x)+plus[i]),packEnergy(energy(pair.y)+minus[i]));
+    }
+}
