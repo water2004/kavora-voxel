@@ -23,10 +23,11 @@ layout(std140,binding=3) uniform Camera {
     ivec4 sizeFlags;
     vec4 timing; // wall-clock dt, view continuity, simulation dt, actor shadow phase
     vec4 jitterPixels; // current xy, previous zw
+    uvec4 weatherMask[11]; // two pairs of rain/snow column rows per vector
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
-layout(binding=6,rgba8) uniform writeonly image2D displayImage;
+layout(binding=6,r32ui) uniform uimage2D displayImage;
 layout(binding=7,rgba16f) uniform writeonly image2D volumeImage;
 layout(binding=8) uniform sampler2D volumeTex;
 layout(binding=9) uniform sampler2D solidDepth;
@@ -57,6 +58,7 @@ layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
 #define hasMaterials ((sizeFlags.z & 1) != 0)
+#define weatherRadius (sizeFlags.z >> 4)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
 #define eye eyeHistory.xyz

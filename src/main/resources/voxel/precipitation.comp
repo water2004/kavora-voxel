@@ -1,0 +1,91 @@
+#include "atmosphere.glsl"
+#include "trace.glsl"
+
+// A sparse, wind-advected lattice. Each lane owns one real world segment.
+// Opacity is the high byte, so competing streaks keep the strongest
+// coverage deterministically. The scratch word becomes RGBA8 in RESOLVE.
+vec4 weatherNoise(ivec2 xz,uint i) {
+    uint key = uint(xz.x)*0x9e3779b9u ^ uint(xz.y)*0x52c155d9u ^ i*0x85ebca6bu;
+    uvec4 n = key ^ uvec4(0x1b873593u,0xc2b2ae35u,0x299f31d0u,0x24a19947u);
+    n = (n^(n>>16u))*0x7feb352du;
+    n = (n^(n>>15u))*0x846ca68bu;
+    return vec4(n^(n>>16u))*exp2(-32.);
+}
+
+void cover(ivec2 p,float z,uint rgb,float alpha) {
+    if (alpha<.002 || any(greaterThanEqual(uvec2(p),uvec2(screen)))) return;
+    if (texelFetch(depthTex,p,0).r>=z) return;
+    imageAtomicMax(displayImage,p,rgb | (uint(round(saturate(alpha)*255.))<<24u));
+}
+
+void streak(vec2 a,vec2 b,float z,uint rgb,float opacity) {
+    vec2 d = b-a;
+    bool swap = abs(d.x)>abs(d.y);
+    vec2 u = swap ? a.yx : a;
+    vec2 v = swap ? b.yx : b;
+    if (v.y<u.y) { vec2 tmp=u; u=v; v=tmp; }
+    float slope = (v.x-u.x)/max(.001,v.y-u.y);
+    int lo = int(floor(u.y)), hi = min(lo+92,int(ceil(v.y)));
+    for (int y=lo;y<hi;y++) {
+        float x = u.x+slope*(float(y)+.5-u.y)-.5;
+        float edge = saturate(min(v.y-float(y),float(y+1)-u.y));
+        ivec2 p = ivec2(floor(x),y);
+        cover(swap ? p.yx : p,z,rgb,opacity*edge*(1.-fract(x)));
+        p.x++;
+        cover(swap ? p.yx : p,z,rgb,opacity*edge*fract(x));
+    }
+}
+
+void flake(vec2 center,float r,float z,uint rgb,float opacity) {
+    int extent = int(ceil(r));
+    for (int y=-extent;y<=extent;y++) for (int x=-extent;x<=extent;x++) {
+        ivec2 p = ivec2(floor(center))+ivec2(x,y);
+        float falloff = saturate(r+.5-length(vec2(p)+.5-center));
+        cover(p,z,rgb,opacity*falloff);
+    }
+}
+
+void main() {
+    const vec2 wind = vec2(1.25,.5);
+    vec2 frame = positionTime.xz-wind*secondsNow;
+    ivec2 offset = ivec2(gl_WorkGroupID.xy)-weatherRadius-1;
+    ivec2 site = (ivec2(floor(frame))+offset)&65535;
+    uint lane = gl_LocalInvocationIndex;
+    vec4 seed = weatherNoise(site,lane);
+    vec2 xz = vec2(offset)+seed.xy-fract(frame);
+    ivec2 cell = ivec2(floor(eye.xz+xz));
+    ivec2 local = cell-ivec2(floor(eye.xz))+10;
+    if (any(greaterThan(uvec2(local),uvec2(20)))) return;
+    uvec4 rows = weatherMask[local.y>>1];
+    uvec2 mask = (local.y&1)==0 ? rows.xy : rows.zw;
+    uint column = 1u<<uint(local.x);
+    bool snow = (mask.y&column)!=0u;
+    if (!snow && (mask.x&column)==0u) return;
+    if (snow && lane>=32u) return;
+    float speed = (snow ? 1.+floor(seed.w*3.) : 19.+floor(seed.w*11.))*.5;
+    float y = mod(32.*seed.z-speed*secondsNow-positionTime.y+16.,32.)-16.;
+    float top = float(rainColumn(cell).x);
+    if (eye.y+y<top) return;
+    vec3 start = vec3(xz.x,y,xz.y);
+    float dist = length(start);
+    float radius = float(weatherRadius);
+    if (dist>=radius || dist<.42) return;
+    vec4 clip = vp*vec4(start,1.);
+    if (clip.w<.20 || any(greaterThan(abs(clip.xy),vec2(1.18*clip.w)))) return;
+    vec2 a = (clip.xy/clip.w*.5+.5)*screen+jitterPixels.xy;
+    vec3 end = start+vec3(wind.x,-speed,wind.y)*min(.017,(eye.y+y-top)/speed);
+    vec4 last = vp*vec4(end,1.);
+    if (last.w<=.12) return;
+    vec2 b = (last.xy/last.w*.5+.5)*screen+jitterPixels.xy;
+    float fade = smoothstep(.42,1.5,dist)*(1.-smoothstep(.66*radius,radius,dist));
+    float pixel = .5*float(screen.y)/(clip.w*length(inverseVP[1].xyz));
+    ivec3 q = ivec3(floor(eye+start));
+    uvec2 voxelData = voxel(q);
+    vec3 sky = airDiffuse()+.23*directLight();
+    vec3 lamps = lampEstimate(q,voxelData);
+    vec3 source = sky*(snow ? 1.4 : 2.7)+lamps*(snow ? .88 : .65);
+    uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),source*.25)),0.));
+    float weight = weather*fade;
+    if (snow) flake(a,clamp(pixel*.012,.55,4.),clip.z/clip.w,rgb,.7*weight);
+    else streak(a,b,clip.z/clip.w,rgb,weight*min(.54,pixel*(.00056+.00065*seed.w)));
+}

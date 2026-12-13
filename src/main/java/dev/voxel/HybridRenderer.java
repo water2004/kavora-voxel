@@ -22,6 +22,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -35,7 +37,7 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -48,6 +50,7 @@ public final class HybridRenderer {
     private CompletableFuture<Void> archiveDrain = CompletableFuture.completedFuture(null);
     private Vec3 prevEye = Vec3.ZERO;
     private Matrix4f projection;
+    private boolean replacedWeather;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
     private int steadySky;
@@ -60,6 +63,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public boolean replacedWeather() { return replacedWeather; }
     public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
     public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
@@ -127,7 +131,7 @@ public final class HybridRenderer {
                 && camera.fogType == FogType.NONE && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
                 && state.skyRenderState.skybox == Skybox.OVERWORLD;
-        copied = false;
+        copied = replacedWeather = false;
         terrain.reset();
         ActorPass.INSTANCE.sun.begin();
         ActorMotion.INSTANCE.begin(active ? level : null, camera.pos);
@@ -232,7 +236,12 @@ public final class HybridRenderer {
                 .putFloat(seconds);
         float advance = seconds - prevTime;
         int skyStride = skyStride(continuous, eye, a, rain, advance);
-        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1);
+        var precip = state.weatherRenderState;
+        // A mod may extend vanilla's 3..10 block range. In that case let
+        // the original renderer draw its complete weather instead.
+        boolean replace = terrain.captured() && precip.radius <= 10;
+        int radius = replace && (!precip.rainColumns.isEmpty() || !precip.snowColumns.isEmpty()) ? precip.radius : 0;
+        int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -244,16 +253,32 @@ public final class HybridRenderer {
         prevTime = seconds;
         int sample = (frame-1)&7, last = (frame-2)&7;
         uniforms.putFloat(JITTER_X[sample]).putFloat(JITTER_Y[sample])
-                .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]).flip();
+                .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]);
+        int mask = uniforms.position();
+        for (int i = 0; i < 22; i++) uniforms.putLong(0);
+        if (radius > 0) {
+            for (ColumnInstance c : precip.rainColumns) markWeather(block, c, mask);
+            for (ColumnInstance c : precip.snowColumns) markWeather(block, c, mask+4);
+        }
+        uniforms.flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()));
+                ActorPass.INSTANCE.sun.depth(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
+        replacedWeather = history && replace;
         if (!history) world = null;
         previous.set(current);
         prevEye = eye;
         prevSun = a;
         prevRain = rain;
+    }
+
+    // The game has already classified these columns at the camera's
+    // altitude, which can differ from the biome on the surface below.
+    private void markWeather(BlockPos eye, ColumnInstance column, int start) {
+        int row = start + 8*(column.z() - eye.getZ() + 10);
+        int bit = 1 << (column.x() - eye.getX() + 10);
+        uniforms.putInt(row, uniforms.getInt(row) | bit);
     }
 
     private void closeDistant() {

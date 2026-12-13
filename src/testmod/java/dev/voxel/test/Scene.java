@@ -93,6 +93,9 @@ enum Scene {
     CABIN(922, 64, 943, 108, -4, 13100),
     GLIDE(922, 64.5, 931, 90, 37, 13100),
     RAINDECK(914, 65.5, 946, 145, 8, 8800),
+    SNOWFALL(5554, 217, 4034, -138, 1, 10820),
+    STORM(922, 64, 943, 108, -4, 13100),
+    SHELTER(903, 65.9, 930, -6, 14, 1520),
     PINES(780, 80, 1030, -98, -6, 600),
     GROVE(795, 79, 1025, -82, -8, 670),
     DUSK(899, 86, 919, 109, -14, 12970),
@@ -131,7 +134,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK -> true;
+            case PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, STORM, SHELTER -> true;
             default -> false;
         };
     }
@@ -148,7 +151,10 @@ enum Scene {
     }
 
     boolean raining() {
-        return this == RAIN || this == RAINDECK || this == DOWNPOUR || this == EAVES || this == AWNING;
+        return switch (this) {
+            case RAIN, RAINDECK, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL -> true;
+            default -> false;
+        };
     }
 
     ResourceKey<Level> dimension() {

@@ -15,6 +15,8 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -65,6 +67,12 @@ abstract class LevelRendererMixin {
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private boolean voxel$originalFeatures(PreparedFrame features, RenderPass pass) {
         return !HybridRenderer.INSTANCE.terrain.captured();
+    }
+
+    @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private boolean voxel$originalWeather(WeatherEffectRenderer renderer, WeatherRenderState state, RenderPass pass) {
+        return !HybridRenderer.INSTANCE.replacedWeather();
     }
 
     // The vanilla main pass combines opaque and translucent draws. Defer only the latter

@@ -89,5 +89,7 @@ void main() {
         }
         color = mix(color,bounded,keep);
     }
+    // Weather lives for one output frame and never enters colour history.
+    if (weatherRadius>0) imageStore(displayImage,p,uvec4(0));
     imageStore(nextHistory,p,vec4(color,sky ? -1. : actor ? -(2.+min(60000.,length(pos))) : min(60000.,length(pos))));
 }

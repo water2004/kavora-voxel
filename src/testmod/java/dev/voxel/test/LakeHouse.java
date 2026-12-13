@@ -46,7 +46,7 @@ final class LakeHouse {
     // Null preserves natural blocks outside the building. Air carves the interior only.
     private static Block material(int x, int y, int z, Scene scene) {
         int ax = Math.abs(x), az = Math.abs(z);
-        boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK;
+        boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK || scene == Scene.STORM;
         boolean post = az == 3 || az == 7;
         if (y == 0) {
             if (x == -7 && az > 1) return null;
@@ -85,7 +85,7 @@ final class LakeHouse {
             if (x == -3 && y == 2 && scene == Scene.APERTURE) return AIR;
             return x == -1 ? STRIPPED_SPRUCE_LOG : SMOOTH_QUARTZ;
         }
-        if (x == -3 && z == 4 && y == 2 && scene != Scene.PRISM) return SHROOMLIGHT;
+        if (x == -3 && z == 4 && y == 2 && scene != Scene.PRISM && scene != Scene.SHELTER) return SHROOMLIGHT;
         // A second, displaced sheet in front of the blue window. The
         // same ray can reach this glass, the exterior glass and the river.
         if (scene == Scene.GLAZE && x == 3 && z == 1 && (y == 2 || y == 3)) {

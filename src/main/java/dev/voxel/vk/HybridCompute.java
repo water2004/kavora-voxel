@@ -158,7 +158,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          int skyStride, float lightAngle) {
+                          int skyStride, float lightAngle, int weatherRadius) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -234,6 +234,12 @@ public final class HybridCompute implements AutoCloseable {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
                     }
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
+                    case PRECIPITATION -> {
+                        if (weatherRadius > 0) {
+                            int side = 2 * weatherRadius + 3;
+                            kernels.run(cmd, pass, sets, side * 8, side * 8);
+                        }
+                    }
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
@@ -309,7 +315,9 @@ public final class HybridCompute implements AutoCloseable {
         releaseImages();
         int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
         // Each target binds its storage image at i and an optional sampled view at i+1.
-        display = create(cmd, s, 6, w, h, VK_FORMAT_R8G8B8A8_UNORM, null);
+        // R32_UINT permits deterministic atomic rain coverage before RESOLVE
+        // packs RGBA8 for the size-compatible copy into the game target.
+        display = create(cmd, s, 6, w, h, VK_FORMAT_R32_UINT, null);
         create(cmd, s, 7, (w + 1) / 2, (h + 1) / 2, hdr, linear);     // volume
         create(cmd, s, 10, w, h, hdr, linear);                        // HDR composite
         create(cmd, s, 16, w, h, hdr, linear);                        // opaque radiance
