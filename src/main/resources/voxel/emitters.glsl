@@ -21,7 +21,78 @@ float crowdCoverage(int tile,vec3 p) {
     return 1.-smoothstep(0.,25.,dist2);
 }
 
-vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile) {
+// Rays to the four corners of a square emitter. A full cube projects to
+// at least the light's width in both transverse axes. Its projected bounds
+// therefore clip a rectangle anchored at one or more of those corners.
+vec2 projectedOccluder(vec3 p,vec3 delta,vec3 box,int axis,vec2 corner,float radius) {
+    int x = (axis+1)%3, y = (axis+2)%3;
+    vec3 a = box-p;
+    vec3 b = a+1.;
+    float front = max(.0001,min(a[axis]/delta[axis],b[axis]/delta[axis]));
+    float back = max(front,max(a[axis]/delta[axis],b[axis]/delta[axis]));
+    vec2 hi = mix(-vec2(a[x],a[y]),vec2(b[x],b[y]),lessThan(corner,vec2(0.)));
+    vec2 edge = max(hi/front,hi/back)+corner*vec2(delta[x],delta[y]);
+    return clamp(.5+.5*edge/radius,0.,1.);
+}
+
+// Exact area of the complement of four corner rectangles. Sweep along U
+// between the sorted rectangle edges and subtract the union along V.
+float apertureArea(vec4 widths,vec4 heights) {
+    vec4 u = vec4(widths.xy,1.-widths.zw);
+    vec4 b = vec4(min(u.xy,u.zw),max(u.xy,u.zw));
+    vec4 c = vec4(min(b.xz,b.yw),max(b.xz,b.yw));
+    vec4 cuts = vec4(c.x,min(c.y,c.z),max(c.y,c.z),c.w);
+    float area = 0., x0 = 0.;
+    for (int i=0;i<=4;i++) {
+        float x1 = i<4 ? cuts[i] : 1.;
+        float mid = .5*(x0+x1);
+        vec4 h = heights*vec4(lessThan(vec4(mid,mid,1.-mid,1.-mid),widths));
+        area += max(0.,1.-max(h.x,h.z)-max(h.y,h.w))*(x1-x0);
+        x0 = x1;
+    }
+    return area;
+}
+
+vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
+    if (!area) {
+        Hit center = traceTo(p,d,26,true,cell);
+        return kind(center.data)==0u ? center.trans : vec3(0.);
+    }
+    float radius = type==2u ? .46 : type==7u ? .083 : .16;
+    vec3 ad = abs(d);
+    int axis = ad.x>max(ad.y,ad.z) ? 0 : ad.y>ad.z ? 1 : 2;
+    vec3 sum = vec3(0.);
+    float passed = 0.;
+    vec4 width = vec4(0.), height = vec4(0.);
+    for (int j=0;j<4;j++) {
+        vec2 corner = 2.*vec2(j>>1,j&1)-1.;
+        vec3 dir = delta;
+        dir[(axis+1)%3] += radius*corner.x;
+        dir[(axis+2)%3] += radius*corner.y;
+        dir = normalize(dir);
+        Hit probe = traceTo(p,dir,26,true,cell);
+        if (kind(probe.data)==0u) {
+            sum += probe.trans;
+            passed++;
+        } else if (kind(probe.data)==2u) {
+            vec3 box = floor(p+dir*probe.t-.001*probe.normal);
+            vec2 size = projectedOccluder(p,delta,box,axis,corner,radius);
+            width[j] = size.x;
+            height[j] = size.y;
+        } else {
+            width[j] = .5;
+            height[j] = .5;
+        }
+    }
+    if (passed==4.) return sum*.25;
+    float visible = apertureArea(width,height);
+    if (passed>0.) return sum*(visible/passed);
+    if (visible<.001) return vec3(0.);
+    Hit center = traceTo(p,d,26,true,cell);
+    return kind(center.data)==0u ? center.trans*visible : vec3(0.);
+}
+
+vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {
     vec3 sum = vec3(0.);
     for (int i=0;i<8;i++) {
         uint encoded = lights[tile+2+i];
@@ -39,20 +110,20 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile) {
         vec3 d = delta*inversesqrt(max(.0001,r2));
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
-        Hit shadow = traceTo(p,d,26,true,cell);
-        if (kind(shadow.data)!=0u) continue;
         float intensity = 5.8*e*e*sqrt(e)*sqrt(count)*falloff*falloff/(r2+.38*sqrt(count));
-        sum += shadow.trans*pigment(emitter)*intensity*factor;
+        float weight = intensity*factor;
+        vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
+        sum += trans*pigment(emitter)*weight;
     }
     return sum;
 }
 
-vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage) {
+vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area) {
     if (coverage<=0.) return estimate;
     vec3 origin = p+.026*n;
     int tile = lightTile(origin);
     float detail = coverage*(1.-crowdCoverage(tile,origin));
     if (detail<=0.) return estimate;
-    vec3 lit = lights[tile]!=0u ? lampRays(origin,n,false,tile) : vec3(0.);
+    vec3 lit = lights[tile]!=0u ? lampRays(origin,n,false,tile,area) : vec3(0.);
     return mix(estimate,lit,detail);
 }

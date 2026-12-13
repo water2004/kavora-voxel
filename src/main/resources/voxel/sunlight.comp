@@ -21,7 +21,7 @@ void main() {
         vec3 center = vec3(cell)+.5;
         int tile = lightTile(center);
         if (lights[tile]!=0u) {
-            local = lampRays(center,vec3(0.),true,tile);
+            local = lampRays(center,vec3(0.),true,tile,false);
             float density = crowdCoverage(tile,center);
             local = mix(local,max(.7*local,localFlux(data)*1.45),density);
         }

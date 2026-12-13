@@ -44,7 +44,7 @@ vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 
     float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
     direct += moon*vec3(.050,.081,.144)*open*open;
     vec3 ambient = mix(exteriorSky(n,open),indirect,proximity);
-    vec3 local = localRadiance(p,n,light.rgb,proximity);
+    vec3 local = localRadiance(p,n,light.rgb,proximity,!secondaryRay);
     vec3 irradiance = ambient*ao+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
     vec3 glow = pigment(block)*emission(block);
