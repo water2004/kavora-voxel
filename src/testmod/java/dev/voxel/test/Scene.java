@@ -36,6 +36,8 @@ enum Scene {
     SHORE(-402, 64, -366, 110, 3, 11935),
     SHOREPAN(-402, 64, -366, 94, 3, 11935),
     EDIT(18000),
+    PASSAGE(-334, 74.6, -456, 0, 6, 2100),
+    SWITCH(18000),
     UNDERWATER(6, 56, -76, -78, -9, 6000),
     NETHER(0, 65, 0, 30, 5, 6000),
     END(52, 87, 22, 111, 6, 6000),
@@ -110,7 +112,7 @@ enum Scene {
         player.setGameMode(GameType.SPECTATOR);
         player.teleportTo(server.getLevel(dimension()), x, y, z, Set.of(), yaw, pitch, true);
         switch (this) {
-            case WINDOW, DARK, TORCH, REMOVED, EDIT -> lodge(level, this == TORCH);
+            case WINDOW, DARK, TORCH, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, this == TORCH);
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);

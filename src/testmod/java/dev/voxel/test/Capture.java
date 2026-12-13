@@ -201,15 +201,33 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         PENDING.incrementAndGet();
-        boolean sequence = scene == Scene.MOTION || scene == Scene.SHOREPAN || scene == Scene.GLIDE;
+        int duration = switch (scene) {
+            case MOTION, SHOREPAN, GLIDE -> 60;
+            case PASSAGE, SWITCH -> 180;
+            default -> 1;
+        };
+        boolean sequence = duration > 1;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
         Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
             LOG.info("Voxel capture {}", result.getString());
             PENDING.decrementAndGet();
         });
-        if (sequence && ++motion < 60) {
-            float t = motion / 59f;
-            if (scene == Scene.GLIDE) {
+        if (sequence && ++motion < duration) {
+            mc.getFramerateLimitTracker().setFramerateLimit(60);
+            mc.getFramerateLimitTracker().onInputReceived();
+            float t = motion / (float)(duration-1);
+            if (scene == Scene.SWITCH) {
+                if (motion == 20 || motion == 100) {
+                    var server = mc.getSingleplayerServer();
+                    boolean light = motion == 20;
+                    server.execute(() -> Scene.lodge(server.overworld(), light));
+                }
+            } else if (scene == Scene.PASSAGE) {
+                // Turn away from the sky without a hard cut or change in time of day.
+                float a = Math.clamp((motion-10)/80f, 0f, 1f);
+                a = a*a*(3-2*a);
+                mc.player.snapTo(scene.x+2*a, scene.y, scene.z-4*a, scene.yaw+145*a, scene.pitch);
+            } else if (scene == Scene.GLIDE) {
                 // The eaves and lamps stay above the top edge while their reflection crosses the image.
                 mc.player.snapTo(scene.x, scene.y, scene.z + 10 * t, scene.yaw, scene.pitch);
             } else if (scene == Scene.SHOREPAN) {
@@ -219,6 +237,7 @@ public final class Capture {
             }
             return;
         }
+        if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
         stableFrames = readyTicks = motion = 0;
         built = false;
