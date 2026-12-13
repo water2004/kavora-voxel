@@ -26,7 +26,13 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
     if (d.y<horizon) {
         float down = 17.5-16.*sqrt((horizon-d.y)/(1.+horizon));
         vec3 below = textureLod(skyView,vec2(x,down)/size,0.).rgb;
-        sky = mix(sky,below,smoothstep(0.,mix(.08,.002,smoothstep(.3,2.,h)),horizon-d.y));
+        // The spherical ground supplies the lower boundary radiance.
+        // A downward ray crosses the humid lower atmosphere before reaching it.
+        float vertical = (.235+.46*rain)*(1.-exp(-h/.145));
+        float opacity = 1.-exp(-vertical/max(.023,-d.y));
+        vec3 field = mix(sky,airLight(6),.32*smoothstep(.02,.60,-d.y));
+        below = mix(below*vec3(.63,.82,.62),field,opacity);
+        sky = mix(sky,below,smoothstep(0.,.085,horizon-d.y));
     }
     return sky;
 }

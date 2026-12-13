@@ -1,7 +1,46 @@
 #include "sky.glsl"
 
-// Trace only sky footprints. At a silhouette a single sky texel in
-// the 2x2 block is sufficient to request background radiance.
+// Shade the lower atmosphere in gaps beyond the observed chart. Project
+// the same weather field along the light so the cloud banks cast broad
+// shadows without inventing geometry at the limit of exploration.
+vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
+    float h = positionTime.y-64.;
+    if (ray.y>=-.01 || h<=64. || clear<.002) return vec2(0.);
+    float t = h/(-ray.y);
+    float weight = smoothstep(64.,248.,h)*(1.-smoothstep(9600.,20000.,t))*clear;
+    // Very shallow ground rays span many kilometres. Attenuate the
+    // unresolved variations before they collapse to horizontal lines.
+    weight *= smoothstep(.026,.20,-ray.y);
+    if (weight<.001) return vec2(0.);
+    vec2 x = positionTime.xz+ray.xz*t;
+    vec3 L = solar.y<0. ? -solar : solar;
+    float distanceToDeck = (CLOUD_BASE+128.-64.)/max(.08,L.y);
+    vec2 shadow = x+distanceToDeck*L.xz-CLOUD_WIND*secondsNow;
+    vec4 moist = textureLod(cloudWeatherTex,(shadow-vec2(.27,.095)*128.)/32768.,0.);
+    float covered = smoothstep(.43,.78,moist.x+.39*weather)*smoothstep(.05,.25,L.y);
+    float beam = 1.-.81*covered;
+    vec2 drift = positionTime.xz-vec2(1.,.5)*secondsNow;
+    float depth = 0.;
+    for (int i=0;i<4;i++) {
+        float y = (float(i)+.5)*34.;
+        vec2 low = drift+ray.xz*(max(0.,h-y)/(-ray.y));
+        vec4 region = textureLod(cloudWeatherTex,(low+vec2(2241.,-9536.))/32768.,0.);
+        vec3 cell = vec3(low.x,y+region.z*208.,low.y);
+        vec4 local = textureLod(cloudBodyTex,cell/2048.,0.);
+        float density = dot(local-.5,vec4(.38,.29,.21,.12))+.67*region.x+.43*region.y;
+        float layer = smoothstep(.28,.92,density+.19*weather-.002*y);
+        depth += layer*layer;
+    }
+    float mist = 1.-exp(-depth*.23/max(.16,-ray.y));
+    float blend = weight*exp(-.000078*t);
+    invDepth += blend/t;
+    // Apply these coefficients only to the transmitted boundary. Terrain
+    // that blocks the lower layer and the cumulus in front stay unchanged.
+    float extinct = 1.-(1.-.42*covered)*(1.-mist);
+    return blend*vec2(extinct,mist*(.28+.72*beam));
+}
+
+// One visible sample in a 2x2 footprint requests background radiance.
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,imageSize(volumeImage)))) return;
@@ -19,5 +58,6 @@ void main() {
     // parallax by foreground opacity when two depth layers overlap.
     float invDepth = distanceMeters>0. ? (1.-clouds.a)/max(.1,distanceMeters) : 0.;
     imageStore(volumeImage,p,clouds);
-    imageStore(lightImage,p,vec4(1.,4096.*invDepth,0.,0.));
+    vec2 low = lowerAir(ray,clouds.a,invDepth);
+    imageStore(lightImage,p,vec4(1.,4096.*invDepth,low));
 }

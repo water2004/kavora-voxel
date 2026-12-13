@@ -28,7 +28,8 @@ float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
         float woodland = smoothstep(.46,.68,humidity)*smoothstep(2.,11.,h);
         mist = .025*wet*humidity*height*(.17+.92*mask)*(1.+1.65*woodland);
     }
-    return .00072 + exposure*(.0035*weather+mist);
+    float profile = exp(-max(0.,h)/132.);
+    return (.00072 + exposure*.0035*weather)*profile+exposure*mist;
 }
 
 void main() {
