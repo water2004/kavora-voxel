@@ -1,0 +1,172 @@
+package dev.voxel.world;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.Arrays;
+import java.util.function.BiConsumer;
+
+/**
+ * Three camera-centred rings of observed columns. One chunk page is one
+ * contiguous upload, with an absolute-coordinate tag and a model generation.
+ * A wrapped or stale slot can never turn into terrain in a different world.
+ */
+public final class DistantWindow implements DistantTerrain.Sink {
+    public static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("voxel.horizon", "true"));
+    private static final int LEVELS = 3;
+    private static final int EMPTY = -32768;
+    private static final int HEADER = 4352; // 256 aligned. First two ivec4 + 256 region records.
+    private static final int[] OFFSETS = new int[LEVELS];
+    private static int generation;
+    public static final int BYTES;
+    static {
+        int size = HEADER;
+        for (int level = 0; level < LEVELS; level++) {
+            int side = 64 << level;
+            OFFSETS[level] = size;
+            size += side * side * pageBytes(level);
+        }
+        BYTES = ENABLED ? size : HEADER;
+    }
+
+    // Maxima are in integral metres. The last level has one column per
+    // 4x4 footprint so the intermediate maxima are redundant there.
+    static int pageBytes(int level) {
+        return 16 + (level < 2 ? 32 : 0) + (2048 >> (2*level));
+    }
+
+    static int offset(int level, int x, int z) {
+        int side = 64 << level;
+        int i = (x & (side-1)) + (z & (side-1))*side;
+        return OFFSETS[level] + i*pageBytes(level);
+    }
+
+    private static ByteBuffer direct(int size) {
+        return ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
+    }
+
+    private final ByteBuffer header = direct(HEADER);
+    private final IntBuffer regions = header.asIntBuffer();
+    private final ByteBuffer page = direct(pageBytes(0));
+    private final IntBuffer data = page.asIntBuffer();
+    private final int[] columns = new int[DistantColumns.WORDS];
+    private final int[] heights = new int[16];
+    private final DistantTerrain archive;
+    private final BiConsumer<Integer,ByteBuffer> upload;
+    private int id, centerX, centerZ;
+    private int minX, minZ, maxX, maxZ, top;
+    private boolean initialized, dirty;
+    private long pages;
+
+    public DistantWindow(DistantTerrain archive, BiConsumer<Integer,ByteBuffer> upload) {
+        this.archive = archive;
+        this.upload = upload;
+        reset();
+    }
+
+    @Override
+    public void reset() {
+        // Only render-thread code allocates generations. Zero belongs to
+        // the initial vkCmdFillBuffer, including on a device recreation.
+        id = ++generation;
+        initialized = false;
+        dirty = true;
+        minX = minZ = Integer.MAX_VALUE;
+        maxX = maxZ = Integer.MIN_VALUE;
+        top = EMPTY;
+        for (int i = 0; i < 256; i++) regions.put(11+4*i, 0);
+    }
+
+    private static int detail(int regionX, int regionZ, int cx, int cz) {
+        int x = regionX - (cx >> 4), z = regionZ - (cz >> 4);
+        int ring = Math.max(Math.max(x,-1-x),Math.max(z,-1-z));
+        return ring < 2 ? 0 : ring < 4 ? 1 : ring < 8 ? 2 : LEVELS;
+    }
+
+    private void move(int x, int z) {
+        if (initialized && centerX == x && centerZ == z) return;
+        // Request by growing shells of 256 m regions, nearest first.
+        // Crossing a boundary refills only entering and refining strips.
+        boolean jump = !initialized || Math.abs(x-centerX) >= 128 || Math.abs(z-centerZ) >= 128;
+        if (jump) {
+            if (initialized) reset();
+            archive.cancelRequests();
+        }
+        for (int radius = 1; radius <= 8; radius++) {
+            for (int dx = -radius; dx < radius; dx++) {
+                for (int dz = -radius; dz < radius; dz++) {
+                    if (dx > -radius && dx < radius-1 && dz > -radius && dz < radius-1) continue;
+                    int rx = (x >> 4)+dx, rz = (z >> 4)+dz;
+                    if (jump || detail(rx,rz,x,z) < detail(rx,rz,centerX,centerZ))
+                        archive.requestRegion(rx,rz);
+                }
+            }
+        }
+        centerX = x;
+        centerZ = z;
+        initialized = dirty = true;
+    }
+
+    public void update(VoxelWorld local, int cameraX, int cameraZ) {
+        int x = ((cameraX+128) >> 8) << 4, z = ((cameraZ+128) >> 8) << 4;
+        move(x,z);
+        archive.pump(local,cameraX,cameraZ,this);
+        // Model replacement can reset the window during pump.
+        move(x,z);
+        if (dirty) {
+            regions.put(0,centerX).put(1,centerZ).put(2,id).put(3,top);
+            regions.put(4,minX).put(5,minZ).put(6,maxX).put(7,maxZ);
+            upload.accept(0,header.clear());
+            dirty = false;
+        }
+    }
+
+    @Override
+    public void chunk(int x, int z, int[] words) {
+        int first = detail(x >> 4,z >> 4,centerX,centerZ);
+        if (first == LEVELS) return;
+        int highest = EMPTY;
+        Arrays.fill(heights,EMPTY);
+        for (int i = 0; i < 256; i++) {
+            int v = words[2*i];
+            if (DistantColumns.kind(v) <= DistantColumns.EMPTY) continue;
+            int y = Math.ceilDiv(DistantColumns.ninths(v),9);
+            int index = ((i >> 2) & 3) + ((i >> 4) & 12);
+            heights[index] = Math.max(heights[index],y);
+            highest = Math.max(highest,y);
+        }
+        data.put(0,x).put(1,z).put(2,id).put(3,highest);
+        for (int i = 0; i < 8; i++)
+            data.put(4+i, (heights[2*i] & 65535) | (heights[2*i+1] << 16));
+
+        // The high-detail pages can evict their toroidal neighbours. Keep
+        // the coarser copy so the old chunk stays drawable on demotion.
+        int[] source = words;
+        for (int level = 0; level < LEVELS; level++) {
+            if (level > 0) {
+                DistantColumns.reduce(source, 32 >> level, columns, false);
+                source = columns;
+            }
+            if (level < first) continue;
+            data.put(level == 2 ? 4 : 12, source, 0, DistantColumns.WORDS >> (level*2));
+            upload.accept(offset(level,x,z),page.clear().limit(pageBytes(level)));
+            pages++;
+        }
+        int rx = x >> 4, rz = z >> 4;
+        int at = 8 + 4*((rx & 15) + (rz & 15)*16);
+        if (regions.get(at+3) == 0 || regions.get(at)!=rx || regions.get(at+1)!=rz) {
+            regions.put(at,rx).put(at+1,rz).put(at+2,EMPTY).put(at+3,0);
+        }
+        int tile = ((x >> 2)&3) + (z&12);
+        regions.put(at+2,Math.max(regions.get(at+2),highest));
+        regions.put(at+3,regions.get(at+3) | (1 << tile));
+        top = Math.max(top,highest);
+        minX = Math.min(minX,x);
+        minZ = Math.min(minZ,z);
+        maxX = Math.max(maxX,x+1);
+        maxZ = Math.max(maxZ,z+1);
+        dirty = true;
+    }
+
+    public long uploadedPages() { return pages; }
+}

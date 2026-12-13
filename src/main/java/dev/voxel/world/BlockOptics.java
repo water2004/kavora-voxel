@@ -30,7 +30,7 @@ final class BlockOptics {
         return material;
     }
 
-    private static int describe(BlockState state) {
+    static int describe(BlockState state) {
         var block = state.getBlock();
         if (block == Blocks.WATER) return pack(WATER, 0x487c98);
         if (block instanceof LeavesBlock) return pack(LEAVES, 0x598044);

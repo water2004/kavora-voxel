@@ -1,0 +1,127 @@
+package dev.voxel.world;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
+
+/** Immutable after publication. Only strings and primitive data ever reach the storage thread. */
+final class DistantChunk {
+    static final int MAX_RAW = 256 * 1024;
+    // Upper bound for a decoded record, including up to 512 material names.
+    static final int MAX_WEIGHT = 2200 + 2 * MAX_RAW + 72 * 512;
+    final int[] words;          // Same geometry as DistantColumns, Y = two 16-bit dictionary indices.
+    final String[] materials;   // Entry zero means no surface. No transient model IDs or atlas colors.
+    final int weight;
+
+    private DistantChunk(int[] words, String[] materials) {
+        this.words = words;
+        this.materials = materials;
+        int size = 2200;
+        for (int i = 1; i < materials.length; i++) size += 72 + 2 * materials[i].length();
+        weight = size;
+    }
+
+    static final class Builder {
+        private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
+        private final int[] words = new int[DistantColumns.WORDS];
+
+        private int id(String name) {
+            return name == null ? 0 : dictionary.computeIfAbsent(name, ignored -> dictionary.size() + 1);
+        }
+
+        void set(int index, int shape, String top, String lower) {
+            words[2 * index] = shape;
+            words[2 * index + 1] = id(top) | id(lower) << 16;
+        }
+
+        void copy(int index, DistantChunk old) {
+            int pair = old.words[2 * index + 1];
+            set(index, old.words[2 * index], old.materials[pair & 65535], old.materials[pair >>> 16]);
+        }
+
+        DistantChunk finish() {
+            String[] names = new String[dictionary.size() + 1];
+            dictionary.forEach((name, i) -> names[i] = name);
+            return new DistantChunk(words, names);
+        }
+    }
+
+    /** One bounded codec per archive owner. The zlib frame covers exactly one chunk. */
+    static final class Codec implements AutoCloseable {
+        static final int MAX_COMPRESSED = 64 * 1024;
+        private final ByteBuffer raw = ByteBuffer.allocate(MAX_RAW);
+        private final byte[] compressed = new byte[MAX_COMPRESSED];
+        private final Deflater compressor = new Deflater(Deflater.BEST_SPEED);
+        private final Inflater decoder = new Inflater();
+
+        byte[] encode(DistantChunk chunk) throws IOException {
+            raw.clear().putShort((short) (chunk.materials.length - 1));
+            for (int i = 1; i < chunk.materials.length; i++) {
+                byte[] name = chunk.materials[i].getBytes(StandardCharsets.UTF_8);
+                if (name.length > 1024 || name.length + 2 + DistantColumns.WORDS * 4 > raw.remaining()) {
+                    throw new IOException("Material dictionary exceeds record budget");
+                }
+                raw.putShort((short) name.length).put(name);
+            }
+            // Planar layout lets flat terrain compress without interleaved palette noise.
+            for (int j = 0; j <= 1; j++) {
+                for (int i = j; i < chunk.words.length; i += 2) raw.putInt(chunk.words[i]);
+            }
+            compressor.reset();
+            compressor.setInput(raw.array(), 0, raw.position());
+            compressor.finish();
+            int size = compressor.deflate(compressed);
+            if (!compressor.finished()) throw new IOException("Compressed column record exceeds 64 KiB");
+            return Arrays.copyOf(compressed, size);
+        }
+
+        DistantChunk decode(byte[] frame) throws IOException {
+            decoder.reset();
+            decoder.setInput(frame);
+            int len;
+            try {
+                len = decoder.inflate(raw.array());
+            } catch (DataFormatException e) {
+                throw new IOException("Invalid terrain frame", e);
+            }
+            if (!decoder.finished() || decoder.getRemaining() != 0 || len < 2 + 4 * DistantColumns.WORDS) {
+                throw new IOException("Invalid terrain frame size");
+            }
+            raw.clear().limit(len);
+            int count = Short.toUnsignedInt(raw.getShort());
+            if (count > 512) throw new IOException("Invalid material count");
+            String[] names = new String[count + 1];
+            for (int i = 1; i <= count; i++) {
+                if (raw.remaining() < 2) throw new IOException("Truncated material table");
+                int size = Short.toUnsignedInt(raw.getShort());
+                if (size == 0 || size > 1024 || size > raw.remaining()) throw new IOException("Bad material name");
+                names[i] = new String(raw.array(), raw.position(), size, StandardCharsets.UTF_8);
+                raw.position(raw.position() + size);
+            }
+            if (raw.remaining() != DistantColumns.WORDS * 4) throw new IOException("Invalid column count");
+            int[] words = new int[DistantColumns.WORDS];
+            for (int i = 0; i < words.length; i += 2) words[i] = raw.getInt();
+            for (int i = 0; i < words.length; i += 2) {
+                int pair = raw.getInt();
+                int kind = DistantColumns.kind(words[i]);
+                if (kind == DistantColumns.UNKNOWN || (pair & 65535) > count || (pair >>> 16) > count
+                        || (kind == DistantColumns.EMPTY ? pair != 0 : (pair & 65535) == 0)) {
+                    throw new IOException("Invalid column references");
+                }
+                words[i + 1] = pair;
+            }
+            return new DistantChunk(words, names);
+        }
+
+        @Override
+        public void close() {
+            compressor.end();
+            decoder.end();
+        }
+    }
+}

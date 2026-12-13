@@ -5,6 +5,6 @@
   "client": ["SpriteAccess", "ParticleLightMixin", "ActorDrawMixin",
     "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
     "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin",
-    "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
+    "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }

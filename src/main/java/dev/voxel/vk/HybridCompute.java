@@ -40,7 +40,7 @@ public final class HybridCompute implements AutoCloseable {
     private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
-    private final int worldBytes;
+    private final int worldBytes, localBytes;
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
     private ComputeKernels kernels;
@@ -55,10 +55,11 @@ public final class HybridCompute implements AutoCloseable {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
     }
 
-    public HybridCompute(GpuDevice gpu, int worldBytes) throws IOException {
+    public HybridCompute(GpuDevice gpu, int localBytes, int distantBytes) throws IOException {
         device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
         encoder = device.createCommandEncoder();
-        this.worldBytes = worldBytes;
+        this.localBytes = localBytes;
+        worldBytes = localBytes + distantBytes;
         kernels = new ComputeKernels(device.vkDevice(), null);
         try (MemoryStack s = MemoryStack.stackPush()) {
             nearest = sampler(FilterMode.NEAREST);
@@ -118,6 +119,10 @@ public final class HybridCompute implements AutoCloseable {
         }
         var source = encoder.transientMemory().uploadStaging(data, 4, GpuBuffer.USAGE_COPY_SRC);
         uploads.add(new Upload(byteOffset, size, source));
+    }
+
+    public void uploadDistant(int offset, ByteBuffer data) {
+        upload(localBytes + offset, data);
     }
 
     private int copyWorld(VkCommandBuffer cmd, MemoryStack stack) {
@@ -233,7 +238,9 @@ public final class HybridCompute implements AutoCloseable {
         long color = ((VulkanGpuTextureView) target.getColorTextureView()).vkImageView();
         image(s, sets.get(0), color, smooth);
         image(s, sets.get(1), depth, point);
-        sets.get(2).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s).buffer(worldBuffer).range(worldBytes));
+        sets.get(2).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s).buffer(worldBuffer).range(localBytes));
+        sets.get(46).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
+            .buffer(worldBuffer).offset(localBytes).range(worldBytes-localBytes));
         sets.get(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
         image(s, sets.get(4), history[historyIndex].view(), smooth);

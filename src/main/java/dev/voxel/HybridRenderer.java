@@ -10,6 +10,8 @@ import dev.voxel.terrain.ActorPass;
 import dev.voxel.terrain.ActorMotion;
 import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
+import dev.voxel.world.DistantTerrain;
+import dev.voxel.world.DistantWindow;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -38,6 +40,9 @@ public final class HybridRenderer {
     private TextureTarget opaque, neutral;
     private ClientLevel level;
     private VoxelWorld world;
+    private DistantTerrain distant;
+    private DistantWindow horizon;
+    private boolean archiveWarning;
     private Vec3 prevEye = Vec3.ZERO;
     private Matrix4f projection;
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
@@ -52,6 +57,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public boolean horizonReady() { return horizon == null || distant.caughtUp(); }
     public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
 
     public GpuTextureView particleLightmap(GpuTextureView bound) {
@@ -76,6 +82,7 @@ public final class HybridRenderer {
     public void beginFrame() {
         var client = Minecraft.getInstance();
         if (level != client.level) {
+            closeDistant();
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
             world = null;
             level = client.level;
@@ -90,7 +97,7 @@ public final class HybridRenderer {
                 return;
             }
             try {
-                compute = new HybridCompute(device, VoxelWorld.BYTES);
+                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.BYTES);
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
                 LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
@@ -168,11 +175,24 @@ public final class HybridRenderer {
         var eye = camera.pos;
         var block = camera.blockPos;
         if (world == null || !world.currentModels()) {
-            world = new VoxelWorld();
+            if (distant == null && DistantWindow.ENABLED) {
+                distant = new DistantTerrain(level);
+                horizon = new DistantWindow(distant, compute::uploadDistant);
+                archiveWarning = false;
+            }
+            world = new VoxelWorld(distant);
             history = false;
         }
         long revision = world.editRevision();
         world.update(level, block.getX(), block.getY(), block.getZ(), compute::upload);
+
+        if (horizon != null) {
+            horizon.update(world, block.getX(), block.getZ());
+            if (!archiveWarning && distant.failure() != null) {
+                LOG.warn("Distant terrain using live observations only", distant.failure());
+                archiveWarning = true;
+            }
+        }
 
         current.set(projection).mul(camera.viewRotationMatrix);
         current.invert(inverse);
@@ -225,7 +245,25 @@ public final class HybridRenderer {
         prevRain = rain;
     }
 
+    private void closeDistant() {
+        if (distant != null) {
+            if (Boolean.getBoolean("voxel.profile")) {
+                LOG.info("Distant terrain captured {} restored {} pages {} pending {} dropped {} rejected {}",
+                    distant.captured(), distant.restored(), horizon.uploadedPages(), distant.pendingChunks(),
+                    distant.droppedChunks(), distant.rejectedRecords());
+            }
+            distant.close();
+            distant.closed().exceptionally(error -> {
+                LOG.warn("Could not finish distant terrain archive", error);
+                return null;
+            });
+            distant = null;
+            horizon = null;
+        }
+    }
+
     public void close() {
+        closeDistant();
         if (compute != null) compute.close();
         ActorMotion.INSTANCE.begin(null, Vec3.ZERO);
         ActorPass.INSTANCE.reset();

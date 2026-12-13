@@ -58,17 +58,21 @@ public final class VoxelWorld {
     private final int[] climate = new int[64];
     private final int[] skyRow = new int[256];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
+    private final DistantTerrain distant;
     private ClientLevel level;
     private int minX, minY, minZ;
     private long editRevision;
 
-    public VoxelWorld() {
+    public VoxelWorld(DistantTerrain distant) {
+        this.distant = distant;
         Arrays.setAll(pages, i -> new Page());
     }
 
     public boolean currentModels() {
         return optics.palette.models == net.minecraft.client.Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     }
+
+    OpticalPalette distantPalette() { return optics.palette; }
 
     public int minX() { return minX; }
     public int minY() { return minY; }
@@ -87,11 +91,13 @@ public final class VoxelWorld {
     }
 
     public void blockChanged(BlockPos pos) {
+        if (distant != null) distant.blockChanged(pos);
         int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
         if (p >= 0) edits.set(p);
     }
 
     public void chunkLoaded(ChunkPos pos) {
+        if (distant != null) distant.chunkLoaded(pos);
         // The client can apply an entire packet to an existing chunk object in place.
         for (int y = minY >> 4; y < (minY >> 4) + 4; y++) {
             int p = page(pos.x(), y, pos.z());

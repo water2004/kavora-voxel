@@ -92,7 +92,7 @@ final class OpticalPalette {
             if (quad != null) flags |= orientation(quad, f) << (4 + 3 * f);
             data.putInt(start + 16 + f * 8, uv(sprite.getU0(), sprite.getV0()));
             data.putInt(start + 20 + f * 8, uv(sprite.getU1(), sprite.getV1()));
-            int rgb = averages.computeIfAbsent(sprite, OpticalPalette::average);
+            int rgb = averageFor(sprite);
             r += (rgb & 255) * (factor & 255);
             g += (rgb >> 8 & 255) * (factor >> 8 & 255);
             b += (rgb >> 16 & 255) * (factor >> 16 & 255);
@@ -129,6 +129,10 @@ final class OpticalPalette {
 
     private static int uv(float u, float v) {
         return Math.round(u * 65535) | Math.round(v * 65535) << 16;
+    }
+
+    int averageFor(TextureAtlasSprite sprite) {
+        return averages.computeIfAbsent(sprite, OpticalPalette::average);
     }
 
     private static int average(TextureAtlasSprite sprite) {
