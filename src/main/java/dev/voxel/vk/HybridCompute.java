@@ -1,0 +1,242 @@
+package dev.voxel.vk;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.vulkan.*;
+import dev.voxel.mixin.DeviceAccess;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.OptionalDouble;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+import org.lwjgl.util.vma.VmaAllocationInfo;
+import org.lwjgl.vulkan.*;
+
+import static dev.voxel.vk.ComputeKernels.check;
+import static org.lwjgl.util.vma.Vma.*;
+import static org.lwjgl.vulkan.VK12.*;
+
+/**
+ * Render thread only, outside active render passes. RenderPearl owns submission,
+ * the command pool and the lifetime of staging memory. All work stays on its
+ * combined graphics/compute queue. Images use RenderPearl's GENERAL convention.
+ */
+public final class HybridCompute implements AutoCloseable {
+    private record Upload(int offset, int size, GpuBufferSlice source) {}
+
+    private final VulkanDevice device;
+    private final VulkanCommandEncoder encoder;
+    private final int worldBytes;
+    private final ArrayList<Upload> uploads = new ArrayList<>();
+    private final StorageImage[] history = new StorageImage[2];
+    private final ComputeKernels kernels;
+    private VulkanGpuSampler nearest, linear;
+    private long worldBuffer, worldAllocation, allocatedBytes;
+    private int width, height, historyIndex;
+    private StorageImage volume, lighting, display;
+    private GpuProfile profile;
+    private boolean closed;
+
+    public static boolean supported(GpuDevice gpu) {
+        return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
+    }
+
+    public HybridCompute(GpuDevice gpu, int worldBytes, String... shaderSources) {
+        device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
+        encoder = device.createCommandEncoder();
+        this.worldBytes = worldBytes;
+        kernels = new ComputeKernels(device.vkDevice(), shaderSources);
+        try (MemoryStack s = MemoryStack.stackPush()) {
+            nearest = sampler(FilterMode.NEAREST);
+            linear = sampler(FilterMode.LINEAR);
+            var handle = s.mallocLong(1);
+            var allocation = s.mallocPointer(1);
+            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes)
+                .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            var alloc = VmaAllocationCreateInfo.calloc(s).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+            var allocInfo = VmaAllocationInfo.calloc(s);
+            check(vmaCreateBuffer(device.vma(), info, alloc, handle, allocation, allocInfo), "voxel SSBO");
+            worldBuffer = handle.get(0);
+            worldAllocation = allocation.get(0);
+            allocatedBytes = allocInfo.size();
+            // Incremental uploads may take several frames to populate the volume.
+            var cmd = encoder.allocateAndBeginTransientCommandBuffer();
+            vkCmdFillBuffer(cmd, worldBuffer, 0, worldBytes, 0);
+            check(vkEndCommandBuffer(cmd), "initial world clear");
+            encoder.execute(cmd);
+            profile = GpuProfile.open(device);
+        } catch (RuntimeException | Error e) {
+            close();
+            throw e;
+        }
+    }
+
+    private VulkanGpuSampler sampler(FilterMode filter) {
+        return new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+            filter, filter, 1, OptionalDouble.of(0));
+    }
+
+    public void beginFrame() {
+        if (profile != null) profile.begin();
+    }
+
+    public void endFrame() {
+        if (profile != null) profile.end();
+    }
+
+    /** Stage disjoint dirty ranges immediately. Call render before the next command submission. */
+    public void upload(int byteOffset, ByteBuffer data) {
+        int size = data.remaining();
+        if (size == 0) return;
+        if (closed || !data.isDirect() || ((byteOffset | size) & 3) != 0 || byteOffset < 0 || byteOffset > worldBytes - size) {
+            throw new IllegalArgumentException("Invalid world upload");
+        }
+        var source = encoder.transientMemory().uploadStaging(data, 4, GpuBuffer.USAGE_COPY_SRC);
+        uploads.add(new Upload(byteOffset, size, source));
+    }
+
+    private int copyWorld(VkCommandBuffer cmd, MemoryStack stack) {
+        if (uploads.isEmpty()) return 0;
+        var copy = VkBufferCopy.calloc(1, stack);
+        int bytes = 0;
+        for (var upload : uploads) {
+            var src = upload.source;
+            copy.srcOffset(src.offset()).dstOffset(upload.offset).size(upload.size);
+            vkCmdCopyBuffer(cmd, ((VulkanGpuBuffer) src.buffer()).vkBuffer(), worldBuffer, copy);
+            bytes += upload.size;
+        }
+        uploads.clear();
+        return bytes;
+    }
+
+    public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor) {
+        if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
+            uploads.clear();
+            return false;
+        }
+        if (!uniforms.isDirect() || uniforms.remaining() == 0 || uniforms.remaining() > 16384) {
+            throw new IllegalArgumentException("Invalid frame uniforms");
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var cmd = encoder.allocateAndBeginTransientCommandBuffer();
+            if (profile != null) profile.mark(cmd, 1);
+            // Wait for color/depth attachment stores, previous history and world reads.
+            VulkanCommandEncoder.memoryBarrier(cmd, stack);
+            if (width != target.width || height != target.height) resize(cmd, stack, target.width, target.height);
+            int bytes = copyWorld(cmd, stack);
+            long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
+            var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
+            bind(cmd, stack, target, opaqueDepth, opaqueColor, params, uniforms.remaining());
+            var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
+            edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                0, edge, null, null);
+            if (profile != null) profile.mark(cmd, 2);
+            kernels.run(cmd, 0, (width + 1) / 2, (height + 1) / 2);
+            edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
+            for (int pass = 1; pass < 3; ++pass) {
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    0, edge, null, null);
+                if (profile != null) profile.mark(cmd, 2 + pass);
+                kernels.run(cmd, pass, width, height);
+            }
+            edge.dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0, edge, null, null);
+            if (profile != null) profile.mark(cmd, 5);
+            var copy = VkImageCopy.calloc(1, stack);
+            copy.extent().set(width, height, 1);
+            copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            long destination = ((VulkanGpuTexture) target.getColorTexture()).vkImage();
+            vkCmdCopyImage(cmd, display.image(), VK_IMAGE_LAYOUT_GENERAL, destination, VK_IMAGE_LAYOUT_GENERAL, copy);
+            VulkanCommandEncoder.memoryBarrier(cmd, stack);
+            if (profile != null) {
+                profile.mark(cmd, 6);
+                profile.record(width, height, bytes, allocatedBytes);
+            }
+            check(vkEndCommandBuffer(cmd), "hybrid commands");
+            encoder.execute(cmd);
+            historyIndex ^= 1;
+            return true;
+        }
+    }
+
+    private void bind(VkCommandBuffer cmd, MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
+                      GpuTextureView opaqueColor, GpuBufferSlice params, int uniformBytes) {
+        var sets = ComputeKernels.descriptors(s);
+        long point = nearest.vkSampler();
+        long smooth = linear.vkSampler();
+        long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
+        long color = ((VulkanGpuTextureView) target.getColorTextureView()).vkImageView();
+        image(s, sets.get(0), color, smooth);
+        image(s, sets.get(1), depth, point);
+        sets.get(2).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s).buffer(worldBuffer).range(worldBytes));
+        sets.get(3).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
+            .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
+        image(s, sets.get(4), history[historyIndex].view(), smooth);
+        image(s, sets.get(5), history[historyIndex ^ 1].view(), VK_NULL_HANDLE);
+        image(s, sets.get(6), display.view(), VK_NULL_HANDLE);
+        image(s, sets.get(7), volume.view(), VK_NULL_HANDLE);
+        image(s, sets.get(8), volume.view(), smooth);
+        image(s, sets.get(9), opaqueDepth == null ? depth : ((VulkanGpuTextureView) opaqueDepth).vkImageView(), point);
+        image(s, sets.get(10), lighting.view(), VK_NULL_HANDLE);
+        image(s, sets.get(11), lighting.view(), smooth);
+        image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
+        kernels.bind(cmd, sets);
+    }
+
+    private static void image(MemoryStack stack, VkWriteDescriptorSet set, long view, long sampler) {
+        set.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+            .imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL).sampler(sampler));
+    }
+
+    private void resize(VkCommandBuffer cmd, MemoryStack s, int w, int h) {
+        releaseImages();
+        int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
+        volume = create(cmd, s, (w + 1) / 2, (h + 1) / 2, hdr, false);
+        lighting = create(cmd, s, w, h, hdr, false);
+        display = create(cmd, s, w, h, VK_FORMAT_R8G8B8A8_UNORM, false);
+        history[0] = create(cmd, s, w, h, hdr, true);
+        history[1] = create(cmd, s, w, h, hdr, false);
+        width = w;
+        height = h;
+        historyIndex = 0;
+    }
+
+    private StorageImage create(VkCommandBuffer cmd, MemoryStack s, int w, int h, int format, boolean clear) {
+        var image = StorageImage.create(device, w, h, format);
+        allocatedBytes += image.allocatedBytes();
+        image.initialize(cmd, s, clear);
+        return image;
+    }
+
+    private void releaseImages() {
+        for (var image : new StorageImage[] {volume, lighting, display, history[0], history[1]}) {
+            if (image != null) {
+                allocatedBytes -= image.allocatedBytes();
+                encoder.queueForDestroy(() -> image.destroy(device));
+            }
+        }
+        volume = lighting = display = history[0] = history[1] = null;
+        width = height = 0;
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        if (profile != null) profile.close();
+        releaseImages();
+        if (linear != null) linear.close();
+        if (nearest != null) nearest.close();
+        encoder.queueForDestroy(kernels::destroy);
+        if (worldBuffer != 0) encoder.queueForDestroy(() -> vmaDestroyBuffer(device.vma(), worldBuffer, worldAllocation));
+    }
+}
