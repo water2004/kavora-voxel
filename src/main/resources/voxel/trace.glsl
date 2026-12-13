@@ -83,14 +83,46 @@ bool shapeHit(uvec2 v, vec3 o, vec3 inv, float end, inout Hit h) {
     return true;
 }
 
+// Bit-mask addresses use the same XZY page swizzle as the full-resolution
+// cells. An unloaded brick is never classified as empty.
+uvec2 occupancy(ivec3 p) {
+    ivec3 a = (p+originFrame.xyz)&(extent-1);
+    int page = (a.x>>4) | ((a.z>>4)<<3) | ((a.y>>4)<<6);
+    int brick = (page<<6) | ((a.x>>2)&3) | (a.z&12) | ((a.y&12)<<2);
+    return bricks[brick].xy;
+}
+
 Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
     Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
-    vec3 inv = vec3(s)/max(abs(d),vec3(1e-6));
-    vec3 tMax = (vec3(p) + max(vec3(s), vec3(0.)) - origin)*inv;
-    for (int i=0;i<limit;i++) {
+    vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
+    ivec3 edge = max(s,ivec3(0));
+    for (int i=0;i<limit*2+3;i++) {
+        if (h.t>=float(limit)) break;
+        precise vec3 tMax = (vec3(p+edge)-origin)*inv;
         if (target.x>=0 && all(equal(p,target))) break;
+        if (limit>=30 && target.x<0) {
+            if (any(greaterThanEqual(uvec3(p),uvec3(extent)))) break;
+            uvec2 mask = occupancy(p);
+            if ((mask.x|mask.y)==0u) {
+                ivec3 brick = p & ~3;
+                precise vec3 exitAt = (vec3(brick+4*edge)-origin)*inv;
+                float t = min(exitAt.x,min(exitAt.y,exitAt.z));
+                // The integer floor is at most one cell away at a grazing
+                // boundary. Resolve it with the fine DDA's plane equation.
+                ivec3 q = clamp(ivec3(floor(origin+t*d)),brick,brick+3);
+                precise vec3 nearT = (vec3(q+1-edge)-origin)*inv;
+                precise vec3 farT = (vec3(q+edge)-origin)*inv;
+                ivec3 back = ivec3(greaterThan(nearT,vec3(t)));
+                ivec3 forward = ivec3(lessThanEqual(farT,vec3(t)));
+                p = q + (forward-back)*s;
+                h.t = t;
+                precise vec3 crossed = (vec3(p+1-edge)-origin)*inv;
+                h.normal = -vec3(s)*vec3(equal(crossed,vec3(t)));
+                continue;
+            }
+        }
         uvec2 v = voxel(p);
         uint k = kind(v);
         if (k == 0u) break;
@@ -115,7 +147,6 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         vec3 axis = vec3(lessThanEqual(tMax,vec3(t)));
         h.normal = -axis*vec3(s);
         p += ivec3(axis)*s;
-        tMax += axis*abs(inv);
         h.t = t;
     }
     return h;
