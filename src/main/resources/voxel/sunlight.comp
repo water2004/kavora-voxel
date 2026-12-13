@@ -22,12 +22,12 @@ void main() {
         vec3 center = vec3(cell)+.5;
         int tile = lightTile(center);
         if (lights[tile]!=0u) {
-            vec3 allLights = localFlux(data)*1.45;
-            if (lights[tile]>8u) local = allLights;
+            vec3 allLights = spreadLamps(data);
+            if (lights[tile]>uint(LAMP_LIMIT)) local = allLights;
             else {
                 vec3 unused;
                 local = lampRays(center,vec3(0.),true,tile,false,diffuseOnly(),unused,first);
-                float weight = crowdCoverage(tile,center);
+                float weight = crowdCoverage(tile,center,LAMP_LIMIT);
                 local = mix(local,allLights,weight);
                 first *= 1.-weight;
             }

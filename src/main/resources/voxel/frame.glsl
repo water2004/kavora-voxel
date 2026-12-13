@@ -7,7 +7,7 @@ layout(std430,binding=2) readonly buffer World {
     uvec2 cells[1048576];
     Optical palette[32768];
     int bricks[16384]; // flat water layers (0 = air), -1 = requires cell lookups
-    uint lights[20480];
+    uint lights[2048*26]; // 8³ tiles, two header words and 24 emitter positions
     uint precipitation[8192];
 };
 layout(std140,binding=3) uniform Camera {

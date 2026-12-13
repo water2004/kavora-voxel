@@ -42,7 +42,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
             vec3 previous = energy(lobes[3*gridIndex(old)+face][int(n[face]<0.)]);
             ambient = mix(ambient,previous,gridCoverage(old));
         }
-        vec3 flux = ambient+lampEstimate(adjacent,outside);
+        vec3 flux = ambient+lampIrradiance(adjacent,outside,n);
         float cosine = max(0.,dot(n,lightDir));
         if (cosine>.0 && open>.0) {
             ivec3 q = adjacent-gridBase();

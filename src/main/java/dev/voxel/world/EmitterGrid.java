@@ -9,13 +9,15 @@ import java.util.function.BiConsumer;
 
 /**
  * Each 4³ brick provides one GPU traversal summary plus a CPU mask of light
- * sources. Eight nearby sources per receiver tile are resolved geometrically.
- * Crowded tiles keep the all-emitter light field.
+ * sources. A receiver tile gets up to eight detailed area-light tests and
+ * up to 24 point visibility queries per probe. Beyond that, all emitters
+ * contribute through the propagated light field.
  */
 final class EmitterGrid {
     private static final int BRICKS = 256 * 64;
     private static final int TILES = 16 * 8 * 16;
-    private static final int LANES = 8;
+    private static final int DETAIL_LIMIT = 8;
+    private static final int LANES = 24;
     private static final int TILE_WORDS = LANES + 2;
     static final int BYTES = BRICKS * 4 + TILES * TILE_WORDS * 4;
     private static final int START = VoxelWorld.CELL_BYTES + OpticalPalette.BYTES;
@@ -107,7 +109,7 @@ final class EmitterGrid {
         // Transition to filtered lighting on the approach to a crowded tile,
         // never switch the set of exact lights at a visible tile boundary.
         for (int t = 0; t < TILES; t++) {
-            if (entries[t*TILE_WORDS] <= LANES/2) continue;
+            if (entries[t*TILE_WORDS] <= DETAIL_LIMIT/2) continue;
             int x = t & 15, z = t >> 4 & 15, y = t >> 8;
             for (int v = -1; v <= 1; v++) {
                 if ((y+v & ~7) != 0) continue;
@@ -169,7 +171,7 @@ final class EmitterGrid {
                                 entries[dst] = LANES + 1;
                                 return;
                             }
-                            entries[dst + 2 + size++] = x | z << 7 | y << 14 | 1 << 20;
+                            entries[dst + 2 + size++] = x | z << 7 | y << 14;
                         }
                         bits &= bits - 1;
                     }

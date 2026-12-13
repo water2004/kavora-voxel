@@ -1,15 +1,18 @@
 #include "finish.glsl"
-// Up to eight analytic sources plus the all-source diffuse transport in
-// LocalLight. Use the representative world cell itself as the shadow endpoint.
+// Resolve isolated emitters against the surface, moderate groups in
+// the shared grid, and unbounded aggregates through LocalLight.
+const int TILE_WORDS = lights.length()/2048;
+const int LAMP_LIMIT = TILE_WORDS-2;
+const int DETAIL_LIMIT = 8;
 int lightTile(vec3 p) {
     ivec3 t = clamp(ivec3(floor(p)),ivec3(0),extent-1)>>3;
-    return 10*(t.x+16*(t.z+16*t.y));
+    return TILE_WORDS*(t.x+16*(t.z+16*t.y));
 }
 
-float crowdCoverage(int tile,vec3 p) {
+float crowdCoverage(int tile,vec3 p,int budget) {
     uint mask = lights[tile+1];
     if (mask==0u) return 0.;
-    if (lights[tile]>8u) return 1.;
+    if (lights[tile]>uint(budget)) return 1.;
     vec3 local = fract(p*.125)*8.-4.;
     float weight = 0.;
     while (mask!=0u) {
@@ -19,8 +22,8 @@ float crowdCoverage(int tile,vec3 p) {
         vec3 v = max(abs(local-8.*delta)-4.,vec3(0.));
         float dist2 = dot(v,v);
         if (dist2>=25.) continue;
-        int other = tile+10*int(dot(delta,vec3(1.,256.,16.)));
-        float density = smoothstep(4.,9.,float(lights[other]));
+        int other = tile+TILE_WORDS*int(dot(delta,vec3(1.,256.,16.)));
+        float density = smoothstep(.5*float(budget),float(budget+1),float(lights[other]));
         weight = max(weight,density*(1.-smoothstep(0.,25.,dist2)));
     }
     return weight;
@@ -101,9 +104,9 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
     first = vec3(0.);
     specular = vec3(0.);
     vec3 sum = vec3(0.);
-    for (int i=0;i<8;i++) {
+    int count = min(int(lights[tile]),isotropic ? LAMP_LIMIT : DETAIL_LIMIT);
+    for (int i=0;i<count;i++) {
         uint encoded = lights[tile+2+i];
-        if (encoded==0u) break;
         ivec3 cell = ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
         uvec2 emitter = voxel(cell);
         float e = emission(emitter);
@@ -135,7 +138,7 @@ vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area,Highligh
     if (coverage<=0.) return estimate;
     vec3 origin = p+.026*n;
     int tile = lightTile(origin);
-    float detail = coverage*(1.-crowdCoverage(tile,origin));
+    float detail = coverage*(1.-crowdCoverage(tile,origin,DETAIL_LIMIT));
     if (detail<=0.) return estimate;
     vec3 lit = vec3(0.);
     vec3 unused;

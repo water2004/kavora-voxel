@@ -27,9 +27,27 @@ vec3 energy(uint word) {
     vec3 x = unpackUnorm4x8(word).rgb;
     return x*x*4.;
 }
+// LocalLight attenuates one Manhattan hop by 212/256, then removes
+// three codes from the strongest channel. Invert this recurrence for a
+// soft path-length estimate. Closely packed lights overlap, but an
+// extended sheet must not scale with its count of interior voxels.
+vec3 spreadLamps(uvec2 data) {
+    vec3 color = localFlux(data);
+    float peak = max(color.r,max(color.g,color.b));
+    if (peak<=.0) return vec3(0.);
+    const float decay = 212./256.;
+    const float offset = (3./255.)/(1.-decay);
+    float hops = log((peak+offset)/(1.+offset))/log(decay);
+    float d = .79*hops;
+    float r2 = d*d;
+    float edge = max(0.,1.-r2/196.);
+    float falloff = 2.03*edge*edge/(r2+.9);
+    return color*(falloff/peak);
+}
+
 vec3 lampEstimate(ivec3 cell,uvec2 data) {
     ivec3 q = cell-gridBase();
-    vec3 distant = localFlux(data)*1.4;
+    vec3 distant = spreadLamps(data);
     if (!inGrid(q)) return distant;
     return mix(distant,energy(directCells[gridIndex(q)].y),gridCoverage(q));
 }
@@ -51,7 +69,7 @@ vec3 lampMoment(uvec2 probe) {
 // This preserves unit mean over all normals, including opposed emitters.
 vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
     ivec3 q = cell-gridBase();
-    vec3 distant = localFlux(data)*1.4;
+    vec3 distant = spreadLamps(data);
     if (!inGrid(q)) return distant;
     uvec2 entry = directCells[gridIndex(q)];
     vec3 moment = lampMoment(entry);
