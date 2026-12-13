@@ -56,7 +56,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     visibility = mix(visibility,t.b,clamp((y-128.)/128.,0.,1.));
     visibility = mix(visibility,t.a,clamp((y-256.)/256.,0.,1.));
     visibility = mix(visibility,1.,clamp((y-512.)/512.,0.,1.));
-    float strength = .76*smoothstep(.04,.19,light.y)*(1.-.53*rain);
+    float strength = .87*smoothstep(.04,.085,light.y)*(1.-.53*rain);
     return mix(1.,visibility,strength*weight);
 }
 

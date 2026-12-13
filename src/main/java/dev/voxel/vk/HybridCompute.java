@@ -204,6 +204,9 @@ public final class HybridCompute implements AutoCloseable {
                     case CLOUD_SHADOW -> {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
                     }
+                    case CLOUD_ROWS, CLOUD_COLUMNS -> {
+                        if (skyStride != 0) kernels.run(cmd, pass, sets, 192 * 8, 8);
+                    }
                     case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);

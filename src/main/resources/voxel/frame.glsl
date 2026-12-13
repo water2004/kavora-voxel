@@ -61,6 +61,7 @@ layout(binding=35) uniform sampler2D resolvedTex;
 #define weather solarRain.w
 #define secondsNow positionTime.w
 
+const float CLOUD_PITCH = 8.;
 const float CLOUD_BASE = 960.;
 const float CLOUD_EXTENT = 1024.;
 const vec2 CLOUD_WIND = vec2(8.,3.);
