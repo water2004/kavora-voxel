@@ -65,6 +65,7 @@ public final class VoxelWorld {
     private ClientLevel level;
     private int minX, minY, minZ;
     private long editRevision;
+    private boolean bricksChanged;
 
     public VoxelWorld(DistantTerrain distant) {
         this.distant = distant;
@@ -98,10 +99,11 @@ public final class VoxelWorld {
         return slot(x, y, z);
     }
 
+    public boolean bricksChanged() { return bricksChanged; }
     public boolean bricksReady() { return bricks.ready(); }
 
     public void blockChanged(BlockPos pos, boolean emitter) {
-        if (emitter) bricks.edit(pos.getX() >> 4,pos.getY() >> 4,pos.getZ() >> 4);
+        if (emitter || level.dimension()==Level.NETHER) bricks.edit(pos.getX() >> 4,pos.getY() >> 4,pos.getZ() >> 4);
         if (distant != null) distant.blockChanged(pos);
         rain.invalidate(pos.getX() >> 4, pos.getZ() >> 4);
         int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
@@ -202,7 +204,7 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
-        bricks.flush(level,upload);
+        bricksChanged = bricks.flush(level,upload) || minX!=oldX || minY!=oldY || minZ!=oldZ;
         if (raining) rain.flush(upload);
         emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
@@ -286,6 +288,7 @@ public final class VoxelWorld {
                 changed = true;
             }
         }
+        if (geometry && level.dimension()==Level.NETHER) bricks.occluders(section);
         if (changed) dirty.set(p);
         return changed && edits.get(p) && !reset;
     }

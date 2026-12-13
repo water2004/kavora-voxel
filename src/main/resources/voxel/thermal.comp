@@ -1,0 +1,68 @@
+#include "atmosphere.glsl"
+#include "trace.glsl"
+
+layout(binding=78,rgba16f) uniform writeonly image3D thermalOut;
+
+// Follow a beam through 4 m summaries. Over a partly filled cell its
+// footprint sees a fraction of the exposed surface. A solid cell
+// terminates transport, even if a lake is directly behind it.
+float furnaceRay(vec3 origin,vec3 d) {
+    vec3 p = origin*.25;
+    ivec3 stepDir = ivec3(sign(d));
+    ivec3 cell = ivec3(floor(p+.001*d));
+    vec3 stride = 4./max(abs(d),vec3(.00001));
+    vec3 e = vec3(cell)+max(vec3(0.),vec3(stepDir));
+    vec3 next = abs(e-p)*stride;
+    float t = 0., tr = 1., light = 0.;
+    for (int i=0;i<32;i++) {
+        if (t>=72. || tr<.015) break;
+        uint word = lightBrick(cell);
+        float end = min(next.x,min(next.y,next.z));
+        float fraction = min(1.,(end-t)*.50);
+        bool solid = (word&0x80000000u)!=0u;
+        if ((word&(1u<<30))!=0u) {
+            float top = float((word>>15)&7u)/7.;
+            float inner = float((word>>18)&7u)/7.;
+            // Probes lie at cell corners. A source flush with the
+            // probe's own plane subtends no vertical solid angle.
+            float area = top*smoothstep(0.,3.9,-t*d.y)+inner*smoothstep(-.06,.26,-d.y);
+            // The narrowest vertical falls have no quantized top
+            // footprint, but extend up to four metres through the cell.
+            float column = min(.6,brickCount(word)*.0625);
+            if (inner==0. && top<=.15) area = max(area,column*(solid ? .21 : 1.));
+            float alpha = min(1.,area)*fraction;
+            light += tr*alpha*exp(-.014*t)*(1.-smoothstep(48.,72.,t));
+            tr *= 1.-(solid ? fraction : alpha);
+        } else if (solid) {
+            // A diagonal that only clips a corner should not occlude
+            // the entire bundle. An axial pass through the brick can.
+            tr *= 1.-fraction;
+        } else if (brickLamp(word)==0u) {
+            int solid = bitCount((word>>15u)&255u);
+            tr *= 1.-fraction*.16*float(solid);
+        }
+        ivec3 advance = ivec3(lessThanEqual(next,vec3(end)));
+        cell += advance*stepDir;
+        next += vec3(advance)*stride;
+        t = end;
+    }
+    return light;
+}
+
+void main() {
+    ivec3 p = ivec3(gl_GlobalInvocationID);
+    vec3 center = thermalOrigin()+(vec3(p)+.5)*8.;
+    vec4 sum = vec4(0.);
+    // Equal-solid-angle bands. More samples below the horizon resolve
+    // openings to large lava seas. Normalize each hemisphere separately.
+    for (int i=0;i<32;i++) {
+        bool down = i<24;
+        float mu = down ? -(float(i)+.5)/24. : (float(i-24)+.5)/8.;
+        float angle = 2.39996323*float(i);
+        float k = sqrt(max(0.,1.-mu*mu));
+        vec3 d = vec3(k*cos(angle),mu,k*sin(angle));
+        float light = furnaceRay(center,d);
+        sum += vec4(d,1.)*light*(down ? 1./48. : 1./16.);
+    }
+    imageStore(thermalOut,p,sum);
+}

@@ -11,9 +11,13 @@ uint lightBrick(ivec3 q) {
 uint brickLamp(uint packed) { return packed&32767u; }
 float brickCount(uint packed) { return 1.+float((packed>>21)&63u); }
 vec3 brickPosition(uint packed) {
+    if (inNether && (packed&(1u<<30))!=0u) return vec3(2.);
     return vec3((uvec3(packed)>>uvec3(15,19,17))&3u)+.5;
 }
-bool lavaBrick(uint packed) { return (packed&(1u<<30))!=0u; }
+bool lavaBrick(uint packed) {
+    // In the Nether the area flag can also describe lava behind a lamp.
+    return (packed&(1u<<30))!=0u && (palette[brickLamp(packed)].info.z&(1u<<26))!=0u;
+}
 
 // The vertex light still constrains visibility beyond the fine field.
 // Reconstruct its hue and characteristic size from nearby emitters.

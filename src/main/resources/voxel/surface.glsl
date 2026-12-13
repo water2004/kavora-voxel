@@ -74,6 +74,15 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 ambient = mix(exteriorSky(n,open),indirect,proximity)*ao;
     vec3 localSpec = vec3(0.);
     vec3 local = secondaryRay ? light.rgb : localRadiance(p,n,light.rgb,proximity,true,h,localSpec);
+    if (inNether) {
+        // The fine quadrature already accounts for panels and individual
+        // lava hits. Only fill its outer fringe and the coarser region.
+        float coarse = 1.-gridCoverage(ivec3(floor(p))-gridBase());
+        if (coarse>.0) {
+            vec3 heat = thermalIrradiance(p,n);
+            ambient += coarse*ao*max(vec3(0.),heat-local);
+        }
+    }
     vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
     return Lighting(irradiance+vec3(.0035),ambient,specular+localSpec);

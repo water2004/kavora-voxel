@@ -108,6 +108,8 @@ void main() {
     if (inNether) {
         vec4 medium = cinderAir(p,world);
         vec3 field = .052*scatteredAt(cell,ray,0.,.18)+.13*lampScatter(p,v,ray,.18);
+        float coarse = 1.-gridCoverage(cell-gridBase());
+        if (coarse>.0) field = mix(field,max(field,.052*thermalScatter(p,ray,.18)),coarse);
         imageStore(fogAtlas,index,vec4(medium.rgb+field,medium.w*(b-a)));
         return;
     }

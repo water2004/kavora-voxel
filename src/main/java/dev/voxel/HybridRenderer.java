@@ -320,7 +320,7 @@ public final class HybridRenderer {
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skybox, skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
+                ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
         if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;

@@ -1,7 +1,6 @@
 // Axial rectangle emitters on the same 16³ section lattice as the
 // receivers. XYZ base, two extents, and an oriented normal fit in 31 bits.
 const int LAVA_STRIDE = patches.length()/256;
-const vec3 MOLTEN = vec3(1.92,.42,.048);
 
 int lavaList(ivec3 cell) {
     ivec3 section = cell>>4;

@@ -33,6 +33,7 @@ float lampFalloff(float d) {
 }
 
 #include "light_bricks.glsl"
+#include "thermal.glsl"
 #include "field.glsl"
 
 struct Hit {

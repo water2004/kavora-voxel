@@ -32,6 +32,7 @@ final class LightBricks {
     private final int[] result = new int[STRIDE], priority = new int[STRIDE];
     private final BitSet occupied = new BitSet(COUNT), dirty = new BitSet(COUNT);
     private final BitSet pending = new BitSet(COUNT), edits = new BitSet(COUNT);
+    private long molten;
     private int minX, minY, minZ, cursor;
     private boolean first = true;
 
@@ -102,6 +103,7 @@ final class LightBricks {
         if (id == 0) return;
         int i = (j >> 2 & 3) | (j >> 4 & 12) | (j >> 6 & 48);
         int loc = (j & 3) | (j >> 2 & 12) | (j >> 4 & 48);
+        if (lava) molten |= 1L << i;
         int rank = intensity + (lava ? 0 : 16);
         if (rank > priority[i]) {
             priority[i] = rank;
@@ -112,8 +114,53 @@ final class LightBricks {
     }
 
     void beginPage() {
+        molten = 0;
         Arrays.fill(result,0);
         Arrays.fill(priority,0);
+    }
+
+    // Sample eight octants per 4 m cell for long, diffuse thermal paths.
+    // Only cells without emitters have a spare position/count field.
+    // Emitting cells retain just the majority bit for coarse occlusion.
+    void occluders(LevelChunkSection section) {
+        if (section == null || section.hasOnlyAir()) return;
+        for (int i=0;i<64;i++) {
+            int x = (i&3)<<2, z = i&12, y = (i>>4)<<2;
+            int mask = 0;
+            for (int k=0;k<8;k++) {
+                // Stratify each axis over all four coordinates. Always
+                // sampling even coordinates misses entire one-block floors.
+                int a = k&1, b = k>>2, c = k>>1 & 1;
+                int dx = a*2 + (b^c), dy = b*2 + (a^c), dz = c*2 + (a^b);
+                if (section.getBlockState(x+dx,y+dy,z+dz).isSolidRender()) mask |= 1 << k;
+            }
+            if (priority[i]==0) result[i] |= mask<<15;
+            else if ((molten & (1L<<i)) != 0) {
+                // Thermal transport needs lava even in a page dominated
+                // by a single brighter lamp or a submerged magma block.
+                // Keep that lamp's ID and population, trading its precise
+                // position for two projected lava coverages (3 bits each).
+                int area = (result[i]>>21 & 63)==63 ? 7 : projectedLava(section,x,y,z);
+                result[i] = result[i] & ~(63<<15) | (area<<15) | 1<<30;
+            }
+            if (Integer.bitCount(mask)>=4) result[i] |= 1<<31;
+        }
+    }
+
+    private static int projectedLava(LevelChunkSection section, int x, int y, int z) {
+        int top = 0, lower = 0;
+        for (int k=0;k<16;k++) {
+            for (int h=3;h>=0;h--) {
+                var block = section.getBlockState(x+(k&3),y+h,z+(k>>2));
+                if (block.is(Blocks.LAVA)) {
+                    if (h==3) top++;
+                    else lower++;
+                    break;
+                }
+                if (block.isSolidRender()) break;
+            }
+        }
+        return (top*7+8)/16 | ((lower*7+8)/16)<<3;
     }
 
     // Reuse the exact state and biome reads of the near capture.
@@ -162,6 +209,7 @@ final class LightBricks {
             }
         }
         if (volcanic) {
+            occluders(section);
             for (int i=0;i<64;i++) {
                 var biome = section.getNoiseBiome(i & 3,i>>4,i>>2 & 3);
                 result[i] |= VoxelWorld.volcanicBiome(biome) << 27;
@@ -182,7 +230,7 @@ final class LightBricks {
         dirty.set(p);
     }
 
-    void flush(ClientLevel level, BiConsumer<Integer,ByteBuffer> upload) {
+    boolean flush(ClientLevel level, BiConsumer<Integer,ByteBuffer> upload) {
         long until = System.nanoTime()+650_000;
         int steps = 0;
         while (!ready()) {
@@ -202,6 +250,7 @@ final class LightBricks {
             dirty.set(0,COUNT);
             first = false;
         }
+        boolean changed = !dirty.isEmpty();
         for (int p=dirty.nextSetBit(0); p>=0;) {
             int end = dirty.nextClearBit(p);
             int offset = p * BYTES_PER_PAGE;
@@ -209,5 +258,6 @@ final class LightBricks {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
+        return changed;
     }
 }

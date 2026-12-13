@@ -159,7 +159,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          Skybox skybox, int skyStride, float lightAngle, int weatherRadius) {
+                          Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, int weatherRadius) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -228,6 +228,10 @@ public final class HybridCompute implements AutoCloseable {
                             ridgeAngle = lightAngle;
                         }
                     }
+                    case THERMAL -> {
+                        if (skybox == Skybox.NONE && (atmosphereDirty || bricksChanged))
+                            kernels.run(cmd, pass, sets, 40, 16, 40);
+                    }
                     case SHADOW -> {
                         if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
                     }
@@ -287,7 +291,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 78);
+        var sets = kernels.descriptors(s, 80);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -361,6 +365,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 72, 192, 192, hdr, linear);
         create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
         create(cmd, s, 76, 512, 1024, VK_FORMAT_R32_UINT, nearest);    // rain slopes and their time derivative
+        create(cmd, s, 78, 40, 16, 40, hdr, linear);                // broad thermal field
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);
