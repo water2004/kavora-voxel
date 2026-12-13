@@ -1,36 +1,16 @@
 #include "sky.glsl"
-#include "trace.glsl"
 
-// A negative alpha identifies a sky sample. Otherwise store mean incident radiance
-// along a segment, before applying its analytical transmittance at full resolution.
+// Trace only sky footprints. At a silhouette a single sky texel in
+// the 2x2 block is sufficient to request background radiance.
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,imageSize(volumeImage)))) return;
     vec2 uv = (vec2(p)+.5)/vec2(imageSize(volumeImage));
-    float depth = textureLod(depthTex,uv,0.).r;
-    vec3 pos = reconstruct(uv,depth);
-    vec3 ray = normalize(pos);
-    if (depth <= 0.) {
-        imageStore(volumeImage,p,vec4(renderSky(ray,solar,positionTime.xyz,secondsNow,weather),-1.));
+    vec4 depths = textureGather(depthTex,(vec2(p)*2.+1.)/vec2(screen),0);
+    if (all(greaterThan(depths,vec4(0.)))) {
+        imageStore(volumeImage,p,vec4(0.));
         return;
     }
-
-    float dist = min(length(pos),64.);
-    float occlusion = 0.;
-    vec3 lamps = vec3(0.);
-    vec3 dir = solar.y<0. ? -solar : solar;
-    float jitter = noise(vec2(p));
-    for (int i=0;i<6;i++) {
-        vec3 q = eye+ray*((float(i)+jitter)*(dist/6.));
-        uvec2 sampleV = atPoint(q);
-        float open = kind(sampleV)==0u ? 1. : skyAccess(sampleV);
-        lamps += lampEstimate(ivec3(floor(q)),sampleV)+scatteredAt(ivec3(floor(q)),ray,open,.45);
-        if (open>.01)
-            occlusion += open*luminance(visibilityAt(q,dir,12));
-    }
-    float cosTheta = dot(ray, dir);
-    float g = .62;
-    float phase = (1.-g*g)*pow(max(.1,1.+g*g-2.*g*cosTheta),-1.5);
-    vec3 fog = lamps*.9 + (sunColor(solar,weather)+moonColor())*occlusion*(.15*phase);
-    imageStore(volumeImage,p,vec4(fog/6.,dist));
+    vec3 ray = normalize(reconstruct(uv,1.));
+    imageStore(volumeImage,p,vec4(renderSky(ray,solar,positionTime.xyz,secondsNow,weather),1.));
 }

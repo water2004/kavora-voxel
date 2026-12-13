@@ -1,0 +1,68 @@
+#include "sky.glsl"
+#include "trace.glsl"
+#include "fog.glsl"
+
+float hg(float mu,float g) {
+    float x = inversesqrt(max(.001,1.+g*g-2.*g*mu));
+    // E/pi in the directional beam. Fold pi into the normalized phase.
+    return .25*(1.-g*g)*x*x*x;
+}
+
+// Low-frequency world-locked moist air near the condensation layer.
+// Voxel data contains a habitat estimate at quart-biome resolution.
+float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
+    float h = world.y-64.;
+    float exposure = mix(.14,1.,smoothstep(.0,.46,open));
+    float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.26-.26*smoothstep(.07,.30,solar.y));
+    morning *= smoothstep(-.19,.04,solar.y);
+    float wet = max(morning,.82*weather);
+    float humidity = mix(.43,float((v.x>>16)&255u)/255.,nearby);
+    float mist = 0.;
+    if (wet>.01) {
+        vec2 p = world.xz-vec2(.31,.13)*secondsNow;
+        float fogbank = cloudNoise(vec3(p.x,0,p.y)/128.,512,false);
+        float curl = cloudNoise(vec3(p.x,h*1.4,p.y)/32.,2048,true);
+        float mask = smoothstep(.12,.86,mix(fogbank,curl,.27));
+        float height = exp(-abs(h)/(h>0. ? 18. : 8.));
+        float woodland = smoothstep(.46,.68,humidity)*smoothstep(2.,11.,h);
+        mist = .025*wet*humidity*height*(.17+.92*mask)*(1.+1.65*woodland);
+    }
+    return .00072 + exposure*(.0035*weather+mist);
+}
+
+void main() {
+    ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(index,imageSize(fogAtlas)))) return;
+    ivec2 columns = fogCells();
+    ivec2 tile = index/columns;
+    int i = tile.x+tile.y*8;
+    vec2 uv = (vec2(index-tile*columns)+.5)/vec2(columns);
+    vec3 ray = normalize(reconstruct(uv,1.));
+    float a = fogRange(float(i)), b = fogRange(float(i+1));
+    vec3 rel = ray*(.5*(a+b));
+    vec3 p = eye+rel;
+    vec3 world = positionTime.xyz+rel;
+    ivec3 cell = ivec3(floor(p));
+    uvec2 v = voxel(cell);
+    uint type = kind(v);
+    if (type==2u || type==3u) {
+        imageStore(fogAtlas,index,vec4(0.));
+        return;
+    }
+    float nearby = type==0u ? 0. : coverage(p);
+    float open = mix(1.,skyAccess(v),nearby);
+    float extinction = extinctionAt(world,v,nearby,open);
+    float g = .45;
+    vec3 lightDir = solar.y<0. ? -solar : solar;
+    vec3 trans = vec3(open);
+    if (open>.01) {
+        if (nearby>0.) trans = mix(trans,visibilityAt(p,lightDir,32),nearby);
+    } else trans = vec3(0.);
+    vec3 beam = solar.y<0. ? moonColor() : sunColor(solar,weather);
+    float mu = dot(ray,lightDir);
+    float lobe = mix(hg(mu,g),hg(mu,.83),.18);
+    float beamPath = exp(-max(0.,extinction-.001)*12./max(.075,lightDir.y));
+    vec3 radiance = (lobe*beamPath)*beam*trans;
+    radiance += scatteredAt(cell,ray,open,g)+lampEstimate(cell,v);
+    imageStore(fogAtlas,index,vec4(.91*radiance,extinction*(b-a)));
+}

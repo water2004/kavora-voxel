@@ -178,6 +178,8 @@ public final class HybridCompute implements AutoCloseable {
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
                     case HIZ -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     case SUNLIGHT, IRRADIANCE, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
+                    case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
+                    case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case VOLUME -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     default -> kernels.run(cmd, pass, sets, width, height);
                 }
@@ -208,7 +210,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 42);
+        var sets = kernels.descriptors(s, 44);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -263,6 +265,8 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 36, (w+3)/4, (h+3)/4, hdr, linear);             // bloom source
         create(cmd, s, 38, ((w+63)/64)*8, ((h+63)/64)*12, hdr, linear); // 1/8 through 1/64
         create(cmd, s, 40, (w+3)/4, (h+3)/4, hdr, linear);             // glare
+        // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
+        create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 /** Execution order is also the order of the timestamp columns. */
 enum Pass {
     HIZ, TRANSMITTANCE, MULTISCATTER, SKYVIEW, SUNLIGHT, IRRADIANCE, FILTER,
-    ENVIRONMENT, WIND_ROWS, WIND_COLUMNS, VOLUME, LIGHTING, WATER,
+    ENVIRONMENT, WIND_ROWS, WIND_COLUMNS, FROXEL, INTEGRATE, VOLUME, LIGHTING, WATER,
     TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
 
     static final Pass[] ORDER = values();

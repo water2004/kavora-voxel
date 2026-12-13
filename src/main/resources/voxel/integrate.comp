@@ -1,0 +1,20 @@
+#include "fog.glsl"
+
+// Each invocation owns an entire column. RGB = accumulated in-scatter,
+// alpha = remaining transmittance. The initial per-slice source function
+// is constant over the interval, not multiplied by the far-edge opacity.
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 cellsXY = fogCells();
+    if (any(greaterThanEqual(p,cellsXY))) return;
+    vec3 L = vec3(0.);
+    float T = 1.;
+    for (int i=0;i<fogSteps;i++) {
+        ivec2 q = p+cellsXY*fogTile(i);
+        vec4 medium = imageLoad(fogAtlas,q);
+        float tr = exp(-medium.w);
+        L += T*(1.-tr)*medium.rgb;
+        T *= tr;
+        imageStore(fogAtlas,q,vec4(L,T));
+    }
+}

@@ -1,5 +1,6 @@
 #include "waves.glsl"
 #include "sky.glsl"
+#include "fog.glsl"
 #include "trace.glsl"
 #include "geometry.glsl"
 #include "surface.glsl"
@@ -131,24 +132,9 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     return reflected+bed+(1.-fresnel)*scatter;
 }
 
-// Cross-bilateral reconstruction prevents bright sky leaking into branch silhouettes.
-vec3 volumeAt(vec2 uv,float distanceToSurface,vec3 ray) {
-    vec2 p = uv*textureSize(volumeTex,0)-.5;
-    vec2 f = fract(p);
-    vec3 sum = vec3(0.);
-    float weight = 0.;
-    for (int i=0;i<4;i++) {
-        ivec2 delta = ivec2(i&1,i>>1);
-        ivec2 id = clamp(ivec2(floor(p))+delta,ivec2(0),textureSize(volumeTex,0)-1);
-        vec4 v = texelFetch(volumeTex,id,0);
-        if ((v.w<0.) != (distanceToSurface<0.)) continue;
-        vec2 bilinear = mix(1.-f,f,vec2(delta));
-        float w = bilinear.x*bilinear.y / (1.+abs(v.w-min(distanceToSurface,64.)));
-        sum += v.rgb*w;
-        weight += w;
-    }
-    if (weight>1e-6) return sum/weight;
-    return distanceToSurface<0. ? fastSky(ray,solar,weather) : diffuseSky();
+vec3 background(vec2 uv,vec3 ray) {
+    vec4 sky = textureLod(volumeTex,uv,0.);
+    return sky.w>.0005 ? sky.rgb/sky.w : fastSky(ray,solar,weather);
 }
 
 void main() {
@@ -159,8 +145,10 @@ void main() {
     vec3 pos = reconstruct(uv,z);
     float dist = length(pos);
     vec3 ray = pos/dist;
+    vec4 mist = fogAt(uv,z<=0. ? 124. : dist);
     if (z<=0.) {
-        imageStore(lightImage,p,vec4(volumeAt(uv,-1.,ray),-1.));
+        vec3 sky = background(uv,ray)*mist.a+mist.rgb;
+        imageStore(lightImage,p,vec4(sky,-1.));
         return;
     }
 
@@ -206,13 +194,10 @@ void main() {
         return;
     }
 
-    float dawn = exp(-12.*abs(solar.y));
-    float density = .0014+.007*weather+.004*dawn;
-    float tau = min(dist,75.)*density*exp(-.013*max(0.,positionTime.y+pos.y*.5-67.));
-    hdr = mix(hdr,volumeAt(uv,dist,ray),1.-exp(-tau));
     float horizontal = length(pos.xz);
     float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
     hdr = airPerspective(hdr,ray,dist);
     if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
+    hdr = hdr*mist.a+mist.rgb;
     imageStore(lightImage,p,vec4(hdr,water ? 2.+parallax : 1.));
 }

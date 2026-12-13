@@ -3,6 +3,10 @@ package dev.voxel.world;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.Holder;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -21,7 +25,8 @@ import java.util.function.BiConsumer;
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 carries the type (high byte) and palette index (low 15 bits). Word 1 is 0xSEBBGGRR sky, emission and local light.
+ * Word 0 carries type (high byte), mist affinity (bits 16..23) and palette index (low 15 bits).
+ * Word 1 is 0xSEBBGGRR sky, emission and local light.
  * Type zero denotes unknown data, distinct from loaded air.
  */
 public final class VoxelWorld {
@@ -50,6 +55,7 @@ public final class VoxelWorld {
     private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
     private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(CELL_BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer uploadWords = uploadBytes.asIntBuffer();
+    private final int[] climate = new int[64];
     private final int[] skyRow = new int[256];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
     private ClientLevel level;
@@ -170,6 +176,18 @@ public final class VoxelWorld {
         emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
 
+    // Artistic condensation potential. Biome tags also cover modded worlds
+    // that participate in the corresponding vanilla climate families.
+    private static int mistAffinity(Holder<Biome> biome) {
+        if (!biome.value().hasPrecipitation()) return 12;
+        if (biome.is(Biomes.SWAMP) || biome.is(Biomes.MANGROVE_SWAMP)) return 255;
+        if (biome.is(BiomeTags.IS_JUNGLE) || biome.is(Biomes.LUSH_CAVES)) return 233;
+        if (biome.is(BiomeTags.IS_RIVER)) return 185;
+        if (biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_TAIGA)) return 174;
+        if (biome.is(BiomeTags.IS_OCEAN)) return 94;
+        return 109;
+    }
+
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
         boolean reset = reload.get(p);
         int start = p * 4096;
@@ -186,6 +204,12 @@ public final class VoxelWorld {
                 ? page.chunk.getSection(sectionIndex) : null;
         boolean empty = section == null || section.hasOnlyAir();
         boolean geometry = reset || edits.get(p);
+        if (geometry) {
+            for (int i = 0; i < 64; i++) {
+                int mist = section == null ? 109 : mistAffinity(section.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3));
+                climate[i] = mist << 16;
+            }
+        }
         boolean changed = false;
         if (page.sky == null) {
             for (int i = 0; i < 256; i++) {
@@ -202,6 +226,7 @@ public final class VoxelWorld {
             if (geometry) {
                 var state = empty ? null : section.getBlockState(x, y, z);
                 int material = empty ? BlockOptics.AIR << 24 : optics.material(state);
+                material |= climate[(x >> 2) | (z & 12) | (y & 12) << 2];
                 int emission = empty ? 0 : state.getLightEmission();
                 packed = skyValue << 28 | emission << 24 | (reset ? 0 : current & 0xffffff);
                 if (reset || material != cells[2 * i] || (current >>> 24 & 15) != emission) {
