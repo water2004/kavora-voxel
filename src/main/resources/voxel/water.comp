@@ -5,6 +5,7 @@
 #include "geometry.glsl"
 #include "surface.glsl"
 #include "reflection.glsl"
+#include "glass.glsl"
 
 // Project the pixel onto the horizontal wave field. Filter more strongly
 // along the long direction, retaining cross-wave detail at grazing angles.
@@ -152,7 +153,8 @@ void main() {
         return;
     }
 
-    bool translucent = z>texelFetch(solidDepth,p,0).r;
+    float opaqueZ = texelFetch(solidDepth,p,0).r;
+    bool translucent = z>opaqueZ;
     vec4 base = texelFetch(scene,p,0);
     vec4 data = translucent ? texelFetch(translucentMaterial,p,0) : texelFetch(solidMaterial,p,0);
     int id = hasMaterials && (translucent || base.a<.98) ? surfaceId(data) : 0;
@@ -166,15 +168,40 @@ void main() {
     vec3 q = eye + pos;
     bool water = false;
     float parallax = 1.;
+    vec3 transmissionToEye = vec3(1.);
+    vec3 paneLight = vec3(0.);
+    bool throughPane = translucent && (id==4 || id==5 || id==6);
+    bool openSky = false;
     if (translucent) {
         vec3 n = id!=0 ? decodeNormal(data.xy) : surfaceNormal(depthTex,p,pos);
         bool sourcePlane = abs(fract(q.y)-8./9.)<.022;
         water = id!=0 ? id==14 : (n.y>.86 && kind(atPoint(q-.07*n))==3u) ||
                 (coverage(q)<.01 && (sourcePlane || (n.y>.86 && base.b>base.r*1.18)));
+        if (throughPane) {
+            float behind = opaqueZ<=0. ? 1e4 : length(reconstruct(uv,opaqueZ));
+            Pane pane = panePath(pos,ray,n,id,base,behind-dist);
+            transmissionToEye = pane.transmittance;
+            // Subtract the foreground in-scatter from the transmitted
+            // path before applying the pane. Add it once on the eye side.
+            vec3 air = airPerspective(vec3(0.),ray,dist);
+            vec3 nearPath = airPerspective(pane.radiance,ray,dist);
+            paneLight = mist.rgb*(1.-pane.transmittance)+mist.a*(nearPath-pane.transmittance*air);
+            water = pane.water>0.;
+            openSky = !water && opaqueZ<=0.;
+            dist = water ? dist+pane.water : behind;
+            pos = ray*dist;
+            q = eye+pos;
+            n = vec3(0.,1.,0.);
+            mist = fogAt(uv,dist);
+            if (openSky) {
+                vec4 env = environment(ray);
+                hdr = env.rgb+env.a*(skyDiscs(ray,solar,weather)+nightDetails(ray,solar,weather));
+            }
+        }
         if (water) {
             uvec2 above = atPoint(q+vec3(0,.4,0));
             hdr = waterSurface(pos,ray,dist,kind(above)==0u ? 1. : skyAccess(above),n,parallax);
-        } else {
+        } else if (!throughPane) {
             // Composite one thin transmitting surface over the lit opaque background.
             vec3 background = texelFetch(solidColor,p,0).rgb;
             if (texelFetch(solidDepth,p,0).r<=0.) hdr = fastSky(ray,solar,weather);
@@ -196,8 +223,17 @@ void main() {
 
     float horizontal = length(pos.xz);
     float edge = smoothstep(.64,.96,horizontal/max(48.,deltaFar.w));
-    hdr = airPerspective(hdr,ray,dist);
-    if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
-    hdr = hdr*mist.a+mist.rgb;
-    imageStore(lightImage,p,vec4(hdr,water ? 2.+parallax : 1.));
+    if (!openSky) {
+        hdr = airPerspective(hdr,ray,dist);
+        if (edge>0.) hdr = mix(hdr,skyAir(ray,solar,weather),edge);
+    }
+    vec3 transmitted = (hdr*mist.a+mist.rgb)*transmissionToEye;
+    float endpoint = water ? 2.+parallax : 1.;
+    if (throughPane) {
+        // Narrow bright frames and dominant reflections remain attached to
+        // the pane. Clear patches follow the transmitted receiver instead.
+        bool anchor = base.a>.65 || luminance(paneLight)>luminance(transmitted);
+        endpoint = anchor ? 4. : openSky ? 8192. : 5.+min(dist,4096.);
+    }
+    imageStore(lightImage,p,vec4(transmitted+paneLight,endpoint));
 }

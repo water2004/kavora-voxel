@@ -30,7 +30,8 @@ void main() {
     // History lives at unjittered output centres. Cancel the two raster
     // sample offsets before evaluating velocity or filtering the old image.
     vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),texelFetch(depthTex,p,0).r);
-    bool sky = current.w<0.;
+    bool sky = current.w<0. || current.w>=8192.;
+    if (!sky && current.w>=5.) pos = normalize(pos)*max(.01,current.w-5.);
     bool liquid = current.w>1.5;
     vec3 before = sky ? pos : pos+deltaFar.xyz;
     float optical = 1.;
