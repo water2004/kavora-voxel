@@ -30,7 +30,10 @@ enum Scene {
     TORCH(18000),
     REMOVED(18000),
     RAIN(-414, 65, -448, 156, 2, 8400),
-    MOTION(-414, 65, -448, 134, 2, 8400);
+    MOTION(-414, 65, -448, 134, 2, 8400),
+    SHORE(-402, 64, -366, 110, 3, 11935),
+    SHOREPAN(-402, 64, -366, 94, 3, 11935),
+    OCEAN(6, 64, -76, -78, 3, 23500);
 
     final double x, y, z;
     final float yaw, pitch;

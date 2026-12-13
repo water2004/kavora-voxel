@@ -134,18 +134,23 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         PENDING.incrementAndGet();
-        String file = scene == Scene.MOTION ? String.format(Locale.ROOT, "motion-%03d.png", motion) : name + ".png";
+        boolean sequence = scene == Scene.MOTION || scene == Scene.SHOREPAN;
+        String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
         Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
             LOG.info("Voxel capture {}", result.getString());
             PENDING.decrementAndGet();
         });
-        if (scene == Scene.MOTION && ++motion < 60) {
+        if (sequence && ++motion < 60) {
             float t = motion / 59f;
-            mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
+            if (scene == Scene.SHOREPAN) {
+                mc.player.snapTo(scene.x, scene.y, scene.z, scene.yaw + 24 * t, scene.pitch);
+            } else {
+                mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
+            }
             return;
         }
         index++;
-        stableFrames = readyTicks = 0;
+        stableFrames = readyTicks = motion = 0;
         preparing = null;
         lastStep = System.nanoTime();
     }
