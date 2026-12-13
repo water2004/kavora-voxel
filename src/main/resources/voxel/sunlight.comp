@@ -21,9 +21,12 @@ void main() {
         vec3 center = vec3(cell)+.5;
         int tile = lightTile(center);
         if (lights[tile]!=0u) {
-            local = lampRays(center,vec3(0.),true,tile,false);
-            float density = crowdCoverage(tile,center);
-            local = mix(local,max(.7*local,localFlux(data)*1.45),density);
+            vec3 allLights = localFlux(data)*1.45;
+            if (lights[tile]>8u) local = allLights;
+            else {
+                local = lampRays(center,vec3(0.),true,tile,false);
+                local = mix(local,allLights,crowdCoverage(tile,center));
+            }
         }
     }
     lamps[gridIndex(q)] = packEnergy(local);

@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.function.BiConsumer;
 
 /**
@@ -22,7 +23,11 @@ final class EmitterGrid {
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer words = data.asIntBuffer();
     private final long[] masks = new long[128];
-    private final float[] scores = new float[TILES * LANES];
+    private static final int[] STEPS = {0, -1, 1, -2, 2};
+    private final BitSet emitting = new BitSet(BRICKS);
+    private final int[] rows = new int[128];
+    private final int[] occupied = new int[TILES];
+    private final int[] physical = new int[BRICKS];
     private final int[] entries = new int[TILES * TILE_WORDS];
     private final int[] cells;
     private boolean initial = true, rebuild = true;
@@ -33,7 +38,10 @@ final class EmitterGrid {
 
     void capture(int page, boolean empty, BiConsumer<Integer, ByteBuffer> upload) {
         Arrays.fill(masks, 0);
-        if (!empty) {
+        if (empty) {
+            // Unloaded is not transparent air. Force the fine lookup to see its sentinel.
+            for (int i = 0; i < masks.length; i += 2) masks[i] = -1L;
+        } else {
             for (int i = 0; i < 4096; i++) {
                 int src = 2 * (page * 4096 + i);
                 int type = cells[src] >>> 24;
@@ -54,39 +62,45 @@ final class EmitterGrid {
             if (masks[i] == data.getLong(offset)) continue;
             data.putLong(offset, masks[i]);
             changed = true;
-            if ((i & 1) != 0) rebuild = true;
+            if ((i & 1) != 0) {
+                rebuild = true;
+                emitting.set(offset / 16, masks[i] != 0);
+            }
         }
         if (!initial && changed) upload.accept(START + start, data.slice(start, 1024));
     }
 
     void flush(int minX, int minY, int minZ, boolean moved, BiConsumer<Integer, ByteBuffer> upload) {
         if (!rebuild && !moved) return;
-        Arrays.fill(scores, 0);
+        Arrays.fill(occupied, 0);
         Arrays.fill(entries, 0);
-        for (int b = 0; b < BRICKS; b++) {
-            long mask = data.getLong(16 * b + 8);
-            if (mask == 0) continue;
+        boolean sparse = emitting.cardinality() < 192;
+        Arrays.fill(rows, sparse ? 0 : 65535);
+        for (int b = emitting.nextSetBit(0); b >= 0; b = emitting.nextSetBit(b+1)) {
             int page = b >> 6;
             int x = ((page & 7) * 16 - minX & 127) + (b & 3) * 4;
             int z = ((page >> 3 & 7) * 16 - minZ & 127) + (b >> 2 & 3) * 4;
             int y = ((page >> 6) * 16 - minY & 63) + (b >> 4 & 3) * 4;
-            int count = Long.bitCount(mask);
-            // Coalesce a connected-looking luminous patch (e.g. lava) for direct
-            // sampling. Indirect propagation still sees every emitting cell.
-            while (mask != 0) {
-                int bit = Long.numberOfTrailingZeros(mask);
-                int u = bit & 3, w = bit >> 2 & 3, v = bit >> 4;
-                int src = page * 4096 + (x & 15) + u + ((z & 15) + w) * 16 + ((y & 15) + v) * 256;
-                int level = cells[src * 2 + 1] >> 24 & 15;
-                insert(x + u, y + v, z + w, level, count > 4 ? count : 1);
-                if (count > 4) break;
-                mask &= mask - 1;
+            int tile = (x >> 3) | (z >> 3) << 4 | (y >> 3) << 8;
+            int sub = (x >> 2 & 1) | (z >> 2 & 1) << 1 | (y >> 2 & 1) << 2;
+            if (sparse && occupied[tile] == 0) {
+                int pattern = (31 << (x >> 3)) >> 2 & 65535;
+                for (int sy = Math.max(0, (y>>3)-2); sy <= Math.min(7, (y>>3)+2); sy++) {
+                    for (int sz = Math.max(0, (z>>3)-2); sz <= Math.min(15, (z>>3)+2); sz++) {
+                        rows[16*sy+sz] |= pattern;
+                    }
+                }
             }
+            occupied[tile] |= 1 << sub;
+            physical[tile * 8 + sub] = b;
+        }
+        for (int row = 0; row < rows.length; row++) {
+            for (int bits = rows[row]; bits != 0; bits &= bits-1) gather(16*row+Integer.numberOfTrailingZeros(bits));
         }
         // Transition to filtered lighting on the approach to a crowded tile,
         // never switch the set of exact lights at a visible tile boundary.
         for (int t = 0; t < TILES; t++) {
-            if (entries[t*TILE_WORDS] <= LANES && (entries[t*TILE_WORDS+1] & (1 << 13)) == 0) continue;
+            if (entries[t*TILE_WORDS] <= LANES/2) continue;
             int x = t & 15, z = t >> 4 & 15, y = t >> 8;
             for (int v = -1; v <= 1; v++) {
                 if ((y+v & ~7) != 0) continue;
@@ -112,38 +126,49 @@ final class EmitterGrid {
         return Math.max(Math.abs(value - (tile * 8 + 3.5f)) - 4, 0);
     }
 
-    private void insert(int x, int y, int z, int level, int count) {
-        int source = x | z << 7 | y << 14 | count << 20;
-        int radius = Math.min(14, 4 + level);
-        for (int ty = Math.max(0, y-radius) >> 3; ty <= Math.min(63, y+radius) >> 3; ty++) {
-            float dy = axisDistance(y, ty);
-            for (int tz = Math.max(0, z-radius) >> 3; tz <= Math.min(127, z+radius) >> 3; tz++) {
-                float dz = axisDistance(z, tz);
-                for (int tx = Math.max(0, x-radius) >> 3; tx <= Math.min(127, x+radius) >> 3; tx++) {
-                    float dx = axisDistance(x, tx);
-                    float d2 = dx*dx + dy*dy + dz*dz;
-                    if (d2 >= radius*radius) continue;
-                    float a = 1 - d2/(radius*radius);
-                    float score = level*level*a*a / (1 + d2);
-                    int tile = tx + 16*(tz + 16*ty);
-                    int ss = LANES * tile;
-                    int dst = TILE_WORDS * tile;
-                    entries[dst] += count;
-                    if (count > 1) entries[dst+1] |= 1 << 13;
-                    int i = LANES;
-                    while (i > 0 && scores[ss+i-1] < score) {
-                        if (i < LANES) {
-                            scores[ss+i] = scores[ss+i-1];
-                            entries[dst+2+i] = entries[dst+1+i];
+    // Receiver-driven search. Once a tile is entirely handled by the all-emitter
+    // field, adding thousands more emissive blocks cannot lengthen its list.
+    private void gather(int tile) {
+        int tx = tile & 15, tz = tile >> 4 & 15, ty = tile >> 8;
+        int dst = TILE_WORDS * tile;
+        int size = 0;
+        for (int dy : STEPS) {
+            int sy = ty + dy;
+            if ((sy & ~7) != 0) continue;
+            for (int dz : STEPS) {
+                int sz = tz + dz;
+                if ((sz & ~15) != 0) continue;
+                for (int dx : STEPS) {
+                    int sx = tx + dx;
+                    if ((sx & ~15) != 0) continue;
+                    int src = sx + 16 * (sz + 16 * sy);
+                    int bits = occupied[src];
+                    while (bits != 0) {
+                        int sub = Integer.numberOfTrailingZeros(bits);
+                        int b = physical[src * 8 + sub];
+                        long mask = data.getLong(16 * b + 8);
+                        int baseX = sx * 8 + (sub & 1) * 4;
+                        int baseZ = sz * 8 + (sub & 2) * 2;
+                        int baseY = sy * 8 + (sub & 4);
+                        while (mask != 0) {
+                            int bit = Long.numberOfTrailingZeros(mask);
+                            mask &= mask - 1;
+                            int x = baseX + (bit & 3), z = baseZ + (bit >> 2 & 3), y = baseY + (bit >> 4);
+                            int index = (b >> 6) * 4096 + (x & 15) + (z & 15) * 16 + (y & 15) * 256;
+                            int radius = Math.min(14, 4 + (cells[2*index+1] >> 24 & 15));
+                            float u = axisDistance(x, tx), v = axisDistance(y, ty), w = axisDistance(z, tz);
+                            if (u*u + v*v + w*w >= radius*radius) continue;
+                            if (size == LANES) {
+                                entries[dst] = LANES + 1;
+                                return;
+                            }
+                            entries[dst + 2 + size++] = x | z << 7 | y << 14 | 1 << 20;
                         }
-                        i--;
-                    }
-                    if (i < LANES) {
-                        scores[ss+i] = score;
-                        entries[dst+2+i] = source;
+                        bits &= bits - 1;
                     }
                 }
             }
         }
+        entries[dst] = size;
     }
 }

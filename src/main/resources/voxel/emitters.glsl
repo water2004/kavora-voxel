@@ -8,17 +8,21 @@ int lightTile(vec3 p) {
 float crowdCoverage(int tile,vec3 p) {
     uint mask = lights[tile+1];
     if (mask==0u) return 0.;
-    if ((mask&8192u)!=0u) return 1.;
+    if (lights[tile]>8u) return 1.;
     vec3 local = fract(p*.125)*8.-4.;
-    float dist2 = 64.;
+    float weight = 0.;
     while (mask!=0u) {
         int i = findLSB(mask);
         mask &= mask-1u;
         vec3 delta = vec3(i%3,(i/9)%3,(i/3)%3)-1.;
         vec3 v = max(abs(local-8.*delta)-4.,vec3(0.));
-        dist2 = min(dist2,dot(v,v));
+        float dist2 = dot(v,v);
+        if (dist2>=25.) continue;
+        int other = tile+10*int(dot(delta,vec3(1.,256.,16.)));
+        float density = smoothstep(4.,9.,float(lights[other]));
+        weight = max(weight,density*(1.-smoothstep(0.,25.,dist2)));
     }
-    return 1.-smoothstep(0.,25.,dist2);
+    return weight;
 }
 
 // Rays to the four corners of a square emitter. A full cube projects to
@@ -100,7 +104,6 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {
         ivec3 cell = ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
         uvec2 emitter = voxel(cell);
         float e = emission(emitter);
-        float count = float(encoded>>20u);
         vec3 shift = vec3(.5,kind(emitter)==7u ? .65 : .5,.5);
         vec3 delta = vec3(cell)+shift-p;
         float r2 = dot(delta,delta);
@@ -110,7 +113,7 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area) {
         vec3 d = delta*inversesqrt(max(.0001,r2));
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
-        float intensity = 5.8*e*e*sqrt(e)*sqrt(count)*falloff*falloff/(r2+.38*sqrt(count));
+        float intensity = 5.8*e*e*sqrt(e)*falloff*falloff/(r2+.38);
         float weight = intensity*factor;
         vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
         sum += trans*pigment(emitter)*weight;
