@@ -29,7 +29,7 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(288).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(304).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -41,6 +41,7 @@ public final class HybridRenderer {
     private boolean active, copied, history, disabled = Boolean.getBoolean("voxel.disabled");
     private int frame, width, height;
     private float prevSun, prevRain;
+    private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
 
@@ -143,9 +144,10 @@ public final class HybridRenderer {
         current.set(projection).mul(camera.viewRotationMatrix);
         current.invert(inverse);
         float a = sky.sunAngle, rain = 1 - sky.rainBrightness;
-        boolean valid = history && width == target.width && height == target.height
-                && eye.distanceToSqr(prevEye) < 16 && world.editRevision() == revision
+        boolean continuous = history && width == target.width && height == target.height
+                && eye.distanceToSqr(prevEye) < 16
                 && Math.abs(prevSun - a) < .04f && Math.abs(prevRain - rain) < .25f;
+        boolean valid = continuous && world.editRevision() == revision;
         width = target.width;
         height = target.height;
         uniforms.clear();
@@ -162,7 +164,11 @@ public final class HybridRenderer {
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
                 .putFloat(fixedTime >= 0 ? fixedTime : (state.gameTime % 1310720 + state.worldPartialTicks) / 20f);
-        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView).flip();
+        uniforms.putInt(width).putInt(height).putInt(terrain.captured() ? 1 : 0).putInt(debugView);
+        long now = System.nanoTime();
+        float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
+        previousNanos = now;
+        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0).putLong(0).flip();
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView());

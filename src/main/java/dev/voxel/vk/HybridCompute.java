@@ -170,6 +170,7 @@ public final class HybridCompute implements AutoCloseable {
                     case MULTISCATTER -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 64, 32);
                     }
+                    case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
                     case SKYVIEW -> kernels.run(cmd, pass, sets, 192, 112);
                     case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
@@ -205,7 +206,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 34);
+        var sets = kernels.descriptors(s, 35);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -255,6 +256,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 28, 256, 96, hdr, linear);                     // optical transmittance
         create(cmd, s, 30, 64, 32, hdr, linear);                      // clear and wet multiple scattering
         create(cmd, s, 32, 192, 112, hdr, linear);                    // view and incident lighting
+        create(cmd, s, 34, 1, 1, VK_FORMAT_R32G32B32A32_SFLOAT, null); // continuous EV even at high frame rates
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

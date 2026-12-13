@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 /** Execution order is also the order of the timestamp columns. */
 enum Pass {
-    HIZ, TRANSMITTANCE, MULTISCATTER, SKYVIEW, SUNLIGHT, IRRADIANCE, FILTER, ENVIRONMENT, WIND_ROWS, WIND_COLUMNS, VOLUME, LIGHTING, WATER, RESOLVE;
+    HIZ, TRANSMITTANCE, MULTISCATTER, SKYVIEW, SUNLIGHT, IRRADIANCE, FILTER, ENVIRONMENT, WIND_ROWS, WIND_COLUMNS, VOLUME, LIGHTING, WATER, EXPOSURE, RESOLVE;
 
     static final Pass[] ORDER = values();
     private static final Pattern INCLUDE = Pattern.compile("#include \"([a-z_0-9]+[.]glsl)\"");

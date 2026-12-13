@@ -19,6 +19,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 deltaFar;
     vec4 positionTime;
     ivec4 sizeFlags;
+    vec4 timing; // seconds since previous render, view continuity, reserved
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
@@ -46,6 +47,7 @@ layout(binding=24) uniform sampler2D swellTex;
 layout(binding=25,rgba16f) uniform writeonly image2D chopImage;
 layout(binding=26) uniform sampler2D chopTex;
 layout(binding=27) uniform sampler2D blockAtlas;
+layout(binding=34,rgba32f) uniform image2D meter;
 
 #define hasMaterials (sizeFlags.z != 0)
 #define debugView sizeFlags.w
