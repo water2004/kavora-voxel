@@ -56,6 +56,12 @@ enum Scene {
     CORAL(1008, 39.5, -1654, 83, 5, 4680),
     ATOLL(1088, 42.8, -1586, 0, 3, 5100),
     SHOAL(1102, 42.8, -1579, -23, 6, 3250),
+    // The 26.3 near plane is 5 cm ahead. Observe either side of the
+    // source surface including rays that cross before raster clipping.
+    AIRLINE(8, 61.274, -76, -90, 1, 4400),
+    WATERLINE(8, 61.254, -76, -90, 1, 4400),
+    SURFACING(8, 61.248, -76, -90, -65, 4400),
+    SUBMERGING(8, 61.278, -76, -90, 48, 4400),
     DIVE(7, 64, -75, -91, 20, 4400),
 
     // Scouted via seed 57 base terrain columns and structure bounds.
