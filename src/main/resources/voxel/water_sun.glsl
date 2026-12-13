@@ -6,16 +6,36 @@
 float beamLength(vec3 p,vec3 d) {
     ivec3 cell = ivec3(floor(p));
     ivec2 stepDir = ivec2(d.x<0. ? -1 : 1,1);
-    vec2 inv = 1./max(abs(d.xy),vec2(1e-6));
-    vec2 t = abs(vec2(cell.xy+max(ivec2(0),stepDir))-p.xy)*inv;
-    for (int i=0;i<56;i++) {
-        float next = min(t.x,t.y);
-        ivec2 crossAxis = ivec2(lessThanEqual(t,vec2(next)));
-        t += vec2(crossAxis)*inv;
-        cell.xy += stepDir*crossAxis;
+    ivec2 edge = max(ivec2(0),stepDir);
+    vec2 inv = vec2(stepDir)/max(abs(d.xy),vec2(1e-9));
+    // Bound the traversal by extent and slope (|dx/dy| <= 1.135).
+    float entered = 0.;
+    for (int i=0;i<140;i++) {
+        if (any(greaterThanEqual(uvec3(cell),uvec3(extent)))) break;
+        int layers = flatLayers(cell);
+        ivec2 brick = cell.xy & ~3;
+        if (layers>=0) {
+            if (cell.y>=brick.y+layers) return entered;
+            // A flat 4-cube has one interface. Cross only its liquid
+            // interval and resolve a possible tie on the next face.
+            precise vec2 t = (vec2(brick+4*edge)-p.xy)*inv;
+            float surface = (float(brick.y+layers)-p.y)*inv.y;
+            if (surface<t.x && layers<4) return surface;
+            entered = min(t.x,t.y);
+            ivec2 at = clamp(ivec2(floor(p.xy+d.xy*entered)),brick,brick+3);
+            precise vec2 lo = (vec2(at+1-edge)-p.xy)*inv;
+            precise vec2 hi = (vec2(at+edge)-p.xy)*inv;
+            ivec2 back = ivec2(greaterThan(lo,vec2(entered)));
+            ivec2 forward = ivec2(lessThanEqual(hi,vec2(entered)));
+            cell.xy = at + (forward-back)*stepDir;
+            continue;
+        }
         uint type = kind(voxel(cell));
         if (type==2u || type==0u) return -1.;
-        if (type!=3u) return next;
+        if (type!=3u) return entered;
+        precise vec2 t = (vec2(cell.xy+edge)-p.xy)*inv;
+        entered = min(t.x,t.y);
+        cell.xy += stepDir*ivec2(lessThanEqual(t,t.yx));
     }
     return -1.;
 }
