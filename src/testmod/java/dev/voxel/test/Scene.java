@@ -125,7 +125,7 @@ enum Scene {
         };
     }
 
-    void prepare(MinecraftServer server, UUID id) {
+    void prepare(MinecraftServer server, UUID id, net.minecraft.world.phys.Vec3 target) {
         ServerLevel level = server.overworld();
         var player = server.getPlayerList().getPlayer(id);
         if (player == null || level.getSeed() != Capture.SEED ||
@@ -141,7 +141,7 @@ enum Scene {
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
         player.setGameMode(GameType.SPECTATOR);
-        player.teleportTo(server.getLevel(dimension()), x, y, z, Set.of(), yaw, pitch, true);
+        player.teleportTo(server.getLevel(dimension()), target.x, target.y, target.z, Set.of(), yaw, pitch, true);
         switch (this) {
             case WINDOW, DARK, TORCH, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, this == TORCH);
             case CAVE -> {

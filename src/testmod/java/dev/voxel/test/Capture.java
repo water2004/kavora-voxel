@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -28,6 +29,11 @@ public final class Capture {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String MODE = System.getProperty("voxel.scenes", "");
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
+    private static final boolean CHART = MODE.equals("chart");
+    private static final boolean WAIT_HORIZON = CHART || Boolean.getBoolean("voxel.waitHorizon");
+    private static final int GRID_X = 7, GRID_Z = 5;
+    private static int stop, savedDistance;
+    private static Vec3 target;
     private static final boolean ANIMATE = Boolean.getBoolean("voxel.animate");
     private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
@@ -47,6 +53,7 @@ public final class Capture {
         if (scenes == null) {
             if (mc.gui.overlay() != null || mc.level != null) return;
             scenes = switch (MODE) {
+                case "chart" -> new Scene[]{Scene.MOUNTAIN};
                 case "smoke" -> new Scene[]{Scene.DAYLIGHT, Scene.WATER, Scene.TORCH};
                 case "survey" -> Arrays.copyOfRange(Scene.values(),Scene.HEADLAND.ordinal(),Scene.AERIE.ordinal()+1);
                 case "inlet" -> new Scene[]{Scene.PRISM, Scene.BAFFLE, Scene.APERTURE, Scene.CABIN,
@@ -57,6 +64,9 @@ public final class Capture {
             };
             lastStep = System.nanoTime();
             mc.options.pauseOnLostFocus = false;
+            savedDistance = mc.options.renderDistance().get();
+            int distance = Integer.getInteger("voxel.distance", CHART ? 18 : savedDistance);
+            mc.options.renderDistance().set(Math.clamp(distance, 4, 32));
             launch(mc);
             return;
         }
@@ -64,6 +74,9 @@ public final class Capture {
             if (PENDING.get() == 0) reviewOrStop(mc);
             return;
         }
+        // Keep the capture workload independent of the client's AFK
+        // frame limiter. Leave idle shader review sessions throttled.
+        mc.getFramerateLimitTracker().onInputReceived();
         if (System.nanoTime() - lastStep > 180_000_000_000L) {
             throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
         }
@@ -76,9 +89,17 @@ public final class Capture {
             if (!server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(world)) {
                 throw new IllegalStateException("Unexpected capture path");
             }
-            LOG.info("Preparing voxel scene {}", scene);
+            // Traverse the seeded world in contiguous strips with the real
+            // spectator. Never request or load chunks through a server API.
+            target = new Vec3(scene.x,scene.y,scene.z);
+            if (CHART && stop < GRID_X*GRID_Z) {
+                int row = stop/GRID_X, col = stop%GRID_X;
+                if ((row & 1) != 0) col = GRID_X-1-col;
+                target = new Vec3(-2047.5+352*col, 172, -1459.5+352*row);
+            }
+            LOG.info("Preparing voxel scene {} at {} (stop {})", scene, target, stop);
             var id = mc.player.getUUID();
-            preparing = server.submit(() -> scene.prepare(server, id));
+            preparing = server.submit(() -> scene.prepare(server, id, target));
             return;
         }
         if (!preparing.isDone() || stableFrames > 0) return;
@@ -88,15 +109,17 @@ public final class Capture {
                 mc.level.getOverworldClockTime(), mc.level.getRainLevel(1), readyTicks);
         }
         if (mc.level.dimension() != scene.dimension()) return;
-        if (mc.player.distanceToSqr(scene.x, scene.y, scene.z) > 1) return;
+        if (mc.player.distanceToSqr(target) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
             if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
             if (mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
         int radius = Math.clamp((mc.options.renderDistance().get() - 1) / 2, 1, 3);
+        if (WAIT_HORIZON) radius = Math.max(2, mc.options.getEffectiveRenderDistance() - 1);
         for (int z = cz - radius; z <= cz + radius; z++) {
             for (int x = cx - radius; x <= cx + radius; x++) {
+                if (WAIT_HORIZON && (x-cx)*(x-cx) + (z-cz)*(z-cz) > radius*radius) continue;
                 // ClientLevel.hasChunk() always returns true on 26.3.
                 if (mc.level.getChunkSource().getChunkNow(x, z) == null) return;
             }
@@ -119,6 +142,15 @@ public final class Capture {
             }
             if (!Pasture.ready(mc.level)) return;
         }
+        if (CHART && stop < GRID_X*GRID_Z) {
+            if (++readyTicks > 2 && dev.voxel.HybridRenderer.INSTANCE.horizonReady()) {
+                stop++;
+                readyTicks = 0;
+                preparing = null;
+                lastStep = System.nanoTime();
+            }
+            return;
+        }
         readyTicks++;
     }
 
@@ -131,6 +163,7 @@ public final class Capture {
             if (SHADERS != null) mc.getFramerateLimitTracker().setFramerateLimit(10);
         }
         if (SHADERS == null || System.nanoTime() - lastStep > 300_000_000_000L) {
+            mc.options.renderDistance().set(savedDistance);
             mc.stop();
             return;
         }
@@ -139,6 +172,7 @@ public final class Capture {
             String command = Files.readString(REVIEW).trim();
             Files.delete(REVIEW);
             if (command.equals("quit")) {
+                mc.options.renderDistance().set(savedDistance);
                 mc.stop();
                 return;
             }
@@ -195,6 +229,9 @@ public final class Capture {
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
         Scene scene = scenes[index];
+        if (CHART && stop < GRID_X*GRID_Z) return;
+        if (WAIT_HORIZON && stableFrames==0 && scene.dimension()==net.minecraft.world.level.Level.OVERWORLD &&
+                scene!=Scene.UNDERWATER && !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {
             LOG.info("Sampling voxel scene {} at {} ticks, rain {}", name,
