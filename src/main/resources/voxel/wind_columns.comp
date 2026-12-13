@@ -1,0 +1,16 @@
+#include "wind.glsl"
+
+void saveWave(int col,int row,int band) {
+    if (band==0) imageStore(swellImage,ivec2(col,row),transformed(row));
+    else imageStore(chopImage,ivec2(col,row),transformed(row));
+}
+
+void main() {
+    int band = int(gl_WorkGroupID.y);
+    int col = int(gl_WorkGroupID.x);
+    int lane = indexInLine();
+    int y = col+band*128;
+    inverseLine(imageLoad(windScratch,ivec2(lane,y)),imageLoad(windScratch,ivec2(lane+64,y)));
+    saveWave(col,lane,band);
+    saveWave(col,lane+64,band);
+}

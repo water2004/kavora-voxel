@@ -60,6 +60,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, vec4 fallb
     direct += moon*vec3(.050,.081,.144)*open*open;
     vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
     vec3 irradiance = (sky+light.rgb*2.2+indirect*proximity*1.85)*mix(1.,ao,proximity)+direct;
+    if (kind(block)==3u && id==10) irradiance *= vec3(.21,.37,.46);
     vec3 glow = pigment(block)*emission(block);
     // Sodium bakes AO and face shade into vertex color, even with the neutral lightmap.
     vec3 albedo = base*base*mix(1.53,1.,abs(n.y));

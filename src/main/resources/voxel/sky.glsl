@@ -276,7 +276,15 @@ vec4 environment(vec3 d) {
     return textureLod(environmentTex,vec2((1.+u*(res.x-2.))/res.x,v),0.);
 }
 
-vec3 reflectedSky(vec3 dir) {
+// Convolve a finite square sun with the band of unresolved normal slopes.
+// The difference of two CDFs widens the glint without increasing its integral.
+vec3 reflectedSky(vec3 dir, float sigma) {
     vec4 env = environment(dir);
-    return env.rgb + skyDiscs(dir, solar, weather)*env.a;
+    if (dot(dir,solar)<.93) return env.rgb+env.a*skyDiscs(dir,solar,weather);
+    vec3 t = vec3(solar.y,-solar.x,0.);
+    vec2 u = abs(vec2(dot(dir,t),dir.z));
+    vec2 w = vec2(2.2*sigma);
+    vec2 prob = smoothstep(-w,w,u+.0265)-smoothstep(-w,w,u-.0265);
+    vec3 glint = 19.*sunColor(solar,weather)*(1.-weather)*prob.x*prob.y;
+    return env.rgb + glint*env.a;
 }

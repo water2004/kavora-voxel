@@ -3,28 +3,40 @@
 #include "geometry.glsl"
 #include "reflection.glsl"
 
+// Project the pixel onto the horizontal wave field. Filter more strongly
+// along the long direction, retaining cross-wave detail at grazing angles.
+vec4 filteredBand(sampler2D field,vec2 coord,vec2 axis,vec2 footprint,float period,float peak,out float retained) {
+    vec2 uv = coord/period;
+    vec4 center = textureLod(field,uv,0.);
+    float filterWidth = footprint.x/peak;
+    retained = exp(-1.3*filterWidth*filterWidth-4.*pow(footprint.y/peak,2.));
+    if (footprint.x*128.>period && retained>.002) {
+        vec2 offset = axis*(.31*min(footprint.x,peak*.71)/period);
+        vec4 sides = textureLod(field,uv+offset,0.) + textureLod(field,uv-offset,0.);
+        center += (sides-2.*center)*(.28*smoothstep(1.,3.,footprint.x*128./period));
+    }
+    return center*retained;
+}
+
 vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open,vec3 geometry) {
     vec2 x = positionTime.xz+pos.xz;
-    float time = secondsNow;
-    // Domain warp breaks the interference grid of a handful of discrete wave trains.
-    vec2 phase = x*.71 + time*vec2(.13,-.16);
-    x += .16*sin(phase.yx+.52*sin(phase))+.045*sin(2.63*phase);
-    // Dispersive deep-water waves. Fade bands once their projected footprint is too large.
-    vec2 slope = vec2(0.);
-    vec2 axis = vec2(.925,.38);
-    float k = 1.36;
-    for (int i=0;i<7;i++) {
-        float band = 1.-smoothstep(.65,3.,k*dist/(float(screen.y)*max(.095,abs(ray.y))));
-        slope += axis*(.010*band/(1.+.085*float(i))*cos(k*dot(x,axis)-sqrt(9.81*k)*time));
-        axis = mat2(.44,.898,-.898,.44)*axis;
-        k *= 1.93;
-    }
-    slope *= 1.+weather*1.65;
-    vec3 n = normalize(geometry+vec3(slope.x,0.,slope.y));
+    float minor = length(inverseVP[1].xyz)*2.*dist/float(screen.y);
+    vec2 footprint = vec2(minor/max(.012,abs(dot(geometry,ray))),minor);
+    vec2 axis = normalize(ray.xz+vec2(.000001));
+    float longBand, shortBand;
+    vec4 a = filteredBand(swellTex,x,axis,footprint,64.,9.,longBand);
+    vec4 b = filteredBand(chopTex,x,axis,footprint,16.,2.2,shortBand);
+    float gust = .76+.16*sin(dot(x,vec2(.072,.053))-.45*secondsNow)+.08*cos(dot(x,vec2(-.13,.22))-.68*secondsNow);
+    float wind = (.69+1.05*weather)*gust*mix(.22,1.,open);
+    vec4 wave = (a+b)*wind;
+    vec2 slope = wave.zw;
+    vec3 n = normalize(geometry-vec3(slope.x,0.,slope.y));
+    float sigma = .004+wind*.031*sqrt(max(0.,2.-longBand*longBand-shortBand*shortBand));
     vec3 d = reflect(ray,n);
     if (geometry.y>.92) d.y = max(.002,d.y);
     d = normalize(d);
-    vec4 ssr = screenReflection(pos+.025*n,d);
+    float tReflect;
+    vec4 ssr = screenRay(pos+.012*n,d,false,tReflect);
     vec3 reflection = ssr.rgb;
     vec3 source = vec3(0.,1.,0.);
     if (ssr.w<.999) {
@@ -36,25 +48,37 @@ vec3 waterSurface(vec3 pos,vec3 ray,vec2 uv,float dist,float open,vec3 geometry)
         Hit h = trace(from,d,65,false);
         vec3 fallback;
         if (kind(h.data)!=0u) fallback = secondary(h,from,d);
-        else fallback = reflectedSky(d)*open*h.trans;
+        else fallback = reflectedSky(d,sigma)*open*h.trans;
         source = mix(kind(h.data)!=0u ? vec3(1.,.27,.01) : vec3(.08,.22,.95), source, ssr.w);
         reflection = mix(fallback,reflection,ssr.w);
     }
     if (debugView==3) return source;
     if (debugView==4) return reflection;
     float mu = saturate(dot(n,-ray));
-    float fresnel = .023+.977*pow(1.-mu,4.3);
-    // Approximate the background intersection with one depth reprojection. Reject foreground pulls.
-    float thickness = max(length(reconstruct(uv,textureLod(solidDepth,uv,0.).r))-dist,0.);
-    vec3 transmitted = refract(ray,n,1./1.333);
-    vec4 projected = vp*vec4(pos+transmitted*min(4.,thickness*.42),1.);
-    vec2 behind = .5+.5*projected.xy/projected.w;
-    vec3 back = reconstruct(behind,textureLod(solidDepth,behind,0.).r);
-    if (length(back)<dist || any(greaterThan(abs(behind-.5),vec2(.499)))) behind=uv;
-    vec3 floorColor = textureLod(opaqueLightTex,behind,0.).rgb;
-    vec3 beer = exp(-vec3(.47,.145,.126)*min(thickness,60.));
-    vec3 scatter = vec3(.004,.044,.046)*(.08+.92*daylight())*open;
-    vec3 bottom = floorColor;
+    float eta = 1./1.333;
+    float muT = sqrt(1.-eta*eta*(1.-mu*mu));
+    vec2 f = (vec2(eta*mu,mu)-vec2(muT,eta*muT))/(vec2(eta*mu,mu)+vec2(muT,eta*muT));
+    float fresnel = .5*dot(f,f);
+
+    vec3 dir = refract(ray,n,eta);
+    float distanceInWater;
+    vec4 refraction = screenRay(pos-.012*geometry,dir,true,distanceInWater);
+    vec3 bottom = refraction.rgb;
+    if (refraction.a<.999) {
+        vec2 alt = uv+clamp((n.xz-geometry.xz)*.16,vec2(-.017),vec2(.017));
+        vec3 h = reconstruct(alt,textureLod(solidDepth,alt,0.).r);
+        float travel = max(dot(pos-h,geometry)/muT,0.);
+        if (travel<.05 || any(greaterThan(abs(alt-.5),vec2(.499)))) {
+            alt = uv;
+            h = reconstruct(uv,textureLod(solidDepth,uv,0.).r);
+            travel = max(dot(pos-h,geometry)/muT,0.);
+        }
+        vec3 coarse = textureLod(opaqueLightTex,alt,0.).rgb;
+        bottom = mix(coarse,bottom,refraction.a);
+        distanceInWater = mix(travel,distanceInWater,refraction.a);
+    }
+    vec3 beer = exp(-vec3(.50,.105,.13)*distanceInWater);
+    vec3 scatter = vec3(.0025,.027,.021)*(.12+.88*daylight())*open;
     return mix(mix(scatter,bottom,beer),reflection,fresnel);
 }
 

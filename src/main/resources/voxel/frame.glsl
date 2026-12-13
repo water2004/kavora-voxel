@@ -33,6 +33,12 @@ layout(binding=19) uniform sampler2D hierarchyTex;
 layout(binding=20,rgba16f) uniform writeonly image2D environmentImage;
 layout(binding=21) uniform sampler2D environmentTex;
 
+layout(binding=22,rgba16f) uniform image2D windScratch;
+layout(binding=23,rgba16f) uniform writeonly image2D swellImage;
+layout(binding=24) uniform sampler2D swellTex;
+layout(binding=25,rgba16f) uniform writeonly image2D chopImage;
+layout(binding=26) uniform sampler2D chopTex;
+
 #define hasMaterials (sizeFlags.z != 0)
 #define debugView sizeFlags.w
 #define screen sizeFlags.xy
