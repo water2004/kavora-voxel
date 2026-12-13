@@ -170,6 +170,8 @@ public final class HybridCompute implements AutoCloseable {
                     case MULTISCATTER -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 64, 32);
                     }
+                    case BLOOM, GLARE -> kernels.run(cmd, pass, sets, (width + 3) / 4, (height + 3) / 4);
+                    case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
                     case SKYVIEW -> kernels.run(cmd, pass, sets, 192, 112);
                     case ENVIRONMENT -> kernels.run(cmd, pass, sets, 512, 160);
@@ -206,7 +208,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 35);
+        var sets = kernels.descriptors(s, 42);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -218,6 +220,7 @@ public final class HybridCompute implements AutoCloseable {
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
         image(s, sets.get(4), history[historyIndex].view(), smooth);
         image(s, sets.get(5), history[historyIndex ^ 1].view(), VK_NULL_HANDLE);
+        image(s, sets.get(35), history[historyIndex ^ 1].view(), smooth);
         image(s, sets.get(9), opaqueDepth == null ? depth : ((VulkanGpuTextureView) opaqueDepth).vkImageView(), point);
         image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
         sets.get(13).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
@@ -257,6 +260,9 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 30, 64, 32, hdr, linear);                      // clear and wet multiple scattering
         create(cmd, s, 32, 192, 112, hdr, linear);                    // view and incident lighting
         create(cmd, s, 34, 1, 1, VK_FORMAT_R32G32B32A32_SFLOAT, null); // continuous EV even at high frame rates
+        create(cmd, s, 36, (w+3)/4, (h+3)/4, hdr, linear);             // bloom source
+        create(cmd, s, 38, ((w+63)/64)*8, ((h+63)/64)*12, hdr, linear); // 1/8 through 1/64
+        create(cmd, s, 40, (w+3)/4, (h+3)/4, hdr, linear);             // glare
         atmosphereDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);

@@ -48,6 +48,7 @@ layout(binding=25,rgba16f) uniform writeonly image2D chopImage;
 layout(binding=26) uniform sampler2D chopTex;
 layout(binding=27) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
+layout(binding=35) uniform sampler2D resolvedTex;
 
 #define hasMaterials (sizeFlags.z != 0)
 #define debugView sizeFlags.w
