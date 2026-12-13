@@ -56,8 +56,24 @@ public final class Surface {
         return code == 0 ? 1 : code;
     }
 
+    // Only the named faces glow. End grain and stripped stems stay dark.
+    // Match the live resource by name so atlas reloads and rotation are harmless.
+    public static int glowFamily(Identifier id) {
+        if (!id.getNamespace().equals("minecraft")) return 0;
+        return switch (id.getPath()) {
+            case "block/crimson_stem" -> 1;
+            case "block/warped_stem" -> 2;
+            case "block/chorus_plant", "block/chorus_flower" -> 3;
+            default -> 0;
+        };
+    }
+
     static int spriteCode(Identifier id) {
         if (!id.getNamespace().equals("minecraft") || !id.getPath().startsWith("block/")) return 0;
+        // Two tags available on solid terrain. Only the translucent
+        // attachment uses 14 for water. Actors have a separate alpha tag.
+        int family = glowFamily(id);
+        if (family != 0) return family == 3 ? 14 : 16;
         return pathCode(id.getPath().substring(6));
     }
 

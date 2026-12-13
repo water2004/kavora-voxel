@@ -56,7 +56,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
         ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
     }
     vec3 albedo = base*base;
-    DryMaterial mat = dryMaterial(id,albedo);
+    DryMaterial mat = dryMaterial(id>=32 ? 19 : id,albedo);
     film = moisten(p,n,id,albedo,mat);
     ns = coatedNormal(p,n,ns,film);
     vec3 v = normalize(eye-p);
@@ -66,6 +66,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     Highlight h = Highlight(ns,v,mat.f0,r*r*r*r);
     Lighting field = incidentLight(block,p,n,incident,indirect,ao,proximity,leaves,false,h);
     vec3 emission = emitted(block,albedo,proximity);
+    if (id>=32) emission += veins(base,id==33);
     if (id==9 && proximity<1.) {
         uint code = lightBrick(ivec3(floor((p-.025*n)*.25)));
         if (brickLamp(code)==0u || lavaBrick(code)) code = lightBrick(ivec3(floor((p+.025*n)*.25)));
@@ -109,7 +110,7 @@ void main() {
     vec3 n = geometricNormal(data,id,ns);
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);
-    vec4 fallback = id!=0 ? vec4(blockLight,0.,0.,solidSky(data)) : vec4(0.,0.,0.,1.);
+    vec4 fallback = id!=0 ? vec4(blockLight,0.,0.,actor ? data.w : solidSky(data)) : vec4(0.,0.,0.,1.);
     if (!terrestrial) fallback.a = inEnd ? 1. : 0.;
     vec4 appearance;
     float film;

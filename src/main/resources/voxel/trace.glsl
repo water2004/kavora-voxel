@@ -51,6 +51,7 @@ vec3 transmission(Hit h) {
 }
 
 #include "atlas.glsl"
+#include "glow.glsl"
 
 vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float lod) {
     uint id = slot(v);

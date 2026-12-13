@@ -1,6 +1,7 @@
 package dev.voxel.world;
 
 import dev.voxel.mixin.SpriteAccess;
+import dev.voxel.terrain.Surface;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -89,11 +90,14 @@ final class OpticalPalette {
                 }
             }
         }
-        int tint = 0xffffff, tinted = 0, flags = boxes(start, state, kind);
+        int tint = 0xffffff, tinted = 0, glow = 0, flags = boxes(start, state, kind);
         int r = 0, g = 0, b = 0;
         for (int f = 0; f < 6; f++) {
             var quad = faces[f];
             var sprite = quad == null ? fallback : quad.materialInfo().sprite();
+            int family = Surface.glowFamily(sprite.contents().name());
+            if (family != 0 && (glow == 0 || glow >> 6 == family))
+                glow |= (family << 6) | (1 << f);
             int factor = 0xffffff;
             if (quad != null && quad.materialInfo().isTinted()) {
                 var source = client.getBlockColors().getTintSource(state, quad.materialInfo().tintIndex());
@@ -127,7 +131,7 @@ final class OpticalPalette {
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
         data.putInt(start + 8, flags | state.getLightEmission() << 28);
-        data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16);
+        data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16 | glow << 24);
         return (kind << 24) | (planes > 0 ? BlockOptics.SHEETS : 0) | id;
     }
 

@@ -60,6 +60,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         }
         vec3 albedo = averageBase(v);
         vec3 outgoing = min(vec3(.83),albedo*albedo)*flux + pigment(v)*emission(v)*.06;
+        outgoing += meanVeins(veinType(v,n),albedo);
         if (k==4u) outgoing += vec3(.15,.28,.1)*sky*open;
         if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
         return throughput*min(vec3(3.),outgoing);
