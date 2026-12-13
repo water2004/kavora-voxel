@@ -32,6 +32,8 @@ import static org.lwjgl.vulkan.VK12.*;
 public final class HybridCompute implements AutoCloseable {
     private record Upload(int offset, int size, GpuBufferSlice source) {}
 
+    private record Target(StorageImage image, int binding, VulkanGpuSampler sampler) {}
+    private final ArrayList<Target> targets = new ArrayList<>();
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
@@ -43,8 +45,7 @@ public final class HybridCompute implements AutoCloseable {
     private VulkanGpuSampler nearest, linear, periodic, mipmapped;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
-    private StorageImage volume, lighting, display, opaqueLight, hierarchy, environment;
-    private StorageImage windScratch, swell, chop;
+    private StorageImage display;
     private GpuProfile profile;
     private boolean closed;
 
@@ -207,29 +208,18 @@ public final class HybridCompute implements AutoCloseable {
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
         image(s, sets.get(4), history[historyIndex].view(), smooth);
         image(s, sets.get(5), history[historyIndex ^ 1].view(), VK_NULL_HANDLE);
-        image(s, sets.get(6), display.view(), VK_NULL_HANDLE);
-        image(s, sets.get(7), volume.view(), VK_NULL_HANDLE);
-        image(s, sets.get(8), volume.view(), smooth);
         image(s, sets.get(9), opaqueDepth == null ? depth : ((VulkanGpuTextureView) opaqueDepth).vkImageView(), point);
-        image(s, sets.get(10), lighting.view(), VK_NULL_HANDLE);
-        image(s, sets.get(11), lighting.view(), smooth);
         image(s, sets.get(12), opaqueColor == null ? color : ((VulkanGpuTextureView) opaqueColor).vkImageView(), smooth);
         sets.get(13).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(worldBuffer).offset(worldBytes).range(FIELD_BYTES));
         image(s, sets.get(14), solidData == null ? color : ((VulkanGpuTextureView) solidData).vkImageView(), point);
         image(s, sets.get(15), translucentData == null ? color : ((VulkanGpuTextureView) translucentData).vkImageView(), point);
-        image(s, sets.get(16), opaqueLight.view(), VK_NULL_HANDLE);
-        image(s, sets.get(17), opaqueLight.view(), smooth);
-        image(s, sets.get(18), hierarchy.view(), VK_NULL_HANDLE);
-        image(s, sets.get(19), hierarchy.view(), point);
-        image(s, sets.get(20), environment.view(), VK_NULL_HANDLE);
-        image(s, sets.get(21), environment.view(), smooth);
-        image(s, sets.get(22), windScratch.view(), VK_NULL_HANDLE);
-        image(s, sets.get(23), swell.view(), VK_NULL_HANDLE);
-        image(s, sets.get(24), swell.view(), periodic.vkSampler());
-        image(s, sets.get(25), chop.view(), VK_NULL_HANDLE);
-        image(s, sets.get(26), chop.view(), periodic.vkSampler());
         image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
+        for (Target t : targets) {
+            if (t.binding < 0) continue; // The history pair swaps roles each frame.
+            image(s, sets.get(t.binding), t.image.view(), VK_NULL_HANDLE);
+            if (t.sampler != null) image(s, sets.get(t.binding + 1), t.image.view(), t.sampler.vkSampler());
+        }
         return sets;
     }
 
@@ -242,39 +232,40 @@ public final class HybridCompute implements AutoCloseable {
     private void resize(VkCommandBuffer cmd, MemoryStack s, int w, int h) {
         releaseImages();
         int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
-        volume = create(cmd, s, (w + 1) / 2, (h + 1) / 2, hdr, false);
-        lighting = create(cmd, s, w, h, hdr, false);
-        environment = create(cmd, s, 512, 160, hdr, false);
-        windScratch = create(cmd, s, 128, 256, hdr, false);
-        swell = create(cmd, s, 128, 128, hdr, false);
-        chop = create(cmd, s, 128, 128, hdr, false);
-        opaqueLight = create(cmd, s, w, h, hdr, false);
-        // 2x2 on top, 4x4, 8x8 and 16x16 side by side on the lower shelf.
-        hierarchy = create(cmd, s, ((w+15)/16)*8, ((h+15)/16)*12, VK_FORMAT_R32_SFLOAT, false);
-        display = create(cmd, s, w, h, VK_FORMAT_R8G8B8A8_UNORM, false);
-        history[0] = create(cmd, s, w, h, hdr, true);
-        history[1] = create(cmd, s, w, h, hdr, false);
+        // Each target binds its storage image at i and an optional sampled view at i+1.
+        display = create(cmd, s, 6, w, h, VK_FORMAT_R8G8B8A8_UNORM, null);
+        create(cmd, s, 7, (w + 1) / 2, (h + 1) / 2, hdr, linear);     // volume
+        create(cmd, s, 10, w, h, hdr, linear);                        // HDR composite
+        create(cmd, s, 16, w, h, hdr, linear);                        // opaque radiance
+        // Depth: 2x2 on top, 4x4, 8x8 and 16x16 side by side on the lower shelf.
+        create(cmd, s, 18, ((w+15)/16)*8, ((h+15)/16)*12, VK_FORMAT_R32_SFLOAT, nearest);
+        create(cmd, s, 20, 512, 160, hdr, linear);                    // sky environment
+        create(cmd, s, 22, 128, 256, hdr, null);                      // FFT scratch
+        create(cmd, s, 23, 128, 128, hdr, periodic);                  // swell
+        create(cmd, s, 25, 128, 128, hdr, periodic);                  // chop
+        history[0] = create(cmd, s, -1, w, h, hdr, null);
+        history[1] = create(cmd, s, -1, w, h, hdr, null);
         width = w;
         height = h;
         historyIndex = 0;
     }
 
-    private StorageImage create(VkCommandBuffer cmd, MemoryStack s, int w, int h, int format, boolean clear) {
+    private StorageImage create(VkCommandBuffer cmd, MemoryStack s, int binding, int w, int h,
+                                int format, VulkanGpuSampler sampler) {
         var image = StorageImage.create(device, w, h, format);
         allocatedBytes += image.allocatedBytes();
-        image.initialize(cmd, s, clear);
+        targets.add(new Target(image, binding, sampler));
+        image.initialize(cmd, s, binding < 0);
         return image;
     }
 
     private void releaseImages() {
-        for (var image : new StorageImage[] {volume, lighting, display, history[0], history[1], opaqueLight, hierarchy, environment, windScratch, swell, chop}) {
-            if (image != null) {
-                allocatedBytes -= image.allocatedBytes();
-                encoder.queueForDestroy(() -> image.destroy(device));
-            }
+        for (Target t : targets) {
+            allocatedBytes -= t.image.allocatedBytes();
+            encoder.queueForDestroy(() -> t.image.destroy(device));
         }
-        volume = lighting = display = history[0] = history[1] = opaqueLight = hierarchy = environment = null;
-        windScratch = swell = chop = null;
+        targets.clear();
+        display = history[0] = history[1] = null;
         width = height = 0;
     }
 
