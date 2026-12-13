@@ -12,13 +12,23 @@ final class Pier {
     private static final Block[] SAMPLES = {SMOOTH_QUARTZ, IRON_BLOCK, GOLD_BLOCK, COPPER_BLOCK.waxed().unaffected(),
             COPPER_BLOCK.waxed().exposed(), COPPER_BLOCK.waxed().oxidized(), OBSIDIAN};
 
-    static boolean ready(Level level) {
-        return level.getBlockState(ORIGIN.offset(2, 2, -2)).is(GOLD_BLOCK)
+    static boolean ready(Level level, Scene scene) {
+        return level.getBlockState(ORIGIN.offset(-4, 40, 0)).is(scene == Scene.EAVES ? GLASS : AIR)
+            && level.getBlockState(ORIGIN.offset(2, 2, -2)).is(GOLD_BLOCK)
             && level.getBlockState(ORIGIN.offset(-9, 6, -5)).is(CUT_COPPER.waxed().oxidized())
             && level.getBlockState(ORIGIN.offset(-6, 0, 6)).is(SPRUCE_PLANKS);
     }
 
-    static void build(ServerLevel level) {
+    static void build(ServerLevel level, Scene scene) {
+        // This canopy is above all four resident voxel sections.
+        Block canopy = scene == Scene.EAVES ? GLASS : AIR;
+        for (int x = -6; x <= -2; x++) {
+            for (int z = -1; z <= 1; z++) {
+                BlockPos p = ORIGIN.offset(x, 40, z);
+                if (!level.getBlockState(p).is(canopy))
+                    level.setBlock(p, canopy.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
         for (int x = -12; x <= 9; x++) {
             for (int z = -10; z <= 10; z++) {
                 for (int y = -1; y <= 6; y++) {

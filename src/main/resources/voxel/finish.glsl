@@ -52,6 +52,10 @@ DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
     return DryMaterial(vec3(m.y),m.x,0.,m.z);
 }
 
+vec3 filmFresnel(DryMaterial mat,float film) {
+    return mix(mat.f0,vec3(.0204),film*(1.-mat.metallic));
+}
+
 struct Highlight {
     vec3 normal;
     vec3 view;

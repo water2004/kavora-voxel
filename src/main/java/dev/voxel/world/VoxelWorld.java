@@ -32,7 +32,7 @@ import java.util.function.BiConsumer;
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     static final int CELL_BYTES = 256 * PAGE_BYTES;
-    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);
@@ -50,6 +50,7 @@ public final class VoxelWorld {
     private final BitSet resampleSky = new BitSet(256);
     private final BitSet dirty = new BitSet(256);
     private final int[] cells = new int[CELL_BYTES / 4];
+    private final RainColumns rain = new RainColumns();
     private final EmitterGrid emitters = new EmitterGrid(cells);
     private final BlockOptics optics = new BlockOptics();
     private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
@@ -97,12 +98,14 @@ public final class VoxelWorld {
 
     public void blockChanged(BlockPos pos) {
         if (distant != null) distant.blockChanged(pos);
+        rain.invalidate(pos.getX() >> 4, pos.getZ() >> 4);
         int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
         if (p >= 0) edits.set(p);
     }
 
     public void chunkLoaded(ChunkPos pos) {
         if (distant != null) distant.chunkLoaded(pos);
+        rain.invalidate(pos.x(), pos.z());
         // The client can apply an entire packet to an existing chunk object in place.
         for (int y = minY >> 4; y < (minY >> 4) + 4; y++) {
             int p = page(pos.x(), y, pos.z());
@@ -124,7 +127,8 @@ public final class VoxelWorld {
     }
 
     /** The upload callback must consume the direct buffer before returning. Offsets are bytes. */
-    public void update(ClientLevel level, int camX, int camY, int camZ, BiConsumer<Integer, ByteBuffer> upload) {
+    public void update(ClientLevel level, int camX, int camY, int camZ, boolean raining,
+                       BiConsumer<Integer, ByteBuffer> upload) {
         if (this.level != level) {
             if (this.level != null) ((Tracked) this.level).voxel$watch(null);
             this.level = level;
@@ -141,6 +145,7 @@ public final class VoxelWorld {
         for (int x = minX >> 4; x < (minX >> 4) + 8; x++) {
             for (int z = minZ >> 4; z < (minZ >> 4) + 8; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+                rain.update(level, x, z, chunk, raining);
                 for (int y = minY >> 4; y < (minY >> 4) + 4; y++) {
                     int p = slot(x, y, z);
                     Page page = pages[p];
@@ -183,6 +188,7 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
+        if (raining) rain.flush(upload);
         emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
     }
 

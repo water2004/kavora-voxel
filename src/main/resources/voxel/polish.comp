@@ -29,10 +29,11 @@ void main() {
     DryMaterial mat = dryMaterial(id,base*base);
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,id,ns);
-    ns = visibleNormal(n,ns,v);
+    float film = texelFetch(opaqueLightTex,p,0).a-1.;
+    ns = visibleNormal(n,normalize(mix(ns,n,.62*film)),v);
     float r = camera.a;
     vec4 integral = lobe(dot(ns,v),r);
-    vec3 gain = sharpFraction(integral,mat.f0,dist);
+    vec3 gain = sharpFraction(integral,filmFresnel(mat,film),dist);
     float plane = dot(n,pos);
     vec4 centre = samplePlane(p/2,n,plane);
     float width = centre.a<=0. ? .35 : centre.a;

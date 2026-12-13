@@ -102,6 +102,7 @@ enum Scene {
     POLISH(-4031, 64.75, -3655, -89, 8, 1190),
     PORTICO(-4032, 65.2, -3656, -90, 12, 1190),
     DOWNPOUR(-4032, 65.2, -3656, -90, 12, 1190),
+    EAVES(-4032, 65.2, -3656, -90, 12, 1190),
     AWNING(-4032, 65.1, -3662, -73, 9, 1190),
     EMBER(-4031, 64.75, -3655, -89, 8, 16600),
     PAN_METAL(-4031, 64.75, -3659, -71, 8, 1190),
@@ -141,13 +142,13 @@ enum Scene {
 
     boolean pier() {
         return switch (this) {
-            case METALS, POLISH, PORTICO, DOWNPOUR, AWNING, EMBER, PAN_METAL -> true;
+            case METALS, POLISH, PORTICO, DOWNPOUR, EAVES, AWNING, EMBER, PAN_METAL -> true;
             default -> false;
         };
     }
 
     boolean raining() {
-        return this == RAIN || this == RAINDECK || this == DOWNPOUR || this == AWNING;
+        return this == RAIN || this == RAINDECK || this == DOWNPOUR || this == EAVES || this == AWNING;
     }
 
     ResourceKey<Level> dimension() {

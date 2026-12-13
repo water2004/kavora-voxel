@@ -138,10 +138,10 @@ public final class Capture {
         if (scene.pier()) {
             if (!built) {
                 built = true;
-                preparing = server.submit(() -> Pier.build(server.overworld()));
+                preparing = server.submit(() -> Pier.build(server.overworld(), scene));
                 return;
             }
-            if (!Pier.ready(mc.level)) return;
+            if (!Pier.ready(mc.level, scene)) return;
         }
         if (scene.pasture()) {
             if (!built) {

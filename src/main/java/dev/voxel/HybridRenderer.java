@@ -189,7 +189,7 @@ public final class HybridRenderer {
             history = false;
         }
         long revision = world.editRevision();
-        world.update(level, block.getX(), block.getY(), block.getZ(), compute::upload);
+        world.update(level, block.getX(), block.getY(), block.getZ(), sky.rainBrightness < 1, compute::upload);
 
         compute.beginDistantUpdate();
         if (horizon != null) {

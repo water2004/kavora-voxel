@@ -168,6 +168,11 @@ void main() {
             ? (translucent ? transparentSurfaceId(data) : solidSurfaceId(data)) : 0;
     vec4 opaque = texelFetch(opaqueLightTex,p,0);
     if (!translucent && opaque.a==.5) id = 16;
+    if (debugView==11) {
+        float film = max(0.,opaque.a-1.);
+        imageStore(lightImage,p,vec4(opaqueZ>0. ? vec3(film) : vec3(0.),1.));
+        return;
+    }
     if (debugView==7) {
         vec3 shift = vec3(0.);
         bool tracked = id==16 && previousActorPosition(p,shift);

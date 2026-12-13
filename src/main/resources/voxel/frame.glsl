@@ -8,6 +8,7 @@ layout(std430,binding=2) readonly buffer World {
     Optical palette[32768];
     int bricks[16384]; // flat water layers (0 = air), -1 = requires cell lookups
     uint lights[20480];
+    uint precipitation[8192];
 };
 layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;
@@ -107,6 +108,17 @@ int surfaceId(vec4 data) { return materialByte(data)&15; }
 float vertexOcclusion(vec4 data) { return float(materialByte(data)>>4)/15.; }
 
 #include "material.glsl"
+
+// Match the client height map's first open cell. Signed 14-bit height,
+// then two climate bits. Do not wrap into a different column at clip edges.
+ivec2 rainColumn(ivec2 cell) {
+    if (any(greaterThanEqual(uvec2(cell),uvec2(128)))) return ivec2(0);
+    ivec2 p = (cell+originFrame.xz)&127;
+    int page = (p.x>>4)+8*(p.y>>4);
+    int i = (page<<8)+(p.x&15)+((p.y&15)<<4);
+    uint word = precipitation[i>>1] >> uint((i&1)*16);
+    return ivec2(bitfieldExtract(int(word),0,14)-originFrame.y,(word>>14u)&3u);
+}
 
 float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));
