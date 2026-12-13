@@ -3,67 +3,21 @@
 
 #include "geometry.glsl"
 
-vec4 sampleLight(vec3 p, vec3 n, out vec3 bounceLight) {
-    bounceLight = vec3(0.);
-    vec3 f = fract(p-.5);
-    ivec3 base = ivec3(floor(p-.5));
-    vec4 light = vec4(0.);
-    float sum = 0.;
-    for (int i=0;i<8;i++) {
-        ivec3 delta = (ivec3(i)>>ivec3(0,1,2))&1;
-        uvec2 c = voxel(base+delta);
-        vec3 w = mix(1.-f,f,vec3(delta));
-        float k = kind(c)==2u || kind(c)==0u ? 0. : w.x*w.y*w.z;
-        light += vec4(localFlux(c),skyAccess(c))*k;
-        sum += k;
-        if (k>0.) bounceLight += irradianceAt(base+delta,n)*k;
-    }
-    bounceLight /= max(.001,sum);
-    return light/max(.001,sum);
-}
-
-void contact(vec3 p, vec3 d, inout float ao) {
-    Hit h = trace(p,d,4,false);
-    if (kind(h.data)==0u || emission(h.data)>.0) return;
-    ao -= .19*exp(-1.2*h.t);
-}
+#include "surface.glsl"
 
 vec3 shadeSurface(vec3 base, vec3 p, vec3 n, float proximity, int id, float vertexAo, vec4 fallback) {
-    vec3 start = p+n*.024;
     uvec2 block = atPoint(p-n*.025);
-    uvec2 outside = atPoint(start);
-    if (kind(outside)==0u) proximity = 0.;
-    vec3 trans = vec3(1.);
-    vec3 indirect = vec3(0.);
-    vec4 light = fallback;
-    float ao = 1.;
-    float cosine = max(0.,dot(n,solar));
     bool leaves = id==2 || id==10 || (id==0 && (kind(block)==4u || kind(block)==7u));
-    if (leaves) cosine = .23+.63*abs(dot(n,solar));
-    if (proximity > .0) {
-        light = sampleLight(p+n*.44,n,indirect);
-        if (cosine>.0 && solar.y>-.025)
-            trans = visibilityAt(start,solar,54);
-        vec3 t = normalize(cross(n,abs(n.y)<.8 ? vec3(0,1,0) : vec3(0,0,1)));
-        vec3 b = cross(t,n);
-        // Fixed low-discrepancy directions in the local hemisphere. No history dependencies.
-        contact(start,normalize(n*.78+t+.26*b),ao);
-        contact(start,normalize(n*.64-t*.72+.79*b),ao);
-        contact(start,normalize(n*.86-t*.13-b),ao);
-        light = mix(fallback,light,proximity);
-        trans = mix(vec3(1.),trans,proximity);
-    }
-    float open = light.a;
-    vec3 direct = sunColor(solar,weather)*cosine*trans*smoothstep(.0,.64,open);
-    if (cosine>0. && solar.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
-    float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
-    direct += moon*vec3(.050,.081,.144)*open*open;
-    vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
-    vec3 irradiance = (sky+light.rgb*2.2+indirect*proximity*1.85)*mix(vertexAo,ao*mix(1.,vertexAo,.34),proximity)+direct;
-    if (kind(block)==3u && id==10) irradiance *= vec3(.21,.37,.46);
-    vec3 glow = pigment(block)*emission(block);
-    vec3 albedo = base*base;
-    return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
+    vec3 indirect = vec3(0.);
+    vec4 incident = fallback;
+    float ao = vertexAo;
+    if (proximity>0. && kind(atPoint(p+.025*n))!=0u) {
+        float contacts;
+        vec4 light = sampleLight(p+n*.499,n,indirect,contacts);
+        incident = mix(fallback,light,proximity);
+        ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
+    } else proximity = 0.;
+    return diffuseRadiance(base*base,block,p,n,incident,indirect*proximity,ao,proximity,leaves,false);
 }
 
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective

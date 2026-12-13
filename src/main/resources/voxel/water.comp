@@ -1,6 +1,7 @@
 #include "sky.glsl"
 #include "trace.glsl"
 #include "geometry.glsl"
+#include "surface.glsl"
 #include "reflection.glsl"
 
 // Project the pixel onto the horizontal wave field. Filter more strongly

@@ -139,20 +139,3 @@ vec3 visibilityAt(vec3 p, vec3 d, int steps) {
     Hit h = trace(p,d,steps,true);
     return kind(h.data)==0u ? h.trans : vec3(0.);
 }
-
-// Evaluate a secondary hit without screen color, view fog, or any recursive specular term.
-vec3 secondary(Hit hit, vec3 p, vec3 dir) {
-    vec3 point = p + dir*hit.t;
-    float lod = clamp(log2(max(1.,length(point-eye)*32./float(screen.y))),0.,3.);
-    vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
-    vec3 albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
-    vec3 q = point+.025*hit.normal;
-    uvec2 outside = atPoint(q);
-    float open = skyAccess(outside);
-    float lit = max(dot(hit.normal,solar),0.)*smoothstep(.6,1.,open);
-    vec3 sky = diffuseSky()*(.59+.33*hit.normal.y)*open*open;
-    vec3 incident = sky + sunColor(solar,weather)*lit + localFlux(outside)*2.2
-        + irradianceAt(ivec3(floor(q)),hit.normal)*1.85;
-    vec3 glow = pigment(hit.data)*emission(hit.data);
-    return hit.trans*(albedo*albedo*(incident+glow*3.)+.22*glow);
-}

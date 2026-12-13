@@ -1,0 +1,49 @@
+// Resolve irradiance on the receiving side of the surface. Cells touching
+// the receiver have a finite footprint. Missing solid-angle support at a
+// corner contributes local occlusion independently of the normalized light.
+vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
+    bounce = vec3(0.);
+    vec3 f = fract(p-.5);
+    ivec3 base = ivec3(floor(p-.5));
+    vec4 light = vec4(0.);
+    float sum = 0.;
+    for (int i=0;i<8;i++) {
+        ivec3 delta = (ivec3(i)>>ivec3(0,1,2))&1;
+        vec3 w = mix(1.-f,f,vec3(delta));
+        float k = w.x*w.y*w.z;
+        if (k<.0005) continue;
+        uvec2 c = voxel(base+delta);
+        if (kind(c)==2u || kind(c)==0u) continue;
+        light += vec4(localFlux(c),skyAccess(c))*k;
+        sum += k;
+        bounce += irradianceAt(base+delta,n)*k;
+    }
+    ao = .35+.65*sqrt(min(1.,sum));
+    bounce /= max(.001,sum);
+    return light/max(.001,sum);
+}
+
+vec3 diffuseRadiance(vec3 albedo, uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
+                     float ao, float proximity, bool leaves, bool secondaryRay) {
+    float open = light.a;
+    float cosine = max(0.,dot(n,solar));
+    if (leaves) cosine = .23+.63*abs(dot(n,solar));
+    vec3 direct = vec3(0.);
+    if (cosine>.0 && solar.y>-.025 && open>.0) {
+        vec3 trans = vec3(1.);
+        if (proximity>.0) {
+            vec3 start = p+n*.022;
+            if (leaves) start += .036*solar;
+            trans = mix(vec3(1.),visibilityAt(start,solar,secondaryRay ? 30 : 54),proximity);
+        }
+        direct = sunColor(solar,weather)*cosine*trans*smoothstep(.0,.64,open);
+        if (solar.y>.04 && open>.01) direct *= cloudLight(positionTime.xyz+(p-eye),solar,secondsNow,weather);
+    }
+    float moon = smoothstep(.02,.47,-solar.y)*max(0.,dot(n,-solar))*(1.-weather);
+    direct += moon*vec3(.050,.081,.144)*open*open;
+    vec3 sky = diffuseSky()*(.59+.33*n.y)*open*open;
+    vec3 irradiance = (sky+light.rgb*2.2+indirect*1.85)*ao+direct;
+    if (kind(block)==3u && leaves) irradiance *= vec3(.21,.37,.46);
+    vec3 glow = pigment(block)*emission(block);
+    return albedo*(irradiance+vec3(.0035)) + glow*proximity*(.22+3.*albedo);
+}

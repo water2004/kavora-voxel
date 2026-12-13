@@ -1,3 +1,15 @@
+// Evaluate a secondary hit without screen color, view fog, or any recursive specular term.
+vec3 secondary(Hit hit, vec3 p, vec3 dir) {
+    vec3 point = p + dir*hit.t;
+    float lod = clamp(log2(max(1.,length(point-eye)*32./float(screen.y))),0.,3.);
+    vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
+    vec3 albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
+    vec3 bounce;
+    float ao;
+    vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
+    return hit.trans*diffuseRadiance(albedo*albedo,hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true);
+}
+
 // Integer pixel coordinates in the packed min-distance hierarchy.
 ivec2 shelf(int lod) {
     ivec2 size = ((screen+15)/16)*8;
