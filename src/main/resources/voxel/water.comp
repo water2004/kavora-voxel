@@ -4,9 +4,9 @@
 #include "trace.glsl"
 #include "geometry.glsl"
 #include "surface.glsl"
+#include "distant.glsl"
 #include "reflection.glsl"
 #include "glass.glsl"
-#include "distant.glsl"
 
 // Project the pixel onto the horizontal wave field. Filter more strongly
 // along the long direction, retaining cross-wave detail at grazing angles.
@@ -79,14 +79,12 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
         vec3 from = eye+pos;
         if (geometry.y>.92) from.y = max(from.y+.015,floor(from.y)+1.008);
         else from += .045*geometry;
-        Hit h = trace(from,d,65,false);
-        vec3 fallback;
-        if (kind(h.data)!=0u) fallback = airPerspective(secondary(h,from,d),d,h.t);
-        else fallback = reflectedSky(d,sigma)*open*transmission(h);
+        vec3 label;
+        vec3 fallback = offscreen(from,d,open,sigma,65,tReflect,label);
         // A locally planar mirror moves as if the image were at the sum
         // of the two path lengths. Sky endpoints have no camera parallax.
-        mirror = mix(kind(h.data)!=0u ? dist/(dist+h.t) : 0.,mirror,ssr.w);
-        source = mix(kind(h.data)!=0u ? vec3(1.,.27,.01) : vec3(.08,.22,.95), source, ssr.w);
+        mirror = mix(tReflect>=0. ? dist/(dist+tReflect) : 0.,mirror,ssr.w);
+        source = mix(label,source,ssr.w);
         reflection = mix(fallback,reflection,ssr.w);
     }
     if (debugView==3) return source;

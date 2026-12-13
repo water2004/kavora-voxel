@@ -36,9 +36,8 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
     vec4 ssr = screenRay(pos+.015*n,dir,false,distanceToHit);
     vec3 spec = ssr.rgb;
     if (ssr.w<.999) {
-        Hit h = trace(front,dir,48,false);
-        vec3 reflected = kind(h.data)!=0u ? airPerspective(secondary(h,front,dir),dir,h.t)
-            : reflectedSky(dir,.005)*open*transmission(h);
+        vec3 source;
+        vec3 reflected = offscreen(front,dir,open,.005,48,distanceToHit,source);
         spec = mix(reflected,spec,ssr.w);
     }
     Pane result = Pane((1.-f)*(1.-.83*detail)*transmittance,f*spec+.31*detail*frost,0.);

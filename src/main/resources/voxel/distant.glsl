@@ -77,3 +77,11 @@ float knownBeyond(vec2 localXZ,vec2 dir) {
     cx = (ivec2(floor(localXZ+dir*47.))+originFrame.xz)>>4;
     return pageAt(cx).base<0 ? .46 : 1.;
 }
+
+float terrainFade(vec3 p, vec3 ray, float meters) {
+    float horizontal = length(ray.xz);
+    vec2 heading = ray.xz/max(horizontal,.0001);
+    float valid = knownBeyond(p.xz,heading);
+    float fade = (1.-valid)*smoothstep(.1,.6,horizontal);
+    return max(fade,smoothstep(1550.,1920.,meters*horizontal));
+}

@@ -33,11 +33,7 @@ void main() {
         vec3 p = eye+ray*hit.t;
         vec3 surface = distantSurface(hit,p,ray);
         vec3 lit = aerialTerrain(surface,ray,hit.t,positionTime.y);
-        float horizontal = length(ray.xz);
-        vec2 heading = ray.xz/max(horizontal,.0001);
-        float valid = knownBeyond(p.xz,heading);
-        float fade = (1.-valid)*smoothstep(.1,.6,horizontal);
-        fade = max(fade,smoothstep(1550.,1920.,hit.t*horizontal));
+        float fade = terrainFade(p,ray,hit.t);
         lit = mix(lit,skyAir(ray,solar,weather),fade);
         // At altitude the observed terrain lies below the cloud deck.
         // Replace only the transmitted clear atmosphere behind the layer.

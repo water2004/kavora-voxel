@@ -10,6 +10,31 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     return transmission(hit)*diffuseRadiance(albedo*albedo,hit.data,point,hit.normal,incident,bounce,ao,1.,kind(hit.data)==4u,true);
 }
 
+// Continue a local traversal into observed surface intervals. The eye
+// distance is excluded here. No fog from a camera view is reflected.
+vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
+               out float distanceToHit, out vec3 source) {
+    Hit h = trace(origin,d,limit,false);
+    if (kind(h.data)!=0u) {
+        source = vec3(1.,.27,.01);
+        distanceToHit = h.t;
+        return airPerspective(secondary(h,origin,d),d,h.t);
+    }
+    float start = max(1.,min(float(limit),h.t));
+    TerrainHit far = distantRay(origin,d,start,1920.,192);
+    if (far.t>=0.) {
+        source = vec3(.86,.06,.73);
+        distanceToHit = far.t;
+        vec3 p = origin+d*far.t;
+        vec3 surface = distantSurface(far,p,d);
+        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
+        return transmission(h)*mix(radiance,skyAir(d,solar,weather),terrainFade(p,d,far.t));
+    }
+    source = vec3(.08,.22,.95);
+    distanceToHit = -1.;
+    return reflectedSky(d,sigma)*open*transmission(h);
+}
+
 // Integer pixel coordinates in the packed min-distance hierarchy.
 ivec2 shelf(int lod) {
     ivec2 size = ((screen+15)/16)*8;
