@@ -112,6 +112,13 @@ enum Scene {
     OSSUARY(716, 42, -18, -167, 26, 6000, new Sweep(-4.75, -0.55, -1.6, 61, -12)),
     CHASM(453, 40, -646, 1, 10, 6000, new Sweep(-27, -3, 6, 56, -3)),
 
+    // View the same spires and city from above, below, and across a void.
+    OUTLIER(-226, 126, -38, -80, 12, 6000),
+    UNDERHANG(-184, 22, 61, -110, -18, 6000),
+    KEEL(1502, 17, -1794, 116, -16, 6000),
+    LOOKOUT(1110, 118, -1987, -64, 6, 6000),
+    ARCHIPELAGO(1372, 301, -2110, -19, 39, 6000),
+    FARPORT(1682, 115, -1842, 80, 9, 6000),
     CHORUS(1566, 68, -1699, 61, -15, 6000),
     FLOWER(1398, 72, -1925, -121, -6, 6000),
     BELFRY(1384, 90, -1884, 64, 23, 6000),
@@ -275,7 +282,7 @@ enum Scene {
                  HYPHAE, CANOPY, WEEPING, ROOTS, FUNGUS, DELTA, BASALT,
                  BONES, RITUAL, SKULL, REMNANT, BRAZIER, ASHFALL,
                  TRESTLE, TURQUOISE, ARTERIES, OSSUARY, CHASM -> Level.NETHER;
-            case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA,
+            case END, AERIE, OUTLIER, UNDERHANG, KEEL, LOOKOUT, ARCHIPELAGO, FARPORT, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA,
                  LENS, HALO, RINGS, POLAR, BEYOND, CITADEL, PROW, GULF, LIMB, ECLIPSE, FLYBY,
                  TRANSIT, CROSSPLANE, DESCENT, SPORES, SPIRES, OGEE -> Level.END;
             default -> Level.OVERWORLD;
