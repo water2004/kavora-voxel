@@ -48,7 +48,9 @@ final class LakeHouse {
         int ax = Math.abs(x), az = Math.abs(z);
         boolean exterior = scene == Scene.CABIN || scene == Scene.GLIDE || scene == Scene.RAINDECK
                 || scene == Scene.STORM || scene == Scene.RIPPLES || scene == Scene.RAINLIGHT
-                || scene == Scene.RAINSHINE;
+                || scene == Scene.RAINSHINE || scene == Scene.RAINWALK || scene == Scene.LANTERNS
+                || scene == Scene.STILLRAIN || scene == Scene.CLEARDECK || scene == Scene.BOARDS
+                || scene == Scene.MOORINGS || scene == Scene.PONTOON || scene == Scene.PIERLIGHT;
         boolean post = az == 3 || az == 7;
         if (y == 0) {
             if (x == -7 && az > 1) return null;

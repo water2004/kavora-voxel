@@ -194,6 +194,11 @@ enum Scene {
     STILLRAIN(913, 64.7, 944, 137, 26, 10100),
     CLEARDECK(913, 64.7, 944, 137, 26, 10100),
     PORTDAMP(-4032, 65.2, -3656, -90, 12, 1190),
+    PUDDLES(-4028, 63.87, -3657, -86, 7, 12170),
+    COBBLES(-4031, 64.12, -3651, -92, 5, 13100),
+    FOIL(-4027, 64.05, -3654, -82, 10, 1120),
+    PAVEMENT(-4028, 63.9, -3657, -75, 6, 12370, new Sweep(1.4, .35, 2.2, -28, 3)),
+    BOARDS(910, 64.08, 942, 176, 6, 12400),
     CLOUDDAWN(-402, 96, -366, -72, -16, 23870),
     CLOUDDUSK(-402, 104, -366, 107, -17, 12200),
     RIDGELIGHT(-1471, 90, -2945, -79, -10, 23380),
@@ -269,7 +274,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PIERLIGHT, MOORINGS, PONTOON, RAINWALK, LANTERNS, STILLRAIN, CLEARDECK, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
+            case BOARDS, PIERLIGHT, MOORINGS, PONTOON, RAINWALK, LANTERNS, STILLRAIN, CLEARDECK, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
             default -> false;
         };
     }
@@ -289,14 +294,14 @@ enum Scene {
 
     boolean pier() {
         return switch (this) {
-            case METALS, PORTDAMP, POLISH, PORTICO, DOWNPOUR, EAVES, AWNING, EMBER, PAN_METAL -> true;
+            case PUDDLES, COBBLES, FOIL, PAVEMENT, METALS, PORTDAMP, POLISH, PORTICO, DOWNPOUR, EAVES, AWNING, EMBER, PAN_METAL -> true;
             default -> false;
         };
     }
 
     boolean raining() {
         return switch (this) {
-            case RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
+            case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS, RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
             default -> false;
         };
     }
