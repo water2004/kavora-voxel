@@ -1,3 +1,5 @@
+#include "emission.glsl"
+
 // Coordinates are in 4 m cells relative to the fine window's origin.
 // Convert to absolute addresses only after testing the outer boundary.
 const ivec3 BRICK_MIN = ivec3(-48,-24,-48);
@@ -11,6 +13,10 @@ uint lightBrick(ivec3 q) {
 }
 
 uint brickLamp(uint packed) { return packed&32767u; }
+uint brickEmitterKind(uint id) {
+    uint shape = palette[id].info.y>>30;
+    return shape==2u ? 7u : shape==1u ? 2u : 6u;
+}
 float brickCount(uint packed) { return 1.+float((packed>>21)&63u); }
 vec3 brickPosition(uint packed) {
     if (inNether && (packed&(1u<<30))!=0u) return vec3(2.);
@@ -21,10 +27,10 @@ bool lavaBrick(uint packed) {
     return (packed&(1u<<30))!=0u && (palette[brickLamp(packed)].info.z&(1u<<26))!=0u;
 }
 
-// The vertex light still constrains visibility beyond the fine field.
-// Reconstruct its hue and characteristic size from nearby emitters.
-// This is a low-frequency estimate, never a substitute shadow query.
-vec3 brickLighting(vec3 p, float blockLight) {
+// Beyond the voxel window a single lamp retains its exact position and
+// power. Use the game's propagated light for visibility, not as a second
+// inverse-square law. A group has only a representative colour and count.
+vec3 brickLighting(vec3 p, vec3 n, float blockLight) {
     if (!(blockLight>0.)) return vec3(0.);
     // One game light step costs at least one level per axial metre.
     // Allow a face offset and both tangent neighbours for vertex AO.
@@ -33,6 +39,8 @@ vec3 brickLighting(vec3 p, float blockLight) {
     float reach = 15.*(1.-blockLight)+3.;
     vec3 weighted = vec3(0.);
     float weight = 0.;
+    vec3 direct = vec3(0.);
+    float resolved = 0.;
     int lo = max(BRICK_MIN.y,int(floor((p.y-reach)*.25)));
     int hi = min(BRICK_END.y-1,int(floor((p.y+reach)*.25)));
     for (int y=lo;y<=hi;y++) {
@@ -53,9 +61,21 @@ vec3 brickLighting(vec3 p, float blockLight) {
                 vec3 dir = vec3(probe*4)+brickPosition(code)-p;
                 float power = float(palette[id].info.z>>28);
                 float room = reach-(15.-power)-dot(abs(dir),vec3(1.));
-                float k = smoothstep(0.,3.,room)*power*power*sqrt(brickCount(code))/(1.+dot(dir,dir));
-                weighted += unpackUnorm4x8(palette[id].info.x).rgb*k;
+                float count = brickCount(code);
+                float k = smoothstep(0.,3.,room)*power*power*sqrt(count)/(1.+dot(dir,dir));
+                vec3 colour = unpackUnorm4x8(palette[id].info.x).rgb;
+                weighted += colour*k;
                 weight += k;
+                if (count!=1. || lavaBrick(code) || k<=0.) continue;
+                resolved += k;
+                // A path several steps longer than the unobstructed L1
+                // distance has gone around a blocker. Allow a face offset
+                // and the two tangent neighbours in the vertex stencil.
+                float visibility = smoothstep(0.,2.,room)*(1.-smoothstep(4.,6.,room));
+                dir.y += emitterRise(brickEmitterKind(id));
+                float r2 = dot(dir,dir);
+                float cosine = max(0.,dot(n,dir))*inversesqrt(max(.0001,r2));
+                direct += colour*(visibility*cosine*lampIntensity(power/15.,r2));
             }
         }
     }
@@ -65,5 +85,6 @@ vec3 brickLighting(vec3 p, float blockLight) {
     // measured falloff at the fringe of LocalLight, with a finite
     // footprint on the first lit texel of an adjacent face.
     float d = max(.77,12.075*(1.-blockLight)-.205);
-    return hue*lampFalloff(d)*smoothstep(0.,.07,blockLight);
+    vec3 lamps = mix(hue*lampFalloff(d),direct,resolved/(weight+.001));
+    return lamps*smoothstep(0.,.07,blockLight);
 }

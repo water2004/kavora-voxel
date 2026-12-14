@@ -49,7 +49,6 @@ float observedWaterDepth(vec3 p) {
 struct Lighting {
     vec3 total;
     vec3 ambient;
-    vec3 localSpec;
     vec3 beamSpec;
 };
 
@@ -118,8 +117,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         direct += directLight()*tr*(wet*cosine);
     }
     vec3 ambient = mix(sky,indirect,proximity)*ao;
-    vec3 localSpec = vec3(0.);
-    vec3 local = secondaryRay ? light.rgb : localRadiance(p,n,light.rgb,proximity,true,h,localSpec);
+    vec3 local = light.rgb;
     if (inNether) {
         // The fine quadrature already accounts for panels and individual
         // lava hits. Only fill its outer fringe and the coarser region.
@@ -131,7 +129,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     }
     vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
-    return Lighting(irradiance+vec3(inEnd ? .00038 : .0035),ambient,localSpec,specular);
+    return Lighting(irradiance+vec3(inEnd ? .00038 : .0035),ambient,specular);
 }
 
 vec3 emitted(uvec2 block,vec3 albedo,float proximity) {

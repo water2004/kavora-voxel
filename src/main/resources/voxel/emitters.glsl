@@ -150,13 +150,11 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
         vec3 shift = vec3(.5,.5+emitterRise(kind(emitter)),.5);
         vec3 delta = vec3(cell)+shift-p;
         float r2 = dot(delta,delta);
-        float radius = min(14.,4.+e*15.);
-        float falloff = 1.-r2/(radius*radius);
-        if (falloff<=0. || e<=0.) continue;
+        float intensity = lampIntensity(e,r2);
+        if (intensity<=0.) continue;
         vec3 d = delta*inversesqrt(max(.0001,r2));
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
-        float intensity = 5.8*e*e*sqrt(e)*lampGain(e)*falloff*falloff/(r2+.38);
         vec3 trans = (status.x&(1u<<i))!=0u ? vec3(1.) :
             lampVisibility(p,delta,d,cell,kind(emitter),area,(cubeMask&(1u<<i))!=0u);
         vec3 source = trans*pigment(emitter)*intensity;
@@ -171,16 +169,15 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
     return sum;
 }
 
-vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,float coverage,bool area,Highlight h,out vec3 specular) {
+vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,Highlight h,out vec3 specular) {
     specular = vec3(0.);
-    if (coverage<=0.) return estimate;
     vec3 origin = p+.026*n;
     int tile = lightTile(origin);
     if (lights[tile]==0u) return estimate;
-    float detail = coverage*(1.-crowdCoverage(tile,origin,DETAIL_LIMIT));
+    float detail = 1.-crowdCoverage(tile,origin,DETAIL_LIMIT);
     if (detail<=0.) return estimate;
     vec3 unused;
-    vec3 lit = lampRays(origin,n,false,tile,area,h,specular,unused);
+    vec3 lit = lampRays(origin,n,false,tile,true,h,specular,unused);
     specular *= detail;
     return mix(estimate,lit,detail);
 }

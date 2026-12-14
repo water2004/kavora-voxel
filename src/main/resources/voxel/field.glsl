@@ -44,7 +44,6 @@ ivec3 emitterCell(int tile, int i) {
     return ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
 }
 float emitterRadius(uint type) { return type==2u ? .46 : type==7u ? .083 : .16; }
-float emitterRise(uint type) { return type==7u ? .15 : 0.; }
 
 float probeCoverage(vec3 delta) {
     return (1.-smoothstep(23.,31.,length(delta.xz)))*(1.-smoothstep(12.,19.,abs(delta.y)));

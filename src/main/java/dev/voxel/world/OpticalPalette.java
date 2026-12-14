@@ -193,7 +193,10 @@ final class OpticalPalette {
                     | (int)Math.round(255 * blue / peak) << 16;
         }
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
-        data.putInt(start + 4, tint | tinted << 24);
+        // Above the six tint flags, carry the emitter shape for light
+        // bricks, which have a palette index but no voxel type byte.
+        int emitter = kind == BlockOptics.THIN ? 2 : kind == BlockOptics.SOLID ? 1 : 0;
+        data.putInt(start + 4, tint | tinted << 24 | emitter << 30);
         data.putInt(start + 8, flags | level << 28);
         data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16 | glow << 24);
         return (kind << 24) | (planes > 0 ? BlockOptics.SHEETS : 0) | id;
