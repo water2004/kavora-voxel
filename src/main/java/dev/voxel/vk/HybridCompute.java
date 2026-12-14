@@ -46,7 +46,8 @@ public final class HybridCompute implements AutoCloseable {
     private final ArrayList<Upload> uploads = new ArrayList<>();
     private final StorageImage[] history = new StorageImage[2];
     private ComputeKernels kernels;
-    private VulkanGpuSampler nearest, linear, periodic, mipmapped;
+    private VulkanGpuSampler nearest, linear, periodic, mipmapped, longitude;
+    private SkyTexture galaxy, stars;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
     private StorageImage display;
@@ -72,6 +73,10 @@ public final class HybridCompute implements AutoCloseable {
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
             periodic = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.REPEAT,
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.of(0));
+            longitude = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
+            galaxy = SkyTexture.load(device, "galaxy.rg8", GpuFormat.RG8_UNORM, 8192, 1024, 6);
+            stars = SkyTexture.load(device, "stars.rgba8", GpuFormat.RGBA8_UNORM, 162, 6 * 162, 1);
             var handle = s.mallocLong(1);
             var allocation = s.mallocPointer(1);
             var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes + FIELD_BYTES)
@@ -81,14 +86,14 @@ public final class HybridCompute implements AutoCloseable {
             check(vmaCreateBuffer(device.vma(), info, alloc, handle, allocation, allocInfo), "voxel SSBO");
             worldBuffer = handle.get(0);
             worldAllocation = allocation.get(0);
-            allocatedBytes = allocInfo.size();
+            allocatedBytes = allocInfo.size() + galaxy.allocatedBytes() + stars.allocatedBytes();
             // Incremental uploads may take several frames to populate the volume.
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             vkCmdFillBuffer(cmd, worldBuffer, 0, worldBytes, 0);
             check(vkEndCommandBuffer(cmd), "initial world clear");
             encoder.execute(cmd);
             profile = GpuProfile.open(device);
-        } catch (RuntimeException | Error e) {
+        } catch (IOException | RuntimeException | Error e) {
             close();
             throw e;
         }
@@ -159,7 +164,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, int particleRadius) {
+                          Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, float sunY, int particleRadius) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -270,6 +275,9 @@ public final class HybridCompute implements AutoCloseable {
                     case ISLANDS -> {
                         if (skybox == Skybox.END) kernels.run(cmd, pass, sets, width, height);
                     }
+                    case GALAXY -> {
+                        if (daylight && sunY < -.055f) kernels.run(cmd, pass, sets, width, height);
+                    }
                     case VOLUME -> {
                         if (daylight) kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     }
@@ -303,7 +311,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 82);
+        var sets = kernels.descriptors(s, 84);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -326,6 +334,8 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(15), translucentData == null ? color : ((VulkanGpuTextureView) translucentData).vkImageView(), point);
         image(s, sets.get(45), actorSun == null ? depth : ((VulkanGpuTextureView)actorSun).vkImageView(), point);
         image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
+        image(s, sets.get(82), galaxy.view().vkImageView(), longitude.vkSampler());
+        image(s, sets.get(83), stars.view().vkImageView(), point);
         for (Target t : targets) {
             if (t.binding < 0) continue; // The history pair swaps roles each frame.
             image(s, sets.get(t.binding), t.image.view(), VK_NULL_HANDLE);
@@ -417,6 +427,9 @@ public final class HybridCompute implements AutoCloseable {
         closed = true;
         if (profile != null) profile.close();
         releaseImages();
+        if (stars != null) stars.close();
+        if (galaxy != null) galaxy.close();
+        if (longitude != null) longitude.close();
         if (mipmapped != null) mipmapped.close();
         if (linear != null) linear.close();
         if (periodic != null) periodic.close();

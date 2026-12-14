@@ -19,28 +19,6 @@ float cloudNoise(vec3 p, int period, bool volume) {
     return mix(columns.x, columns.y, f.z);
 }
 
-vec3 nightDetails(vec3 d, vec3 sun, float rain) {
-    float amount = (1.0 - smoothstep(-0.21, -0.055, sun.y))
-                 * (1.0 - rain) * smoothstep(0.0, 0.19, d.y);
-    if (amount < 0.002) return vec3(0);
-    // Stereographic coordinates avoid a seam across the visible hemisphere.
-    vec2 p = d.xz / (1.0 + max(d.y, 0.0));
-    vec2 q = p * 153.0;
-    vec4 seed = cloudHash(ivec3(floor(q).x, 21, floor(q).y), 512);
-    vec2 star = fract(q) - (0.25 + 0.5 * seed.zw);
-    float stars = smoothstep(0.948, 1.0, seed.x) * exp(-47.0 * dot(star, star));
-    vec3 sky = stars * mix(vec3(0.71, 0.83, 1.0), vec3(1.0, 0.84, 0.62), seed.y);
-    float lane = dot(d, normalize(vec3(-0.37, 1.0, 0.63)));
-    float dust = cloudNoise(d * 18.0, 128, true);
-    dust += cloudNoise(d * 57.0, 256, true) * 0.45;
-    sky += vec3(0.068, 0.052, 0.047) * exp(-48.0 * lane * lane) * dust * dust;
-    if (dot(d, sun) < -0.9995) {
-        sky -= moonTint() * vec3(0.68, 0.65, 0.60) * cloudNoise(d * 118.0, 512, true)
-             * (1.0 - rain);
-    }
-    return sky * amount;
-}
-
 #include "formation.glsl"
 layout(binding=73) uniform sampler2D cloudShadowTex;
 
@@ -202,16 +180,14 @@ vec2 cloudLimits(float y, float mu, float curvature) {
     return clamp(vec2(t0,t1),0.,CLOUD_RANGE);
 }
 
-vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection, out float meanDistance) {
+vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, out float meanDistance) {
     meanDistance = 0.;
     vec3 air = skyAir(d,sun,rain);
-    vec3 background = air;
-    if (!reflection) background += nightDetails(d,sun,rain);
     float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
     vec3 origin = cloudOrigin(camera,seconds);
     CloudFlow flow = cloudFlow(seconds,rain);
     vec2 limits = cloudLimits(origin.y,d.y,curvature);
-    if (limits.y<=limits.x) return vec4(background,1.);
+    if (limits.y<=limits.x) return vec4(air,1.);
 
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
@@ -276,24 +252,7 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool re
     float power = .84*smoothstep(0.,.07,sun.y)+.26*smoothstep(.07,.18,-sun.y);
     float shade = power*alignment*(1.-tr)*(1.-visibility);
     vec3 color = mix(air,radiance+tr*air,visibility)-air*shade*(1.-clear);
-    return vec4(color+(background-air)*clear,clear);
-}
-
-vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, bool reflection) {
-    float distanceMeters;
-    return cloudySky(d,sun,camera,seconds,rain,reflection,distanceMeters);
-}
-
-// Distance is the first moment of the opacity contribution, zero on a clear ray.
-vec4 cloudView(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, out float meanDistance) {
-    vec4 sky = cloudySky(d,sun,camera,seconds,rain,false,meanDistance);
-    sky.rgb += skyDiscs(d,sun,rain)*sky.a;
-    return sky;
-}
-
-vec3 renderSky(vec3 dir, vec3 sunDir, vec3 cameraWorld, float timeSeconds, float rain) {
-    float distanceMeters;
-    return cloudView(dir,sunDir,cameraWorld,timeSeconds,rain,distanceMeters).rgb;
+    return vec4(color,clear);
 }
 
 vec4 environment(vec3 d) {

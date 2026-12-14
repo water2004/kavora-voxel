@@ -1,0 +1,62 @@
+#include "galaxy.glsl"
+
+layout(binding=83) uniform sampler2D stars;
+
+// One cell stores a point, not a rasterized footprint. Project the subtexel
+// offset onto the ray's tangent plane and integrate a small optical spot.
+// Faces have a one-cell border so taps on either side see the same stars.
+vec3 foregroundStars(vec3 g, float pixelAngle) {
+    vec3 a = abs(g);
+    int axis = a.x>=a.y && a.x>=a.z ? 0 : a.y>=a.z ? 1 : 2;
+    vec3 q = axis==0 ? g : axis==1 ? g.yzx : g.zxy;
+    int face = 2*axis+int(q.x<0.);
+    int side = textureSize(stars,0).x;
+    float n = float(side-2)*.5;
+    vec2 xy = clamp((q.yz/abs(q.x)+1.)*n,vec2(0.),vec2(n*2.-.0001));
+    ivec2 cell = ivec2(xy);
+    vec2 frac = fract(xy);
+    float scale = abs(q.x)/(pixelAngle*n);
+    vec3 sum = vec3(0.);
+    for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+        ivec2 tap = cell+ivec2(1+i,face*side+1+j);
+        vec4 hit = texelFetch(stars,tap,0);
+        if (hit.z==0.) continue;
+        vec2 delta = (vec2(i,j)+hit.xy-frac)*scale;
+        float radial = dot(q.yz,delta);
+        float r2 = max(0.,dot(delta,delta)-radial*radial);
+        float flux = hit.z*hit.z;
+        float sigma = .42+(.04+.28*hit.z)*clamp(float(screen.y)/1080.,.7,2.5);
+        float psf = exp(-.5*r2/(sigma*sigma))+.021*flux*exp(-.13*r2);
+        vec3 c = vec3(.90,1.,1.19)+(hit.w-.5)*vec3(1.22,-.15,-1.38);
+        sum += c*(psf*flux*(1.26+1.83*hit.z));
+    }
+    return sum;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    if (texelFetch(solidDepth,p,0).r>0.) return;
+    vec4 sky = imageLoad(opaqueLightImage,p);
+    if (sky.w>=0.) return; // Includes distant terrain and water.
+
+    vec2 uv = pixelUv(p);
+    vec3 v = (inverseVP*vec4(uv*2.-1.,1.,1.)).xyz;
+    vec3 d = normalize(v);
+    float gain = stellarVisibility(d);
+    if (gain<.0001) return;
+    // Reconstruct the same masked cloud transmission as HORIZON before
+    // LIGHTING reuses the moment buffer. Keep haze in the later water pass.
+    vec2 size = textureSize(volumeTex,0);
+    vec2 cell = clamp(uv*size,vec2(.5),size-.5);
+    float coverage = textureLod(lightTex,cell/vec2(screen),0.).x;
+    float clear = textureLod(volumeTex,uv,0.).a/max(.001,coverage);
+    if (clear<.001) return;
+    vec3 g = galacticDirection(d);
+    float angle = 2.*length(inverseVP[1].xyz)/float(screen.y);
+    float factor = 1./length(v);
+    angle *= factor*sqrt(factor);
+    vec3 radiance = milkyWay(g,angle)+foregroundStars(g,angle);
+    sky.rgb += radiance*(gain*saturate(clear));
+    imageStore(opaqueLightImage,p,sky);
+}

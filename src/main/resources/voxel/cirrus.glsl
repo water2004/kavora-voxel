@@ -109,11 +109,14 @@ void addCirrus(vec3 ray,inout vec4 sky,inout float invDepth) {
 
 vec4 layeredSky(vec3 ray,bool reflection,out float invDepth) {
     float t;
-    // Defer stars and lunar detail until both transmittances are known.
-    vec4 sky = cloudySky(ray,solar,positionTime.xyz,secondsNow,weather,true,t);
+    vec4 sky = cloudySky(ray,solar,positionTime.xyz,secondsNow,weather,t);
     invDepth = t>0. ? (1.-sky.a)/max(.1,t) : 0.;
     addCirrus(ray,sky,invDepth);
-    if (!reflection) sky.rgb += sky.a*nightDetails(ray,solar,weather);
+    if (!reflection && dot(ray,solar)<-.9995) {
+        float night = (1.-smoothstep(-.21,-.055,solar.y))*smoothstep(0.,.19,ray.y);
+        sky.rgb -= sky.a*night*moonTint()*vec3(.68,.65,.60)*cloudNoise(ray*118.,512,true)
+                 * (1.-weather)*(1.-weather);
+    }
     return sky;
 }
 #endif
