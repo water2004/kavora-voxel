@@ -27,6 +27,11 @@ dependencies {
 
 processResources {
     inputs.property 'version', version
+    def lab = file('src/main/resources/voxel/lab_sample.glsl')
+    inputs.file(lab)
+    filesMatching('assets/voxelrenderer/shaders/terrain.fsh') {
+        filter { line -> line == '#include "lab_sample.glsl"' ? lab.getText('UTF-8') : line }
+    }
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 

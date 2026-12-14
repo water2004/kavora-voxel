@@ -1,3 +1,5 @@
+#ifndef VOXEL_FINISH
+#define VOXEL_FINISH
 // Roughness is perceptual, F0 and albedo are linear. Apply r*r exactly once when computing GGX alpha.
 // The dry controls are art-directed defaults for unannotated art, not measured surface properties.
 struct DryMaterial {
@@ -6,6 +8,8 @@ struct DryMaterial {
     float metallic;
     float porosity;
 };
+
+#include "lab.glsl"
 
 DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
     // x = perceptual roughness, y = dielectric F0, z = porosity
@@ -97,10 +101,12 @@ vec3 reflectedFraction(vec4 integral,vec3 f0) {
 
 vec3 sharpFraction(vec4 integral,vec3 f0,float dist) {
     vec3 k = f0*integral.z+integral.w;
-    float weight = smoothstep(.005,.023,max(k.r,max(k.g,k.b)))*(1.-smoothstep(32.,62.,dist));
+    float footprint = 2.*dist*length(inverseVP[1].xyz)/float(screen.y);
+    float weight = smoothstep(.005,.023,max(k.r,max(k.g,k.b)))*(1.-smoothstep(.05,.125,footprint));
     return k*weight;
 }
 
 vec3 visibleNormal(vec3 n,vec3 ns,vec3 v) {
     return normalize(mix(n,ns,smoothstep(.01,.17,dot(ns,v))));
 }
+#endif

@@ -31,6 +31,9 @@ void main() {
     DryMaterial mat = dryMaterial(id,base*base);
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,id,ns);
+    Lab lab = readLab(p,ns,false);
+    ns = lab.normal;
+    mat = labFinish(lab,base*base,mat);
     float film = texelFetch(opaqueLightTex,p,0).a-1.;
     ns = visibleNormal(n,pavingNormal(eye+pos,n,ns,film),v);
     float r = camera.a;

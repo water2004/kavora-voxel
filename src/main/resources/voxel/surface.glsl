@@ -54,7 +54,7 @@ struct Lighting {
 };
 
 Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
-                       float ao, float proximity, bool leaves, bool secondaryRay, Highlight h) {
+                       float ao, float proximity, bool leaves, float scatter, bool secondaryRay, Highlight h) {
     float open = light.a;
     vec3 air = mainLight();
     vec3 r = p+n*.025;
@@ -62,6 +62,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     bool localWater = proximity>0. && kind(atPoint(r))==3u;
     float wet = mix(float(depth>0.),float(localWater),proximity);
     float cosine = leaves ? .23+.63*abs(dot(n,air)) : max(0.,dot(n,air));
+    float transmission = scatter*max(0.,-dot(h.normal,air));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
     if (!inNether && cosine>0. && wet<1. && open>0.) {
@@ -78,6 +79,16 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         direct = flux*cosine;
         float radius2 = inEnd ? .096 : SUN_RADIUS*SUN_RADIUS;
         if (h.alpha2>0.) specular = flux*shading*ggx(h,air,radius2);
+    }
+    if (!inNether && transmission>0. && wet<1.) {
+        // Single forward lobe for thin leaves and translucent solids.
+        // Query on the illuminated side so the receiver cannot self-shadow.
+        vec3 exitPoint = p-n*(leaves ? .04 : 1.025);
+        vec3 tr = vec3(ridgeLight(exitPoint,air,0.));
+        if (proximity>0.) tr=mix(tr,filteredShadow(exitPoint,-n,air),proximity);
+        if (air.y>.04) tr*=cloudLight(positionTime.xyz+p-eye,air,secondsNow,weather);
+        float forward = pow(saturate(dot(air,-h.view)),4.);
+        direct += directLight()*tr*transmission*(.36+.52*forward)*(1.-wet);
     }
     vec3 sky = exteriorSky(n,open);
     if (wet>0. && !inNether) {

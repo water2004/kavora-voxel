@@ -12,24 +12,28 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** One instanced quad stream, sharing the frame camera and the exact block atlas with compute. */
 final class SurfaceRaster {
-    static final int COLOR = VK_FORMAT_R32G32_UINT, DEPTH = VK_FORMAT_D32_SFLOAT;
+    static final int DEPTH = VK_FORMAT_D32_SFLOAT;
+    final int colorFormat;
     private final VkDevice device;
     private long set, layout, pipeline;
 
-    SurfaceRaster(VkDevice device) throws IOException {
+    SurfaceRaster(VkDevice device, boolean lab) throws IOException {
+        colorFormat = lab ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R32G32_UINT;
         this.device = device;
         long vert = 0, frag = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
             vert = module(s,"surface.vert");
             frag = module(s,"surface.frag");
             var handle = s.mallocLong(1);
-            var bindings = VkDescriptorSetLayoutBinding.calloc(3,s);
+            var bindings = VkDescriptorSetLayoutBinding.calloc(4,s);
             bindings.get(0).binding(3).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
             bindings.get(1).binding(27).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             bindings.get(2).binding(84).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
+            bindings.get(3).binding(87).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             var desc = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
                     .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
             check(vkCreateDescriptorSetLayout(device,desc,null,handle),"surface descriptors");
@@ -42,7 +46,7 @@ final class SurfaceRaster {
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(entry);
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(entry);
             var format = VkPipelineRenderingCreateInfo.calloc(s).sType$Default()
-                    .pColorAttachmentFormats(s.ints(COLOR)).depthAttachmentFormat(DEPTH);
+                    .pColorAttachmentFormats(s.ints(colorFormat)).depthAttachmentFormat(DEPTH);
             var blend = VkPipelineColorBlendAttachmentState.calloc(1,s).colorWriteMask(15);
             var graphics = VkGraphicsPipelineCreateInfo.calloc(1,s).sType$Default().layout(layout)
                     .pNext(format.address()).pStages(stages)
@@ -103,10 +107,11 @@ final class SurfaceRaster {
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             vkCmdSetViewport(cmd,0,VkViewport.calloc(1,s).width(width).height(height).maxDepth(1));
             vkCmdSetScissor(cmd,0,rect);
-            var writes = VkWriteDescriptorSet.malloc(3,s);
+            var writes = VkWriteDescriptorSet.malloc(4,s);
             writes.get(0).set(frame.get(3));
             writes.get(1).set(frame.get(27));
             writes.get(2).set(frame.get(84));
+            writes.get(3).set(frame.get(87));
             vkCmdPushDescriptorSetKHR(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,writes);
             vkCmdDraw(cmd,4,count,0,0);
             vkCmdEndRenderingKHR(cmd);

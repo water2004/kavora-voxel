@@ -11,6 +11,12 @@ layout(location=5) flat in float arrival;
 layout(location=6) in float bakedShade;
 layout(location=0) out vec4 albedo;
 layout(location=1) out vec4 material;
+#ifdef LAB_PBR
+uniform sampler2D u_LabIndex;
+#define LAB_ATLAS u_BlockTex
+#include "lab_sample.glsl"
+layout(location=2) out vec4 details;
+#endif
 
 vec2 encodeNormal(vec3 n) {
     vec2 e = n.xy / dot(abs(n), vec3(1.));
@@ -27,8 +33,7 @@ bool addRelief(inout vec3 n, uint id, vec2 du, vec2 dv, vec3 dx, vec3 dy, vec2 p
             id!=25u && id!=26u && id!=27u && id!=28u && id!=29u && id!=31u) return false;
     if (dot(abs(n),vec3(1.))>1.00001) return false;
     float extent = max(length(du/u_TexelSize),length(dv/u_TexelSize));
-    float dist2 = dot(position,position);
-    if (extent>=.9 || dist2>=324.) return false;
+    if (extent>=.9) return false;
     float det = du.x*dv.y - du.y*dv.x;
     if (abs(det)<1e-20) return false;
     vec3 t = dx*dv.y-dy*du.y;
@@ -44,7 +49,7 @@ bool addRelief(inout vec3 n, uint id, vec2 du, vec2 dv, vec3 dx, vec3 dy, vec2 p
     vec2 g = vec2(mix(h.z-h.w,h.y-h.x,w.y),mix(h.x-h.w,h.y-h.z,w.x))*6.*f*(1.-f);
     float strength = id==11u ? .14 : id==19u ? .40 : id==13u ? .24 : .30;
     if (id==12u || id==29u || (id>=20u && id<=26u)) strength = .095;
-    float fade = (1.-smoothstep(.28,.9,extent))*(1.-smoothstep(64.,324.,dist2));
+    float fade = 1.-smoothstep(.28,.9,extent);
     vec2 slope = clamp(g*strength,vec2(-.11),vec2(.11))*fade;
     n = normalize(n-t*slope.x-b*slope.y);
     return true;
@@ -58,8 +63,22 @@ void main() {
     vec3 n = normalize(cross(dx,dy));
     if (dot(position, n) > 0.) n = -n;
     vec2 du = dFdx(atlasUV), dv = dFdy(atlasUV);
-    vec2 pixel = atlasUV / u_TexelSize;
-    vec2 footprint = max(fwidth(pixel), vec2(1e-5));
+    vec2 coord=atlasUV;
+    bool mapped = false;
+#ifdef LAB_PBR
+    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy);
+    mapped = (lab.flags&1u)!=0u;
+    uint spec = packUnorm4x8(lab.spec);
+    uint aoFlags = uint(round(lab.ao*255.)) | (lab.flags<<8);
+    uint ns = packUnorm4x8(vec4(encodeNormal(lab.normal),0.,0.));
+    details = vec4(spec&65535u,spec>>16,aoFlags,ns)/65535.;
+#ifdef TRANSPARENT
+    details.a=1.;
+    n=lab.normal;
+#endif
+#endif
+    vec2 pixel = coord / u_TexelSize;
+    vec2 footprint = max((abs(du)+abs(dv))/u_TexelSize, vec2(1e-5));
     // Reconstruct the integral of a box texel over the pixel at magnification.
     vec2 center = floor(pixel) + .5;
     vec2 weight = sign(pixel-center) * max(vec2(0.), .5 - (.5-abs(pixel-center))/footprint);
@@ -85,7 +104,7 @@ void main() {
     uint packed = (id & 15u) | (uint(round(ao*15.))<<4u);
     uint sky = (uint(round(illumination.y*63.))<<2u) | (id>>4u);
 #ifndef CUTOUT
-    if (addRelief(n,id,du,dv,dx,dy,pixel)) sky |= 2u;
+    if (!mapped && addRelief(n,id,du,dv,dx,dy,pixel)) sky |= 2u;
 #endif
     material = vec4(encodeNormal(n), float(packed)/255., float(sky)/255.);
 #endif

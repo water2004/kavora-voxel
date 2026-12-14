@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -20,12 +21,15 @@ import java.util.Optional;
 public final class Terrain implements AutoCloseable {
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> VARIANTS = new IdentityHashMap<>();
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("voxelrenderer", "terrain");
-    private static boolean drawing;
+    private static final IdentityHashMap<RenderPipeline, RenderPipeline> LAB = new IdentityHashMap<>();
+    private static boolean drawing, withLab;
+    private final LabAtlas materials = new LabAtlas();
+    private TextureTarget solidLab, translucentLab;
     private TextureTarget opaque, transparent;
     private boolean captured, hasVelocity;
 
     public static RenderPipeline pipeline(RenderPipeline original) {
-        return drawing ? VARIANTS.computeIfAbsent(original, Terrain::variant) : original;
+        return drawing ? (withLab ? LAB : VARIANTS).computeIfAbsent(original, Terrain::variant) : original;
     }
 
     private static RenderPipeline variant(RenderPipeline original) {
@@ -40,7 +44,7 @@ public final class Terrain implements AutoCloseable {
         var output = blended ? new ColorTargetState(new BlendFunction(
                 BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA,
                 BlendFactor.ONE, BlendFactor.ZERO)) : ColorTargetState.DEFAULT;
-        var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix("/" + name))
+        var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix((withLab ? "/lab/" : "/") + name))
                 .withVertexShader(SHADER).withFragmentShader(SHADER)
                 .withShaderDefine("USE_VERTEX_COMPRESSION")
                 .withVertexBinding(0, original.getVertexFormatBinding(0))
@@ -49,6 +53,10 @@ public final class Terrain implements AutoCloseable {
                 .withDepthStencilState(original.getDepthStencilState())
                 .withColorTargetState(0, output).withColorTargetState(1, output);
         for (var layout : original.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
+        if (withLab) builder.withColorTargetState(2,
+                new ColorTargetState(output.blendFunction(),GpuFormat.RGBA16_UNORM,output.writeMask()))
+                .withShaderDefine("LAB_PBR")
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER).build());
         if (blended) builder.withShaderDefine("TRANSPARENT");
         else if (cutout) builder.withShaderDefine("CUTOUT");
         return builder.build();
@@ -57,6 +65,10 @@ public final class Terrain implements AutoCloseable {
     public boolean captured() { return captured; }
     public GpuTextureView solidData() { return captured ? opaque.getColorTextureView() : null; }
     public GpuTextureView translucentData() { return captured ? transparent.getColorTextureView() : null; }
+
+    public GpuTextureView labIndex() { return captured ? materials.index : null; }
+    public GpuTextureView solidLab() { return labIndex()!=null ? solidLab.getColorTextureView() : null; }
+    public GpuTextureView translucentLab() { return labIndex()!=null ? translucentLab.getColorTextureView() : null; }
 
     public void reset() { captured = hasVelocity = false; }
 
@@ -76,12 +88,27 @@ public final class Terrain implements AutoCloseable {
             opaque.resize(target.width, target.height);
             transparent.resize(target.width, target.height);
         }
-        var data = group == ChunkSectionLayerGroup.OPAQUE ? opaque : transparent;
+        boolean solid = group == ChunkSectionLayerGroup.OPAQUE;
+        if (solid || !captured) materials.prepare();
+        if (materials.index==null) releaseLab();
+        else if (solidLab==null) {
+            solidLab = new TextureTarget("Opaque LabPBR",target.width,target.height,GpuFormat.RGBA16_UNORM,null);
+            translucentLab = new TextureTarget("Translucent LabPBR",target.width,target.height,GpuFormat.RGBA16_UNORM,null);
+        } else if (solidLab.width!=target.width || solidLab.height!=target.height) {
+            solidLab.resize(target.width,target.height);
+            translucentLab.resize(target.width,target.height);
+        }
+        var data = solid ? opaque : transparent;
         var descriptor = RenderPassDescriptor.builder(() -> "Voxel " + group)
                 .withColorAttachment(target.getColorTextureView())
                 .withColorAttachment(data.getColorTextureView(), hasVelocity ? Optional.empty() : Optional.of(new Vector4f()))
-                .withDepthAttachment(target.getDepthTextureView()).build();
-        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
+                .withDepthAttachment(target.getDepthTextureView());
+        if (materials.index!=null) descriptor.withColorAttachment((solid ? solidLab : translucentLab).getColorTextureView(),
+                Optional.of(new Vector4f()));
+        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+            withLab = materials.index!=null;
+            if (withLab) pass.setUniform("u_LabIndex",materials.index,
+                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             drawing = true;
             chunks.renderGroup(group, pass, sampler, atlas, false);
             captured = true;
@@ -90,8 +117,17 @@ public final class Terrain implements AutoCloseable {
         }
     }
 
+    private void releaseLab() {
+        if (solidLab!=null) solidLab.destroyBuffers();
+        if (translucentLab!=null) translucentLab.destroyBuffers();
+        solidLab = translucentLab = null;
+    }
+
     @Override
     public void close() {
+        materials.close();
+        releaseLab();
+        LAB.clear();
         if (opaque != null) opaque.destroyBuffers();
         if (transparent != null) transparent.destroyBuffers();
         opaque = transparent = null;

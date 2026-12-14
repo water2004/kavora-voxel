@@ -1,6 +1,8 @@
 #include "emission.glsl"
 #include "ridge.glsl"
 #include "atlas.glsl"
+#include "finish.glsl"
+#include "lab_trace.glsl"
 #ifndef SKY_BACKGROUND
 #include "glow.glsl"
 #endif
@@ -17,7 +19,8 @@ bool columnWater(TerrainHit hit) {
     return hit.lower ? int(hit.data.x)<0 : columnKind(hit.data)==3;
 }
 
-vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
+vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray, out Lab lab) {
+    lab=unpainted(hit.n);
     float y = p.y+float(originFrame.y);
     float depth = columnTop(hit.data)-y;
 #ifndef SKY_BACKGROUND
@@ -49,6 +52,7 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
         face = 0;
     }
     vec4 texel = blockFace(id,face,uv,span,tint);
+    lab=faceLab(id,face,uv,hit.n,ray,span);
     float coverage = smoothstep(.04,.6,texel.a);
     // At grazing angles most canopy footprints include alpha holes.
     // Preserve the mean colour measured on covered texels.
@@ -176,6 +180,26 @@ vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out 
         + waterScatter(dir,path,ambient,vec3(0.),sun,L);
 }
 
+// A single environment reflection also closes the path at secondary
+// hits. No recursive screen reads, fog or previous eye reflection.
+vec3 distantFinish(Lab lab,vec3 paint,vec3 n,vec3 ray,vec3 L,vec3 ambient,vec3 sun,float open) {
+    vec3 ns=visibleNormal(n,lab.normal,-ray);
+    DryMaterial mat=labFinish(lab,paint,dryMaterial(1,paint));
+    float wet=terrestrial ? max(weather,endFlash.x)*open*max(0.,n.y) : 0.;
+    vec3 albedo=paint*(1.-(.19+.43*mat.porosity)*wet*(1.-mat.metallic));
+    float coat=wet*(.34-.24*mat.porosity);
+    vec3 f0=filmFresnel(mat,coat);
+    float r=mix(mat.roughness,min(.18+.31*mat.porosity*mat.porosity,mat.roughness),coat);
+    vec3 energy=reflectedFraction(lobe(dot(ns,-ray),r),f0);
+    vec3 reflection=mix(environment(reflect(ray,ns)).rgb*lab.ao*open,ambient,r);
+    Highlight h=Highlight(ns,-ray,f0,max(1e-10,r*r*r*r));
+    float nl=dot(ns,L);
+    float diffuse=max(0.,nl)+labScatter(lab)*max(0.,-nl)*(.36+.52*pow(saturate(dot(L,ray)),4.));
+    vec3 spec=sun*ggx(h,L,inEnd ? .096 : SUN_RADIUS*SUN_RADIUS)*max(0.,nl)*open;
+    vec3 incident=ambient+sun*diffuse*open+(inEnd ? .00038 : .0035);
+    return (1.-mat.metallic)*(1.-energy)*albedo*incident+reflection*energy+spec+labEmission(lab,paint);
+}
+
 #ifndef SKY_BACKGROUND
 // The End needs finite undersides lit by the all-sky field. There is
 // no terrestrial cloud reconstruction or distant ocean reflection here.
@@ -191,10 +215,16 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
         vec3 body = columnBody(hit.data,false,ray,light,ambient,sun,path);
         return mix(body,environment(reflect(ray,n)).rgb,waterFresnel(saturate(dot(-ray,n))));
     }
-    vec3 albedo = terrainAlbedo(hit,p,ray);
+    Lab lab;
+    vec3 albedo = terrainAlbedo(hit,p,ray,lab);
     vec4 span = islandSpans(hit.data);
     if (hit.lower && span.y>span.z) ambient *= .78;
     if (hit.lod==0) ambient *= columnAmbient(p,n);
+    if (lab.maps!=0u) {
+        ambient*=lab.ao;
+        cosine=max(0.,dot(lab.normal,light));
+        if (hasSpec(lab)) return distantFinish(lab,albedo,n,ray,light,ambient,sun,1.);
+    }
     vec3 lit = albedo*(ambient+sun*cosine+.00038);
     uint material = hit.lower ? hit.materials>>16 : hit.materials&32767u;
     if (!hit.lower && columnKind(hit.data)==7)
@@ -231,7 +261,13 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     }
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     if (hit.lod==0 && type!=7) ambient += distantLights(p,n);
-    vec3 pigment = terrainAlbedo(hit,p,ray);
+    Lab lab;
+    vec3 pigment = terrainAlbedo(hit,p,ray,lab);
+    if (lab.maps!=0u) {
+        ambient*=lab.ao;
+        cosine=max(0.,dot(lab.normal,L));
+        if (hasSpec(lab)) return distantFinish(lab,pigment,n,ray,L,ambient,sun,open);
+    }
     uint id = hit.materials&65535u;
     if (type==7 && (palette[id].info.z&(1u<<26u))!=0u) return molten(pigment);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);

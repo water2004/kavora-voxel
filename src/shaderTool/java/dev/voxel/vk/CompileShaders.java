@@ -15,7 +15,8 @@ public final class CompileShaders {
             for (Pass pass : Pass.ORDER) {
                 if (pass == Pass.SURFACES) {
                     for (String file : new String[]{"surface.vert","surface.frag"}) {
-                        var code = compiler.compile(file, Files.readString(source.resolve(file)),
+                        var code = compiler.compile(file, Files.readString(source.resolve(file))
+                                .replace("#include \"lab_sample.glsl\"", Files.readString(source.resolve("lab_sample.glsl"))),
                                 org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_infer_from_source);
                         kernels.add(Files.write(output.resolve(file + ".spv"), code));
                     }

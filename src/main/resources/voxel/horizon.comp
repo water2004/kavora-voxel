@@ -8,25 +8,31 @@
 layout(binding=85) uniform usampler2D surfaceData;
 layout(binding=86) uniform sampler2D surfaceDepth;
 
-vec3 shellLighting(uvec2 g, vec3 p, vec3 n) {
+vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     uint id = g.y&32767u;
     uint kind = (g.y>>15)&15u;
     vec4 pixel = unpackUnorm4x8(g.x);
     vec3 albedo = pixel.rgb*pixel.rgb;
     vec3 L = mainLight();
     bool leaves = kind==4u, plant = kind==7u;
-    float cosine = max(0.,dot(n,L));
+    Lab lab = meshLab(g,n);
+    vec3 v = normalize(eye-p);
+    vec3 ns = visibleNormal(n,lab.normal,v);
+    float cosine = max(0.,dot(ns,L));
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
     float sun = ridgeLight(p+.027*n,L,0.);
     if (sun>0. && L.y>.04) sun *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
-    vec3 ambient = airDiffuse()*(plant ? .79 : .59+.33*n.y);
+    vec3 ambient = airDiffuse()*(plant ? .79 : .59+.33*ns.y);
     if (leaves) ambient *= .78;
     else if (!plant) ambient *= columnAmbient(p,n);
-    vec3 irradiance = (ambient+directLight()*sun*cosine)*open;
+    ambient *= lab.ao;
     uint emission = palette[id].info.z>>28;
-    if (emission==0u) irradiance += distantLights(p,n);
+    vec3 indirect=ambient*open;
+    if (emission==0u) indirect+=distantLights(p,n);
+    if (hasSpec(lab)) return distantFinish(lab,albedo,n,-v,L,indirect,directLight()*sun,open);
+    vec3 irradiance=indirect+directLight()*sun*cosine*open;
     vec3 lit = albedo*(irradiance+.0035);
     if (emission>0u) {
         // Preserve the dark hardware surrounding a lantern flame.
@@ -104,12 +110,16 @@ void main() {
     float meshT = depth>0. ? .05/(depth*dot(vec3(vp[0].w,vp[1].w,vp[2].w),ray)) : 1e9;
     TerrainHit hit = traceColumns(eye,ray,start,min(finish,meshT),512,shells);
     bool mesh = meshT<finish && hit.t<0.;
-    uvec2 g = uvec2(0);
+    uvec4 g = uvec4(0);
     if (mesh) {
-        g = texelFetch(surfaceData,pixel,0).xy;
+        g = texelFetch(surfaceData,pixel,0);
         const vec3 normals[6] = vec3[6](vec3(0,-1,0),vec3(0,1,0),vec3(0,0,-1),
                                         vec3(0,0,1),vec3(-1,0,0),vec3(1,0,0));
-        hit = TerrainHit(meshT,normals[g.y>>19],uvec2(0),0,false,g.y&32767u);
+        hit = TerrainHit(meshT,normals[(g.y>>19)&7u],uvec2(0),0,false,g.y&32767u);
+    }
+    if (labDebug() && z<=0.) {
+        imageStore(opaqueLightImage,pixel,vec4(mesh ? labChannels(meshLab(g,hit.n)) : vec3(0.),5.));
+        return;
     }
     if (z>0.) {
         transition *= 1.-smoothstep(.12,2.,abs(hit.t-length(pos)));

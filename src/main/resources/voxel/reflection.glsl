@@ -4,15 +4,26 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     float span = pixelSpan(length(point-eye))*inversesqrt(max(.001,abs(dot(hit.normal,dir))));
     bool thin = isSheet(hit.data);
     vec3 albedo = hit.sheet;
+    Lab lab=unpainted(hit.normal);
     if (!thin) {
-        vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,span);
+        vec3 local=fract(point-.001*hit.normal);
+        vec4 texel = surfaceTexel(hit.data,local,hit.normal,span);
+        lab=faceLab(slot(hit.data),faceIndex(hit.normal),local,hit.normal,dir,span);
         albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
     }
-    if ((hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
+    if (!hasSpec(lab) && (hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
-    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao,1.,thin || kind(hit.data)==4u,true,diffuseOnly());
+    Highlight h=Highlight(lab.normal,-dir,vec3(0.),0.);
+    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao*lab.ao,1.,
+            !hasSpec(lab) && (thin || kind(hit.data)==4u),labScatter(lab),true,h);
+    if (hasSpec(lab)) {
+        vec3 paint=albedo*albedo;
+        DryMaterial m=labFinish(lab,paint,dryMaterial(1,paint));
+        vec3 k=reflectedFraction(lobe(dot(lab.normal,-dir),m.roughness),m.f0);
+        return transmission(hit)*((1.-m.metallic)*(1.-k)*paint*field.total+labEmission(lab,paint));
+    }
     uint family = veinType(slot(hit.data),hit.normal);
     vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
     albedo *= albedo;

@@ -312,7 +312,7 @@ public final class HybridRenderer {
         };
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
                 | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0)
-                | (surfaceInstances>0 ? 1 << 13 : 0);
+                | (surfaceInstances>0 ? 1 << 13 : 0) | (terrain.labIndex()!=null ? 1 << 14 : 0);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -354,7 +354,7 @@ public final class HybridRenderer {
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
-                copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
+                copied ? opaque.getColorTextureView() : null, terrain,
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
                 ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride,
                 (float)Math.atan2(light.lightX(), light.lightY()), light.y(), particleRadius, surfaceInstances);

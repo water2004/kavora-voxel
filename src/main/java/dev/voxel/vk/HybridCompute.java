@@ -1,5 +1,7 @@
 package dev.voxel.vk;
 
+import dev.voxel.terrain.Terrain;
+
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -43,7 +45,8 @@ public final class HybridCompute implements AutoCloseable {
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
     private final int worldBytes, localBytes, surfaceOffset;
-    private SurfaceRaster surfaces;
+    private SurfaceRaster surfaces, mappedSurfaces;
+    private boolean mapped;
     private StorageImage surfaceData, surfaceDepth;
     private final boolean horizon;
     private final ArrayList<Upload> uploads = new ArrayList<>();
@@ -80,7 +83,7 @@ public final class HybridCompute implements AutoCloseable {
         }
         kernels = new ComputeKernels(device.vkDevice());
         try (MemoryStack s = MemoryStack.stackPush()) {
-            if (surfaceBytes()>256) surfaces = new SurfaceRaster(device.vkDevice());
+            if (surfaceBytes()>256) surfaces = new SurfaceRaster(device.vkDevice(),false);
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
             mipmapped = new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
@@ -183,7 +186,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
-                          GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
+                          Terrain terrain, GpuTextureView blockAtlas, GpuTextureView actorSun,
                           Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, float sunY, int particleRadius, int instances) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
@@ -198,11 +201,22 @@ public final class HybridCompute implements AutoCloseable {
             if (profile != null) profile.mark(cmd, 1);
             // Wait for color/depth attachment stores, previous history and world reads.
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
-            if (width != target.width || height != target.height) resize(cmd, stack, target.width, target.height);
+            boolean lab = terrain.labIndex()!=null;
+            if (lab && surfaces!=null && mappedSurfaces==null) {
+                try {
+                    mappedSurfaces = new SurfaceRaster(device.vkDevice(),true);
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException("Missing LabPBR surface pipeline",e);
+                }
+            }
+            if (width!=target.width || height!=target.height || mapped!=lab) {
+                mapped = lab;
+                resize(cmd,stack,target.width,target.height);
+            }
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            var sets = bindings(stack, target, opaqueDepth, opaqueColor, solidData, translucentData, blockAtlas, actorSun, params, uniforms.remaining());
+            var sets = bindings(stack, target, opaqueDepth, opaqueColor, terrain, blockAtlas, actorSun, params, uniforms.remaining());
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -294,7 +308,7 @@ public final class HybridCompute implements AutoCloseable {
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
                     case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case SURFACES -> {
-                        if (instances>0) surfaces.draw(cmd,sets,width,height,surfaceData,surfaceDepth,instances);
+                        if (instances>0) (mapped ? mappedSurfaces : surfaces).draw(cmd,sets,width,height,surfaceData,surfaceDepth,instances);
                     }
                     case ISLANDS -> {
                         if (skybox == Skybox.END) kernels.run(cmd, pass, sets, width, height);
@@ -333,9 +347,11 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
-                      GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
+                      GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 87);
+        var sets = kernels.descriptors(s,90);
+        var solidData = terrain.solidData();
+        var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -349,6 +365,9 @@ public final class HybridCompute implements AutoCloseable {
             .buffer(worldBuffer).offset(surfaceOffset).range(surfaceBytes()));
         image(s,sets.get(85),surfaceData.view(),point);
         image(s,sets.get(86),surfaceDepth.view(),point);
+        image(s,sets.get(87),mapped ? ((VulkanGpuTextureView)terrain.labIndex()).vkImageView() : color,point);
+        image(s,sets.get(88),mapped ? ((VulkanGpuTextureView)terrain.solidLab()).vkImageView() : color,point);
+        image(s,sets.get(89),mapped ? ((VulkanGpuTextureView)terrain.translucentLab()).vkImageView() : color,point);
         sets.get(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
         image(s, sets.get(4), history[historyIndex].view(), smooth);
@@ -381,7 +400,8 @@ public final class HybridCompute implements AutoCloseable {
     private void resize(VkCommandBuffer cmd, MemoryStack s, int w, int h) {
         releaseImages();
         int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
-        surfaceData = attachment(cmd,s,w,h,SurfaceRaster.COLOR,false);
+        var raster = mapped ? mappedSurfaces : surfaces;
+        surfaceData = attachment(cmd,s,w,h,raster==null ? VK_FORMAT_R32G32_UINT : raster.colorFormat,false);
         surfaceDepth = attachment(cmd,s,w,h,SurfaceRaster.DEPTH,true);
         // Each target binds its storage image at i and an optional sampled view at i+1.
         // R32_UINT permits deterministic atomic rain coverage before RESOLVE
@@ -474,6 +494,7 @@ public final class HybridCompute implements AutoCloseable {
         if (nearest != null) nearest.close();
         encoder.queueForDestroy(kernels::destroy);
         if (surfaces!=null) encoder.queueForDestroy(surfaces::destroy);
+        if (mappedSurfaces!=null) encoder.queueForDestroy(mappedSurfaces::destroy);
         if (worldBuffer != 0) encoder.queueForDestroy(() -> vmaDestroyBuffer(device.vma(), worldBuffer, worldAllocation));
     }
 }

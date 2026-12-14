@@ -8,14 +8,17 @@ struct Pane {
     float water;
 };
 
-Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
+Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
     vec3 p = eye+pos;
     ivec3 cell = ivec3(floor(p-.012*n));
     uvec2 pane = voxel(cell);
-    float mu = saturate(dot(-ray,n));
-    float f = .04+.96*pow(1.-mu,5.);
+    vec3 ns=visibleNormal(n,lab.normal,-ray);
+    float mu = saturate(dot(-ray,ns));
+    DryMaterial mat=labFinish(lab,base.rgb*base.rgb,dryMaterial(id,base.rgb*base.rgb));
+    vec3 f0=hasSpec(lab) ? mat.f0 : vec3(.04);
+    vec3 f=mix(f0,vec3(1.),pow(1.-mu,5.));
     // Incoherent reflection from the two sides of a thin dielectric.
-    f = 2.*f/(1.+f);
+    if (mat.metallic<.5) f = 2.*f/(1.+f);
     vec3 color = (kind(pane)==5u ? pigment(pane) : vec3(.82,.89,.92));
     vec3 transmittance = mix(vec3(1.),color,id==4 ? .69 : .24);
     if (id==6) transmittance = vec3(.49,.69,.78);
@@ -31,7 +34,8 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
         paint = mix(color,face.rgb,smoothstep(.06,.35,face.a));
     }
     vec3 frost = paint*paint*(diffuseSky()*open+lampEstimate(ivec3(floor(front)),v));
-    vec3 dir = reflect(ray,n);
+    vec3 dir = reflect(ray,ns);
+    if (dot(n,dir)<.001) dir=normalize(dir+n*(.001-dot(n,dir)));
     float distanceToHit;
     vec4 ssr = screenRay(pos+.015*n,dir,false,distanceToHit);
     vec3 spec = ssr.rgb;
@@ -40,7 +44,17 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
         vec3 reflected = offscreen(front,dir,open,.005,48,distanceToHit,source);
         spec = mix(reflected,spec,ssr.w);
     }
-    Pane result = Pane((1.-f)*(1.-.83*detail)*transmittance,f*spec+.31*detail*frost,0.);
+    if (hasSpec(lab)) {
+        float r=mat.roughness;
+        float damp=weather*open*mat.porosity;
+        spec=mix(spec,diffuseSky()*open,r*r);
+        frost*=1.-.55*damp;
+        frost+=labScatter(lab)*directLight()*max(0.,-dot(mainLight(),ns))*open;
+        f=reflectedFraction(lobe(mu,r),f)*(1.-.3*damp);
+    }
+    float opacity=1.-mat.metallic;
+    Pane result = Pane((1.-f)*(1.-.83*detail)*transmittance*opacity,
+            (f*spec+.31*detail*frost*opacity)*lab.ao+labEmission(lab,paint*paint),0.);
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(ray,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(ray),vec3(1e-20));
     ivec3 edge = max(s,ivec3(0));

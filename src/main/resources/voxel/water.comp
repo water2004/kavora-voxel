@@ -75,7 +75,7 @@ vec3 registeredBed(vec3 bottom,vec3 at) {
     return bottom;
 }
 
-vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float parallax) {
+vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,vec3 tint,out float parallax) {
     parallax = 1.;
     float sigma;
     // Use the interface normal pointing into air for waves, offsets
@@ -84,6 +84,10 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     if (inside) geometry = -geometry;
     vec3 n = waveNormal(pos,ray,dist,open,geometry,sigma);
     if (inside) n = -n;
+    vec3 face=inside ? -geometry : geometry;
+    if ((lab.maps&1u)!=0u) n=visibleNormal(face,normalize(n+lab.normal-face),-ray);
+    DryMaterial finish=labFinish(lab,tint,dryMaterial(14,tint));
+    if (hasSpec(lab)) sigma=length(vec2(sigma,finish.roughness*finish.roughness));
     float mu = saturate(dot(n,-ray));
     vec3 bounced = reflect(ray,n);
     vec3 bent = refract(ray,n,inside ? 1./WATER_ETA : WATER_ETA);
@@ -91,6 +95,10 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     vec3 dir = inside ? bounced : bent;
     bool tir = inside && dot(d,d)<.5;
     float fresnel = tir ? 1. : waterFresnel(inside ? saturate(-dot(n,d)) : mu);
+    if (!tir && hasSpec(lab)) {
+        float cosine=inside ? saturate(-dot(n,d)) : mu;
+        fresnel=mix(luminance(finish.f0),1.,pow(1.-cosine,5.));
+    }
     float airWeight = inside ? 1.-fresnel : fresnel;
     if (geometry.y>.92) {
         d.y = max(.002,d.y);
@@ -116,6 +124,12 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
         airRatio = mix(tAir>=0. ? dist/(dist+tAir) : 0.,airRatio,ssr.w);
         source = mix(label,source,ssr.w);
         airRadiance = mix(fallback,airRadiance,ssr.w);
+    }
+    if (hasSpec(lab) && !tir) {
+        float r=finish.roughness;
+        airRadiance=mix(airRadiance,diffuseSky()*open,r*r)*lab.ao;
+        if (!inside && finish.metallic>.5)
+            return airRadiance*reflectedFraction(lobe(mu,r),finish.f0);
     }
     if (debugView==3) return tir ? vec3(0.) : source;
     if (debugView==4) return airRadiance;
@@ -236,6 +250,11 @@ void main() {
         imageStore(lightImage,p,vec4(z<=0. && far.a>=5. ? far.rgb : vec3(0.),1.));
         return;
     }
+    if (labDebug() && z<=0.) {
+        vec4 far=texelFetch(opaqueLightTex,p,0);
+        imageStore(lightImage,p,vec4(far.a>=5. ? far.rgb : vec3(0.),1.));
+        return;
+    }
     if (z<=0.) {
         vec4 sky = texelFetch(opaqueLightTex,p,0);
         if (debugView==3 || debugView==4) {
@@ -262,6 +281,11 @@ void main() {
     if (clipped>0.) {
         id = 14;
         data.xy = vec2(.5,immersed ? 0. : 1.);
+    }
+    if (labDebug()) {
+        Lab lab=readLab(p,decodeNormal(data.xy),translucent);
+        imageStore(lightImage,p,vec4(id==0 || id==16 ? vec3(0.) : labChannels(lab),1.));
+        return;
     }
     if (debugView==11) {
         float film = max(0.,opaque.a-1.);
@@ -295,12 +319,16 @@ void main() {
     bool openSky = false;
     if (translucent) {
         vec3 n = id!=0 ? decodeNormal(data.xy) : surfaceNormal(depthTex,p,pos);
+        Lab lab=clipped>0. || id==0 ? unpainted(n) : readLab(p,n,true);
+        // Normal maps bend optical rays. The macro surface still owns
+        // the medium transition and the start of each visibility ray.
+        if ((lab.maps&1u)!=0u) n=surfaceNormal(depthTex,p,pos);
         bool sourcePlane = abs(fract(q.y)-8./9.)<.022;
         water = id!=0 ? id==14 : (n.y>.86 && kind(atPoint(q-.07*n))==3u) ||
                 (coverage(q)<.01 && (sourcePlane || (n.y>.86 && base.b>base.r*1.18)));
         if (throughPane) {
             float behind = opaqueZ<=0. ? (opaque.a<0. ? 1e4 : opaque.a-5.) : length(reconstruct(uv,opaqueZ));
-            Pane pane = panePath(pos,ray,n,id,base,behind-dist);
+            Pane pane = panePath(pos,ray,n,id,base,behind-dist,lab);
             transmissionToEye = pane.transmittance;
             // Subtract the foreground in-scatter from the transmitted
             // path before applying the pane. Add it once on the eye side.
@@ -314,12 +342,15 @@ void main() {
             pos = ray*dist;
             q = eye+pos;
             n = vec3(0.,1.,0.);
+            lab=unpainted(n);
             mist = fogAt(uv,dist);
         }
         if (water) {
             uvec2 above = atPoint(q+vec3(0,.4,0));
             float support = kind(above)==0u ? 0. : coverage(q);
-            hdr = waterSurface(pos,ray,dist,mix(1.,skyAccess(above),support),n,parallax);
+            vec3 tint=base.rgb*base.rgb;
+            hdr = waterSurface(pos,ray,dist,mix(1.,skyAccess(above),support),n,lab,tint,parallax);
+            hdr+=labEmission(lab,tint);
         } else if (!throughPane) {
             // Composite one thin transmitting surface over the lit opaque background.
             vec3 background = texelFetch(solidColor,p,0).rgb;
@@ -327,7 +358,14 @@ void main() {
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
             uvec2 lamp = atPoint(q+n*.07);
             vec3 scatter = diffuseSky()*.8+localFlux(lamp)*1.8;
-            hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4;
+            hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4*lab.ao;
+            if (hasSpec(lab)) {
+                DryMaterial m=labFinish(lab,tint*tint,dryMaterial(id,tint*tint));
+                vec3 ns=visibleNormal(n,lab.normal,-ray);
+                vec3 k=reflectedFraction(lobe(dot(ns,-ray),m.roughness),m.f0);
+                vec3 incoming=mix(environment(reflect(ray,ns)).rgb,scatter,m.roughness);
+                hdr=(1.-m.metallic)*(1.-k)*hdr+k*incoming*lab.ao+labEmission(lab,tint*tint);
+            }
         }
     } else {
         // Read-only overlays include the game's entity contact decals.

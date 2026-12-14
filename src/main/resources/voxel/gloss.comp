@@ -25,6 +25,7 @@ void main() {
     vec4 data = texelFetch(solidMaterial,p,0);
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,solidSurfaceId(data),ns);
+    ns = readLab(p,ns,false).normal;
     float film = texelFetch(opaqueLightTex,p,0).a-1.;
     ns = visibleNormal(n,pavingNormal(eye+pos,n,ns,film),v);
     vec3 d = reflect(-v,ns);
