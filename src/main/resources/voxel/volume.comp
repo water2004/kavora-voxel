@@ -13,12 +13,12 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     // unresolved variations before they collapse to horizontal lines.
     weight *= smoothstep(.026,.20,-ray.y);
     if (weight<.001) return vec2(0.);
-    vec2 x = positionTime.xz+ray.xz*t;
     vec3 L = mainLight();
     float distanceToDeck = (CLOUD_BASE+128.-64.)/max(.08,L.y);
-    vec2 shadow = x+distanceToDeck*L.xz-CLOUD_WIND*secondsNow;
-    vec4 deck = cloudEnvelope(vec3(shadow.x,128.,shadow.y));
-    float deckDepth = CLOUD_EXTINCTION*CLOUD_EXTENT*dot(deck.gb,deck.gb);
+    vec2 shadow = ray.xz*t+distanceToDeck*L.xz;
+    vec4 deck = cloudState(vec3(shadow.x,128.,shadow.y),cloudThreshold(weather),t*.008);
+    vec2 column = cloudProfile(deck.xyz).rg;
+    float deckDepth = CLOUD_EXTINCTION*CLOUD_EXTENT*deck.w*(column.x+column.y);
     float covered = (1.-exp(-deckDepth-4.*weather*weather))*smoothstep(.05,.25,L.y);
     float beam = 1.-.81*covered;
     vec2 drift = positionTime.xz-vec2(1.,.5)*secondsNow;

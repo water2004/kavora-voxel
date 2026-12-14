@@ -1,88 +1,72 @@
-layout(binding=69) uniform sampler3D cloudBodyTex;
+#include "cloud_field.glsl"
+layout(binding=69) uniform sampler3D cloudBodyTex;  // near-ground mist
 layout(binding=71) uniform sampler2D cloudWeatherTex;
-layout(binding=91) uniform sampler3D cloudShapeTex;
+layout(binding=94) uniform sampler3D cloudProfileTex;
 
-const float CLOUD_EXTINCTION = .018;
+const float CLOUD_EXTINCTION = .06;
 const float CLOUD_BIAS = 470.;
 const float CLOUD_STEP = .024;
 const float CLOUD_RANGE = 24000.;
 
-// The game supplies both XZ and seconds modulo 65536. Every phase is periodic
-// over that interval, even when crossing negative block coordinates.
-vec3 cloudOrigin(vec3 camera, float seconds) {
-    vec2 p = camera.xz-CLOUD_WIND*seconds;
-    p = mod(p+32768.,65536.)-32768.;
-    return vec3(p.x,camera.y-CLOUD_BASE,p.y);
+// XZ stays camera-relative, Y is height above the condensation level.
+// CPU origins retain the phase of the weather maps outside the terrain wrap.
+vec3 cloudOrigin() {
+    return vec3(0.,positionTime.y-CLOUD_BASE,0.);
 }
 
-// Updraft and erosion scroll at different velocities relative to the
-// weather map. Modulo reductions span exact multiples of each texture.
-struct CloudFlow {
-    float rain;
-    float lift;
-    float eddy;
-};
-CloudFlow cloudFlow(float seconds,float rain) {
-    return CloudFlow(rain,2.*mod(seconds,2048.),mod(seconds,512.));
+vec2 cloudThreshold(float rain) {
+    return mix(vec2(.45,.75),vec2(.10,.30),rain*rain);
 }
 
-// Weather-driven cumulus and stratocumulus share a coarse signed volume.
-// Keep the high-frequency animation in physical space. Its contribution
-// is strongest in torn fragments, not across every sunlit surface.
-vec4 cloudEnvelope(vec3 p) {
-    float pad = .5/float(textureSize(cloudShapeTex,0).z);
-    vec2 uv = (p.xz-vec2(.17,.066)*p.y)/CLOUD_PERIOD;
-    float h = clamp(p.y/CLOUD_EXTENT,pad,1.-pad);
-    return textureLod(cloudShapeTex,vec3(uv,h),0.);
+// RenderPearl sets the W address mode to repeat. Keep both endpoint
+// coverages on texel centres so clear sky never samples an overcast column.
+vec3 cloudProfile(vec3 state) {
+    float pad = .5/float(textureSize(cloudProfileTex,0).z);
+    state.z = clamp(state.z,pad,1.-pad);
+    return textureLod(cloudProfileTex,state,0.).rgb;
 }
 
-float cloudDensity(vec3 p, CloudFlow flow, float footprint, out vec2 column) {
+// A 64 km map gives local thickness and profile type. The 512 km
+// modulation controls broad clearings without stretching the shape noise.
+vec4 cloudState(vec3 p,vec2 threshold,float footprint) {
+    vec2 xz = p.xz+cloudPhase.xz;
+    float lod = clamp(log2(max(1.,footprint/62.5)),0.,5.);
+    vec2 field = textureLod(cloudMaps,vec3(xz/64000.,0.),lod).rg;
+    float h = p.y/(CLOUD_EXTENT*max(field.x,.001));
+    float coverage = saturate((field.x-threshold.x)/(threshold.y-threshold.x));
+    if (coverage<.10 || h>=1.-.5/32.) return vec4(0.);
+    float region = textureLod(cloudMaps,vec3(xz/512000.+.75,2.),2.).b;
+    coverage *= saturate((region-threshold.x)/(.8*threshold.y-threshold.x));
+    return vec4(field.y,h,coverage,field.x);
+}
+
+float cloudDensity(vec3 p,vec2 threshold,float footprint,out vec2 column) {
     column = vec2(0.);
     if (p.y<=0. || p.y>=CLOUD_EXTENT) return 0.;
-    vec4 shape = cloudEnvelope(p);
-    float distance = (shape.r-.5)*448.;
-    float wetTop = CLOUD_EXTENT*shape.a;
-    // As rain sets in a continuous lower sheet fills in between towers.
-    float sheet = min(wetTop-p.y,440.*flow.rain-260.);
-    float mass = max(distance,sheet);
-    if (mass<=-218.) return 0.;
+    vec4 state = cloudState(p,threshold,footprint);
+    if (state.z<.05) return 0.;
+    float gradient = cloudGradient(state.xy);
+    float erosion = footprint>15.625 ? 1.125 : .75;
+    if (gradient*state.z<max(.05,.75-erosion*gradient)) return 0.;
 
-    vec3 u = p;
-    u.y += dot(p.xz,vec2(.125,-.0625))-flow.lift;
-    vec4 shear = textureLod(cloudBodyTex,u/4096.,0.)-.5;
-    u += 233.*shear.yzw;
-    vec4 body = textureLod(cloudBodyTex,u/2048.,0.)-.5;
-    vec4 bands = 1.-smoothstep(vec4(126.,63.,32.,16.),vec4(416.,208.,104.,52.),vec4(footprint));
-    float broad = dot(body*bands,vec4(164.,102.,69.,42.))+dot(shear.xy,vec2(123.,-81.))-13.;
-    float fringe = 1.-smoothstep(16.,116.,abs(mass+broad));
-    float turbulence = mix(.67,1.40,smoothstep(-.26,.25,shear.z-shear.y));
-    float edge = mass+broad;
-    if (fringe>0. && footprint<126.) {
-        vec3 v = p+68.*body.xyz;
-        v.xy += flow.eddy*vec2(-2.,2.);
-        vec4 noise = textureLod(cloudBodyTex,v/512.,0.)-.5;
-        vec4 small = 1.-smoothstep(vec4(35.,18.,9.,4.5),vec4(102.,55.,29.,15.),vec4(footprint));
-        edge += fringe*turbulence*dot(noise*small,vec4(82.,49.,29.,16.));
-    }
-    // The soft outer shell is optically thin. Fade the condensation base
-    // independently, so shallow clouds do not have a cut-out underside.
-    float width = sqrt(24.*24.+min(10000.,.48*footprint*footprint));
-    float base = p.y+min(0.,.35*broad-15.+53.*shear.x+76.*flow.rain*body.y);
-    float liquid = smoothstep(0.,86.,base)*(.47+.53*smoothstep(0.,170.,base));
-    float surface = smoothstep(-width,1.28*width,edge);
-    float rho = liquid*surface*(.58+.42*surface)*(1.-smoothstep(.89,1.,p.y/CLOUD_EXTENT));
-    // The vertical integrals are for the fair-weather envelope. Where the
-    // rain sheet dominates, extend the paths to its boundaries.
-    vec2 paths = shape.gb*shape.gb*CLOUD_EXTENT;
-    vec2 wet = max(vec2(wetTop-p.y,p.y-57.),vec2(0.));
-    wet *= smoothstep(-75.,80.,sheet)*smoothstep(-90.,90.,wetTop-p.y);
-    column = CLOUD_EXTINCTION*max(paths,wet);
-    return rho*smoothstep(-218.,-140.,mass);
+    vec3 local = p;
+    local.xz += mod(cloudPhase.xz+10000.,20000.)-10000.;
+    local.y += CLOUD_BASE+1256.-cloudPhase.y;
+    local -= vec3(.93969262,.5,.34202014)*(.30*CLOUD_EXTENT*state.y);
+    local.y += dot(local.xz,vec2(.2,.3));
+    vec3 uv = local/2000.;
+    float lod = clamp(log2(max(1.,footprint/15.625)),0.,7.);
+    vec3 curl = textureLod(cloudCurl,uv*2.,lod).rgb;
+    uv += curl*(gradient*(1.-state.z)*.30);
+    vec2 moments = textureLod(cloudAlligator,uv,lod).rg;
+    float rho = shapedCloud(moments,gradient,state.z,state.y);
+    column = cloudProfile(state.xyz).rg*(CLOUD_EXTINCTION*CLOUD_EXTENT*state.w);
+    return rho;
 }
 
-float cloudDensity(vec3 p, CloudFlow flow, float footprint) {
+float cloudDensity(vec3 p, vec2 threshold, float footprint) {
     vec2 unused;
-    return cloudDensity(p,flow,footprint,unused);
+    return cloudDensity(p,threshold,footprint,unused);
 }
 
 // Fixed radial shells serve the visible deck and its projected transmittance.
@@ -93,23 +77,23 @@ float firstCloudShell(float nearT) {
 
 // On distant cells integrate two densities before shading. Move the light
 // query to their centre of mass. A continuous split avoids concentric seams.
-float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint, out vec2 column) {
+float cloudCell(inout vec3 p, vec3 d, float ds, vec2 threshold, out float footprint, out vec2 column) {
     float split = smoothstep(47.,106.,ds);
     footprint = .65*ds*(1.-.5*split);
     vec3 offset = d*(.25*ds*split);
-    float a = cloudDensity(p-offset,flow,footprint,column);
+    float a = cloudDensity(p-offset,threshold,footprint,column);
     if (split<=0.) return a;
     vec2 other;
-    float b = cloudDensity(p+offset,flow,footprint,other);
+    float b = cloudDensity(p+offset,threshold,footprint,other);
     float inv = 1./max(a+b,1e-6);
     p += offset*((b-a)*inv);
     column = (column*a+other*b)*inv;
     return .5*(a+b);
 }
 
-float cloudCell(inout vec3 p, vec3 d, float ds, CloudFlow flow, out float footprint) {
+float cloudCell(inout vec3 p, vec3 d, float ds, vec2 threshold, out float footprint) {
     vec2 unused;
-    return cloudCell(p,d,ds,flow,footprint,unused);
+    return cloudCell(p,d,ds,threshold,footprint,unused);
 }
 
 // Orthographic projection onto the light plane centred on the observer.

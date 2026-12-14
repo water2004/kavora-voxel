@@ -40,7 +40,7 @@ public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
     private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
     private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -350,6 +350,18 @@ public final class HybridRenderer {
             uniforms.putFloat(skybox == Skybox.OVERWORLD ? moisture : 0)
                     .putFloat((float)Math.sin(turn)).putFloat((float)Math.cos(turn)).putFloat(0);
         }
+        // Reduce the independent cloud periods in doubles. The terrain's
+        // 65536 m wrap and the simulation clock are not periods of the maps.
+        double x = eye.x - 9.39692620786 * seconds, z = eye.z - 3.42020143326 * seconds;
+        uniforms.putFloat((float)Math.IEEEremainder(x, 2560000))
+                .putFloat((float)Math.IEEEremainder(5 * seconds, 2000))
+                .putFloat((float)Math.IEEEremainder(z, 2560000)).putFloat(0);
+        double dx = 10.2606042998 * seconds, dz = 28.1907786236 * seconds;
+        double u = (eye.x-1.5*dx)/20000, v = (eye.z-1.5*dz)/20000;
+        uniforms.putFloat((float)Math.IEEEremainder(eye.x-dx, 3144000))
+                .putFloat((float)Math.IEEEremainder(eye.z-dz, 3144000))
+                .putFloat((float)Math.IEEEremainder(-.737368878*u-.675490294*v, 1))
+                .putFloat((float)Math.IEEEremainder(.675490294*u-.737368878*v, 1));
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;

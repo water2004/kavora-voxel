@@ -44,8 +44,8 @@ public final class HybridCompute implements AutoCloseable {
     private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
-    // 32.768 km of cloud morphology at ~85 m horizontal and 64 m vertical spacing.
-    private static final int CLOUD_GRID = 384, CLOUD_LAYERS = 32;
+    private CloudFields cloudFields;
+    private int beamBand = Integer.MIN_VALUE;
     private final int worldBytes, localBytes, surfaceOffset;
     private SurfaceRaster surfaces, mappedSurfaces;
     private boolean mapped;
@@ -77,7 +77,7 @@ public final class HybridCompute implements AutoCloseable {
             vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(),props);
             long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             long allocation = device.getDeviceInfo().limits().maxMemoryAllocationSize();
-            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES)-localBytes;
+            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES-CloudFields.NETWORK_BYTES)-localBytes;
             long terrain = Long.getLong("voxel.terrainMiB",128L);
             long pages = horizon ? Math.clamp(terrain,2L,Math.ceilDiv(range,1L<<20))<<20 : 256L;
             surfaceOffset = localBytes+(int)(Math.min(pages,Math.min(range,space-256)) & ~255L);
@@ -96,23 +96,25 @@ public final class HybridCompute implements AutoCloseable {
             mipmapped = new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
             periodic = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.REPEAT,
-                    FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.of(0));
+                    FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
             longitude = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE,
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
+            cloudFields = new CloudFields(device,encoder);
             galaxy = SkyTexture.load(device, "galaxy.rg8", GpuFormat.RG8_UNORM, 8192, 1024, 6);
             stars = SkyTexture.load(device, "stars.rgba8", GpuFormat.RGBA8_UNORM, 162, 6 * 162, 1);
             var handle = s.mallocLong(1);
             var allocation = s.mallocPointer(1);
-            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes + FIELD_BYTES)
+            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes + FIELD_BYTES + CloudFields.NETWORK_BYTES)
                 .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
             var alloc = VmaAllocationCreateInfo.calloc(s).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
             var allocInfo = VmaAllocationInfo.calloc(s);
             check(vmaCreateBuffer(device.vma(), info, alloc, handle, allocation, allocInfo), "voxel SSBO");
             worldBuffer = handle.get(0);
             worldAllocation = allocation.get(0);
-            allocatedBytes = allocInfo.size() + galaxy.allocatedBytes() + stars.allocatedBytes();
+            allocatedBytes = allocInfo.size() + galaxy.allocatedBytes() + stars.allocatedBytes() + cloudFields.allocatedBytes();
             // Incremental uploads may take several frames to populate the volume.
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
+            CloudFields.uploadNetwork(encoder,cmd,worldBuffer,worldBytes+FIELD_BYTES);
             vkCmdFillBuffer(cmd, worldBuffer, 0, worldBytes, 0);
             check(vkEndCommandBuffer(cmd), "initial world clear");
             encoder.execute(cmd);
@@ -281,9 +283,19 @@ public final class HybridCompute implements AutoCloseable {
                         // One workgroup per line of the weather IFFT.
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 512 * 8, 8);
                     }
-                    case CLOUD_SHAPE -> {
-                        // Each workgroup integrates complete columns in shared memory.
-                        if (atmosphereDirty) kernels.run(cmd, pass, sets, CLOUD_GRID * CLOUD_LAYERS / 8, CLOUD_GRID * 8);
+                    case CLOUD_PROFILE -> {
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 32 * 8, 64 * 8);
+                    }
+                    case CLOUD_BEAM -> {
+                        // Interpolate two adjacent sun elevation tables in the ray marcher.
+                        int band = (int)Math.floor(24f*(sunY<-.07f ? -sunY : sunY));
+                        if (daylight && (atmosphereDirty || beamBand!=band)) {
+                            kernels.run(cmd,pass,sets,24 * 8,16 * 8,16 * 2);
+                            beamBand = band;
+                        }
+                    }
+                    case CLOUD_SKYLIGHT -> {
+                        if (daylight && skyStride!=0) kernels.run(cmd,pass,sets,8 * 8,16 * 8,28);
                     }
                     case CLOUD_SHADOW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
@@ -382,7 +394,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s,92);
+        var sets = kernels.descriptors(s,100);
         var solidData = terrain.solidData();
         var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
@@ -416,6 +428,11 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
         image(s, sets.get(82), galaxy.view().vkImageView(), longitude.vkSampler());
         image(s, sets.get(83), stars.view().vkImageView(), point);
+        image(s,sets.get(90),cloudFields.maps.view(),periodic.vkSampler());
+        image(s,sets.get(91),cloudFields.body.view(),periodic.vkSampler());
+        image(s,sets.get(92),cloudFields.curl.view(),periodic.vkSampler());
+        sets.get(95).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1,s)
+            .buffer(worldBuffer).offset(worldBytes+FIELD_BYTES).range(CloudFields.NETWORK_BYTES));
         for (Target t : targets) {
             if (t.binding < 0) continue; // The history pair swaps roles each frame.
             image(s, sets.get(t.binding), t.image.view(), VK_NULL_HANDLE);
@@ -467,13 +484,16 @@ public final class HybridCompute implements AutoCloseable {
         // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);
         create(cmd, s, 70, 512, 512, hdr, periodic);
-        create(cmd, s, 90, CLOUD_GRID, CLOUD_GRID, CLOUD_LAYERS, VK_FORMAT_R8G8B8A8_UNORM, periodic);
+        create(cmd, s, 93, 32, 64, 64, hdr, linear);                 // optical lengths by type, height and coverage
+        create(cmd, s, 96, 24, 16*6, 16*2, hdr, linear);            // two light angles, six phase knots
+        create(cmd, s, 98, 16, 16, 28, hdr, linear);                // sky response over two low grids and ice
         create(cmd, s, 72, 192, 192, hdr, linear);
         create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
         create(cmd, s, 76, 512, 1024, VK_FORMAT_R32_UINT, nearest);    // rain slopes and their time derivative
         create(cmd, s, 78, 40, 16, 40, hdr, linear);                // broad thermal field
         create(cmd, s, 80, 1024, 129, hdr, linear);                   // End ray orbits
         atmosphereDirty = orbitDirty = true;
+        beamBand = Integer.MIN_VALUE;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);
         width = w;
@@ -519,6 +539,7 @@ public final class HybridCompute implements AutoCloseable {
         closed = true;
         if (profile != null) profile.close();
         releaseImages();
+        if (cloudFields != null) encoder.queueForDestroy(() -> cloudFields.destroy(device));
         if (stars != null) stars.close();
         if (galaxy != null) galaxy.close();
         if (longitude != null) longitude.close();

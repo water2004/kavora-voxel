@@ -27,6 +27,8 @@ layout(std140,binding=3) uniform Camera {
     vec4 jitterPixels; // current xy, previous zw
     uvec4 weatherMask[11]; // two pairs of rain/snow column rows per vector
     vec4 endFlash; // End flash direction/strength, or Overworld wetness and inverse sky rotation (sin, cos)
+    vec4 cloudPhase;  // wind-relative position in the low weather map
+    vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
@@ -87,11 +89,10 @@ float viewMagnification() {
 }
 
 const float CLOUD_PITCH = 8.;
-const float CLOUD_BASE = 960.;
-const float CLOUD_EXTENT = 2048.;
-const float CLOUD_PERIOD = 32768.;
+const float CLOUD_BASE = 1244.;
+const float CLOUD_EXTENT = 2000.;
 const vec4 CLOUD_LEVELS = CLOUD_EXTENT*vec4(0.,.09375,.25,.5625);
-const vec2 CLOUD_WIND = vec2(8.,3.);
+const vec2 CLOUD_WIND = vec2(9.3969262,3.4202014);
 // Effective RGB extinction per metre in clear water, shared by all paths.
 const vec3 WATER_EXTINCTION = vec3(.153,.071,.047);
 

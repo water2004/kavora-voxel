@@ -12,7 +12,7 @@ void main() {
         return;
     }
     vec2 q = (vec2(p)+.5-.5*vec2(res))*CLOUD_PITCH;
-    vec3 origin = cloudOrigin(positionTime.xyz,secondsNow)+cloudPlane(light)*q;
+    vec3 origin = cloudOrigin()+cloudPlane(light)*q;
     // Use a common sea-level reference along each light ray. This anchors
     // quadrature in world height as the camera climbs or crosses the deck.
     float y0 = 64.-CLOUD_BASE;
@@ -21,7 +21,7 @@ void main() {
     vec2 dy = vec2(0.,CLOUD_EXTENT)-y0;
     vec2 ends = 2.*dy/(light.y+sqrt(light.y*light.y+4.*curvature*dy));
     float start = ends.x, end = ends.y;
-    CloudFlow flow = cloudFlow(secondsNow,weather);
+    vec2 threshold = cloudThreshold(weather);
     float shell = firstCloudShell(start);
     vec4 column = vec4(0.);
     const int limit = 2+int(ceil(log2(1.+CLOUD_EXTENT/(CLOUD_BASE-64.))/CLOUD_STEP));
@@ -36,7 +36,7 @@ void main() {
         v.y += t*t*curvature;
         float ds = max(0.,b-a);
         float footprint;
-        float rho = cloudCell(v,light,ds,flow,footprint);
+        float rho = cloudCell(v,light,ds,threshold,footprint);
         float top = y0+b*(light.y+b*curvature);
         float dh = ds*(light.y+(a+b)*curvature);
         vec4 part = (top-CLOUD_LEVELS)/max(dh,1e-6);

@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Kavora contributors
+// SPDX-License-Identifier: MIT
+#include "cloud_model.glsl"
+const int LANES = 6, ROWS = 10;
+#include "cloud_infer.glsl"
+layout(binding=96,rgba16f) uniform writeonly image3D beamResponse;
+
+vec2 knot(int k) {
+    return vec2(predictions[max(0,2*k-1)],predictions[min(9,2*k)]);
+}
+
+void main() {
+    int tid = int(gl_LocalInvocationIndex);
+    ivec3 cell = ivec3(gl_WorkGroupID);
+    bool ice = cell.y>=12;
+    int slot = min(9,tid/LANES)+1;
+    float light = min(1.,(floor(beamIndex())+float(cell.z/16))/24.);
+    vec3 state = vec3(float(cell.x)/23.,float(cell.z%16)/15.,
+                      ice ? float(cell.y-12)/3. : float(cell.y)/11.);
+    float chord = (exp2(6.5*float(slot/2)/5.)-1.)/KNOT_RANGE;
+    float mu = 1.-2.*chord*chord;
+    float r = sqrt(max(0.,(1.-mu*mu)*(1.-light*light)));
+    float elevation = mu*light+((slot&1)==0 ? -r : r);
+    vec4 angle = vec4(mu,phaseLookup(mu,ice,false),elevation,cloudAsymmetry(ice));
+    predict(0,tid,vec4(state*DEPTH_RANGE,light),angle,vec4(0.));
+    if (tid>=6) return;
+    vec2 v = knot(tid);
+    vec2 a = v-knot(max(0,tid-1)), b = knot(min(5,tid+1))-v;
+    vec2 slope = 2.*a*abs(b)/max(abs(a+b),vec2(1e-12));
+    slope = mix(vec2(0.),slope,greaterThan(a*b,vec2(0.)));
+    if (tid==0) slope = b;
+    if (tid==5) slope = a;
+    imageStore(beamResponse,cell+ivec3(0,16*tid,0),vec4(v,slope));
+}

@@ -41,38 +41,18 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     return mix(1.,visibility,strength*weight);
 }
 
-// Fit of the liquid water OPAC phase over a uniform disc with the apparent
-// solid angle of the square sun (r = 0.0299 rad). Result is per steradian.
-// The first component is single scattering. The other two parameterize
-// only the directional peaks of Kavora's higher-order solar source.
-// Compute once per ray. Changing the disc radius requires a new fit.
-vec3 cloudAngularResponse(float cosine, float lightY) {
-    float q = 1.0 - cosine;
-    float w = 1.0 + cosine;
-    vec4 power = vec4(-5.05253, -18.95255, -270.89, -1581.21 - 98377.4 * q) * q;
-    float phase = 0.000595455 + dot(vec4(0.28277, 0.422446, 3.33745, 104.231), exp(power));
-    vec2 bow = cosine + vec2(0.78997, 0.90311);
-    phase += dot(vec4(0.030357, 0.012670, 0.015966, 0.002219),
-                 exp(vec4(vec2(-338.204, -3.31662) * w, vec2(-259.67, -1774.04) * bow * bow)));
-    vec4 orders = exp(vec4(-925.192, -12.5151, -144.19, -3.80139) * q);
-    vec3 response = vec3(phase,
-                dot(orders.xy, vec2(26.2883, 0.62779)),
-                dot(orders.zw, vec2(0.424445, 0.187763 * (1.0 + 0.34077 * lightY))));
-    // The higher-order forward source drops as the sun approaches the horizon.
-    response.yz *= 1.0 - 0.31 * (1.0 - smoothstep(0.025, 0.19, lightY)) * smoothstep(0.22, 0.98, cosine);
-    return response;
-}
+#include "cloud_response.glsl"
 
 // Six growing intervals resolve the optical skin of the local cloud.
 // Beyond it, use the same macro volume with a softer reconstruction.
-float cloudBeamDepth(vec3 p, float rho, vec3 light, CloudFlow flow, float footprint) {
+float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footprint) {
     float span = min(1680.,(CLOUD_EXTENT-p.y)/max(.001,light.y));
     float sum = 0., a = 0.;
     for (int i=1;i<=6;i++) {
         float b = span*((exp2(float(i)*.875)-1.)/(exp2(5.25)-1.));
         float width = b-a;
         vec3 q = p+light*(a+.44*width);
-        float there = cloudDensity(q,flow,max(.78*footprint,width*.53));
+        float there = cloudDensity(q,threshold,max(.78*footprint,width*.53));
         if (i==1) there = mix(there,rho,.20);
         sum += width*there;
         a = b;
@@ -84,52 +64,33 @@ float cloudBeamDepth(vec3 p, float rho, vec3 light, CloudFlow flow, float footpr
         if (p.y+a*light.y>=CLOUD_EXTENT) break;
         float b = a*1.38;
         vec3 q = p+light*(.5*(a+b));
-        vec4 f = cloudEnvelope(q);
-        float wet = min(CLOUD_EXTENT*f.a-q.y,440.*flow.rain-260.);
-        float d = max(448.*(f.x-.5),wet);
-        extra += (b-a)*smoothstep(-170.,177.,d)*(1.-smoothstep(.86,1.,q.y/CLOUD_EXTENT));
+        vec4 state = cloudState(q,threshold,(b-a)*.36);
+        if (state.z>.05) extra += (b-a)*cloudProfile(state.xyz).b;
         a = b;
     }
     return tau+CLOUD_EXTINCTION*extra*smoothstep(0.,.053,light.y)*(1.-smoothstep(8.,14.,tau));
 }
 
-// Conservative delta-scaled two-stream slab. D and U are diffuse
-// irradiances divided by pi, with positive optical depth measured down.
-// The total net flux J = D - U + B exp(-t/mu) is constant. Integrating
-// D' = -k(D-U) + a B exp(-t/mu)/mu from the sky, then imposing the
-// Lambertian ground boundary U(T) = A*(D(T)+B exp(-T/mu)), gives J.
-vec3 cloudDiffuse(vec2 column, float viewY, float mu, vec3 sky, vec3 beam) {
-    const float g = .84;
-    const float residual = g/(1.+g);
-    const float ordinate = .57735027;
-    const float k = .5*(1.-residual)/ordinate;
-    const vec3 A = vec3(.198,.179,.134);
-    float a = .5*(1.+residual*mu/ordinate);
-    vec2 t = (1.-g*g)*vec2(column.x,column.x+column.y);
-    vec2 direct = exp(-t/max(.0001,mu));
-    vec3 B = (mu/AIR_PI)*beam;
-    float gain = a+k*mu;
-    vec3 J = (1.-A)*(sky+B*(gain*(1.-direct.y)+direct.y))/(1.+(1.-A)*k*t.y);
-    vec3 down = sky-k*J*t.x+B*(gain*(1.-direct.x));
-    vec3 up = down-J+B*direct.x;
-    // Project the first angular moment onto the camera direction.
-    return mix(up,down,.5+.5*residual*viewY/ordinate);
-}
-
-// The slab supplies the broad multiple-scattering term. Resolve the
-// droplet phase and a diminishing forward lobe along the actual 3D chord.
-float cloudDirectional(vec3 response, float tau) {
-    vec3 tr = exp(-vec3(1.,.832942,.286279)*tau);
-    float source = response.x*tr.x+.39*tau*dot(response.yz,tr.yz);
-    return source/(1.+.26*source);
+// As in Kavora, query the optical length ahead of the interaction
+// along the view direction, independently of the distance to the light.
+float inwardDepth(vec3 p,vec3 ray,vec2 threshold) {
+    float height = ray.y>=0. ? CLOUD_EXTENT-p.y : p.y;
+    float span = min(height/max(abs(ray.y),.0001),CLOUD_EXTENT/max(.5,abs(ray.y)));
+    float stepSize = span/9.;
+    float sum = 0.;
+    for (int i=0;i<3;i++) {
+        float t = float(i)+.5;
+        sum += 2.*t*cloudDensity(p+ray*(t*t*stepSize),threshold,0.);
+    }
+    return stepSize*sum*CLOUD_EXTINCTION;
 }
 
 // Solve y(t) = y(0)+mu*t+curvature*t^2 for a bounded spherical deck.
 // Handle observers in, below or above the layer, including a tangent flight.
-vec2 cloudLimits(float y, float mu, float curvature) {
-    vec2 delta = vec2(-y,CLOUD_EXTENT-y);
+vec2 cloudLimits(float y, float mu, float curvature, float thickness, float reach) {
+    vec2 delta = vec2(-y,thickness-y);
     vec2 q = vec2(mu*mu)+4.*curvature*delta;
-    if (q.y<0. || (y>CLOUD_EXTENT && mu>=0.)) return vec2(0.);
+    if (q.y<0. || (y>thickness && mu>=0.)) return vec2(0.);
     vec2 roots = sqrt(max(vec2(0.),q));
     float t0 = 0., t1 = 0.;
     if (mu>=0.) {
@@ -144,25 +105,24 @@ vec2 cloudLimits(float y, float mu, float curvature) {
             // Keep both and let the density test discard the empty gap.
             float again = (-mu+roots.x)/(2.*curvature);
             if (y<0.) t0 = again;
-            else if (again>=CLOUD_RANGE) t1 = min(t1,2.*y/(-mu+roots.x));
+            else if (again>=reach) t1 = min(t1,2.*y/(-mu+roots.x));
         }
     }
-    return clamp(vec2(t0,t1),0.,CLOUD_RANGE);
+    return clamp(vec2(t0,t1),0.,reach);
 }
 
-vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, out float meanDistance) {
+vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
     meanDistance = 0.;
     vec3 air = skyAir(d,sun,rain);
     float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
-    vec3 origin = cloudOrigin(camera,seconds);
-    CloudFlow flow = cloudFlow(seconds,rain);
-    vec2 limits = cloudLimits(origin.y,d.y,curvature);
+    vec3 origin = cloudOrigin();
+    vec2 threshold = cloudThreshold(rain);
+    vec2 limits = cloudLimits(origin.y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
     if (limits.y<=limits.x) return vec4(air,1.);
 
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
-    float lightY = max(lightDir.y, 0.0);
-    vec3 response = cloudAngularResponse(c, lightY);
+    CloudAngle angle = cloudAngle(c,d.y,false);
     vec3 baseLight = airLight(7);
     vec3 topLight = airLight(8);
     vec3 upper = airLight(4);
@@ -192,16 +152,12 @@ vec4 cloudySky(vec3 d, vec3 sun, vec3 camera, float seconds, float rain, out flo
         vec3 p = origin+t*d;
         p.y += t*t*curvature;
         vec2 column;
-        float rho = cloudCell(p,d,ds,flow,footprint,column);
+        float rho = cloudCell(p,d,ds,threshold,footprint,column);
         if (rho<.00002) continue;
-        float tau = cloudBeamDepth(p,rho,lightDir,flow,footprint);
+        float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
         vec3 beam = mix(baseLight,topLight,clamp(p.y/CLOUD_EXTENT,0.,1.));
-        // A neighbouring tower can intercept sunlight before it reaches
-        // this local slab. Exposed sides also admit light at low sun.
-        float excess = max(0.,tau-column.x/max(.12,lightY));
-        float side = (1.-lightY)*exp(-.50*tau)*smoothstep(0.,1.5,column.x);
-        vec3 scatter = cloudDiffuse(column*(.72+.28*rho),d.y,lightY,upper,beam*(.55+.45*exp(-.16*excess)));
-        scatter += beam*(cloudDirectional(response,tau)+.121*side);
+        float inward = inwardDepth(p,d,threshold);
+        vec3 scatter = cloudSource(p.xz,p.y/CLOUD_EXTENT,column,tau,inward,angle,false,upper,beam);
         float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
         radiance += tr*alpha*scatter;
         dist += tr*alpha*t;

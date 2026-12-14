@@ -14,19 +14,25 @@ import static org.lwjgl.vulkan.VK12.*;
 record StorageImage(long image, long view, long allocation, long allocatedBytes) {
     static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
         return create(device,width,height,depth,format,VK_IMAGE_USAGE_STORAGE_BIT |
-                VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,1,1);
     }
 
     static StorageImage attachment(VulkanDevice device, int width, int height, int format, boolean z) {
         return create(device,width,height,1,format,
                 z ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-                z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
+                z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,1,1);
     }
 
-    private static StorageImage create(VulkanDevice device, int width, int height, int depth, int format, int usage, int aspect) {
+    static StorageImage sampled(VulkanDevice device, int size, int depth, int layers, int levels, int format) {
+        return create(device,size,size,depth,format,VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT,layers,levels);
+    }
+
+    private static StorageImage create(VulkanDevice device, int width, int height, int depth, int format,
+                                       int usage, int aspect, int layers, int levels) {
         try (MemoryStack s = MemoryStack.stackPush()) {
             var info = VkImageCreateInfo.calloc(s).sType$Default().imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format)
-                .mipLevels(1).arrayLayers(1).samples(VK_SAMPLE_COUNT_1_BIT)
+                .mipLevels(levels).arrayLayers(layers).samples(VK_SAMPLE_COUNT_1_BIT)
                 .usage(usage | VK_IMAGE_USAGE_SAMPLED_BIT);
             info.extent().set(width, height, depth);
             var allocation = s.mallocPointer(1);
@@ -37,8 +43,9 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
             long image = handle.get(0);
             try {
                 var view = VkImageViewCreateInfo.calloc(s).sType$Default().image(image)
-                    .viewType(depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D).format(format);
-                view.subresourceRange().aspectMask(aspect).levelCount(1).layerCount(1);
+                    .viewType(depth > 1 ? VK_IMAGE_VIEW_TYPE_3D :
+                              layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D).format(format);
+                view.subresourceRange().aspectMask(aspect).levelCount(levels).layerCount(layers);
                 check(vkCreateImageView(device.vkDevice(), view, null, handle), "storage view");
                 return new StorageImage(image, handle.get(0), allocation.get(0), allocInfo.size());
             } catch (RuntimeException | Error e) {
@@ -57,7 +64,7 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
             .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_GENERAL)
             .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
             .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        barrier.subresourceRange().aspectMask(aspect).levelCount(1).layerCount(1);
+        barrier.subresourceRange().aspectMask(aspect).levelCount(VK_REMAINING_MIP_LEVELS).layerCount(VK_REMAINING_ARRAY_LAYERS);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barrier);
         if (clear) {

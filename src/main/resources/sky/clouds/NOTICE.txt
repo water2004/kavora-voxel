@@ -1,0 +1,50 @@
+Revelation Shaders
+Copyright (c) 2026 HaringPro
+Apache License, Version 2.0 (Apache-2.0.txt)
+https://github.com/HaringPro/Revelation/tree/d5911393856d9dd97375b46a1a088e6b8fddd755
+
+These original fields and OPAC phase data are distributed in the binary
+layout used by Kavora. Source assets under shaders/texture/ are
+Noise2D.png, cloud/AlligatorFbm_128.bin, cloud/SimplexGrad_64.bin,
+cloud/CurlNoise.png, cloud/CirrusLutRev.png, cloud/CloudPhaseLut.bin,
+cloud/HaringPro/CloudMapLow.bin, cloud/HaringPro/CloudMapHigh.bin and
+cloud/HaringPro/vertical_gradient_lut_32x32.bin. See Revelation's
+scripts/cloud_phase_data/README.md for OPAC provenance.
+
+VoxelRenderer adapts the density and angular mapping in Shape.glsl and
+PhaseLut.glsl via Kavora's revelation_cloud.slang and cloud_phase.slang.
+Changes include camera-relative coordinates, mip generation, packing,
+profile integration, angular lookup and independent high-layer marching.
+
+Kavora
+Copyright (c) 2026 Kavora contributors
+https://github.com/water2004/kavora
+
+cloud_neural_lighting.bin contains the solar and sky
+weights from kavora-runtime/src/dxvk/rtx_render/clouds. See the Apache
+2.0 cloud training workflow under kavora-runtime/training/cloud-scattering.
+The layout and inference algorithms are adapted from the Kavora MIT
+cloud_neural_* shaders and pack_weights.py. VoxelRenderer uses ordinary
+Vulkan compute with shared FP32 activations and its own light caches.
+
+MIT License
+
+Copyright (c) 2026 Kavora contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

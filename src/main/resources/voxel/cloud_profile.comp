@@ -1,0 +1,24 @@
+#include "cloud_field.glsl"
+layout(binding=93,rgba16f) uniform writeonly image3D profileOut;
+
+// Optical integrals by cloud type, normalized height and coverage. The
+// vertical profile is authored, while the noise distribution is measured
+// from the shipped 128³ alligator texture. Only the transport approximation
+// uses this expectation. Camera and shadow rays evaluate the 3D field.
+shared float expected[64];
+void main() {
+    ivec3 n = imageSize(profileOut);
+    int i = int(gl_LocalInvocationIndex);
+    ivec3 index = ivec3(gl_WorkGroupID.x,i,gl_WorkGroupID.y);
+    vec3 uv = (vec3(index)+.5)/vec3(n);
+    float gradient = cloudGradient(uv.xy);
+    float density = cloudMean(gradient,uv.z,uv.y);
+    expected[i] = density/float(n.y);
+    barrier();
+    vec2 column = vec2(.5*expected[i]);
+    for (int k=0;k<n.y;k++) {
+        if (k>i) column.x += expected[k];
+        if (k<i) column.y += expected[k];
+    }
+    imageStore(profileOut,index,vec4(column,density,gradient));
+}
