@@ -1,0 +1,2 @@
+#define WEATHER_SPECTRUM
+#include "weather_fft.glsl"

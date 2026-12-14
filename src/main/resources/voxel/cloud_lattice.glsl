@@ -1,4 +1,4 @@
-// Periodic integer lattice, used only to bake the two static fields.
+// Periodic integer lattice, used only during procedural field generation.
 uint lattice(ivec3 cell, int count, uint salt) {
     ivec3 wrapped = (cell + count) % count;
     uvec3 c = uvec3(wrapped);

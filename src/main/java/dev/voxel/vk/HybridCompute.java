@@ -275,8 +275,9 @@ public final class HybridCompute implements AutoCloseable {
                     case CLOUD_NOISE -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 96, 96, 96);
                     }
-                    case CLOUD_WEATHER -> {
-                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 512, 512);
+                    case CLOUD_SPECTRUM, CLOUD_WEATHER -> {
+                        // One workgroup per line of the weather IFFT.
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, 512 * 8, 8);
                     }
                     case CLOUD_SHADOW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
