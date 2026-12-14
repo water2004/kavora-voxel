@@ -88,6 +88,31 @@ final class DistantStore implements AutoCloseable {
         }
     }
 
+    SurfaceRecord getSurface(long k) throws IOException {
+        Region region = load(region(k));
+        byte[] frame = region.entries[slot(k)];
+        if (frame == null) return SurfaceRecord.EMPTY;
+        try {
+            return codec.decodeSurface(frame);
+        } catch (IOException malformed) {
+            rejected++;
+            replace(region, slot(k), null);
+            return SurfaceRecord.EMPTY;
+        }
+    }
+
+    void putSurface(long k, SurfaceRecord surface) throws IOException {
+        byte[] next = null;
+        if (surface != SurfaceRecord.EMPTY) {
+            try {
+                next = codec.encodeSurface(surface);
+            } catch (IOException overBudget) {
+                rejected++;
+            }
+        }
+        update(load(region(k)), k, next);
+    }
+
     void put(long k, DistantChunk chunk) throws IOException {
         Region region = load(region(k));
         byte[] next;
@@ -97,6 +122,10 @@ final class DistantStore implements AutoCloseable {
             rejected++;
             next = null; // Don't indefinitely replay a stale predecessor.
         }
+        update(region, k, next);
+    }
+
+    private void update(Region region, long k, byte[] next) throws IOException {
         if (Arrays.equals(region.entries[slot(k)], next)) return;
         replace(region, slot(k), next);
         writes++;

@@ -24,12 +24,13 @@ public final class DistantTerrain implements AutoCloseable {
         default void reset() {}
     }
 
+    static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
     private static final BitSet ALL = new BitSet(256);
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;
     private final ClientLevel level;
     final boolean islands;
-    private final DistantArchive archive;
+    final DistantArchive archive;
     private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
     private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
     private final int[] output = new int[DistantColumns.WORDS];
@@ -45,7 +46,7 @@ public final class DistantTerrain implements AutoCloseable {
     public DistantTerrain(ClientLevel level, boolean islands) {
         this.islands = islands;
         this.level = level;
-        archive = new DistantArchive(directoryFor(level));
+        archive = new DistantArchive(directoryFor(level), SURFACES && !islands);
     }
 
     private static Path directoryFor(ClientLevel level) {
@@ -180,13 +181,14 @@ public final class DistantTerrain implements AutoCloseable {
             }
             var current = models.capture(chunk, scan, deadline);
             if (current == null) return;
+            var surface = scan.shell;
             scan = null;
             var previous = recent.put(k, current);
             recentBytes += current.weight - (previous == null ? 0 : previous.weight);
             while (recentBytes > (4 << 20) || recent.size() > 1024) {
                 recentBytes -= recent.pollFirstEntry().getValue().weight;
             }
-            archive.observed(k, current);
+            archive.observed(k, current, surface);
             capturedCount++;
             if (!publish(k, current, sink, deadline)) return;
             if (++captured == liveLimit) break;

@@ -22,6 +22,9 @@ final class DistantSurface {
     private final DistantChunk.Builder result = new DistantChunk.Builder();
     private final boolean islands;
     private int cursor;
+    DistantChunk columns;
+    SurfaceRecord.Builder builder;
+    SurfaceRecord shell;
 
     DistantSurface(DistantChunk previous, BitSet edits, boolean islands) {
         this.islands = islands;

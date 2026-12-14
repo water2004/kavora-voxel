@@ -92,6 +92,15 @@ final class DistantChunk {
                 if (raw.remaining() < 1024) throw new IOException("No space for column cuts");
                 for (int cuts : chunk.gaps) raw.putInt(cuts);
             }
+            return compress();
+        }
+
+        byte[] encodeSurface(SurfaceRecord surface) throws IOException {
+            surface.write(raw.clear());
+            return compress();
+        }
+
+        private byte[] compress() throws IOException {
             compressor.reset();
             compressor.setInput(raw.array(), 0, raw.position());
             compressor.finish();
@@ -100,7 +109,7 @@ final class DistantChunk {
             return Arrays.copyOf(compressed, size);
         }
 
-        DistantChunk decode(byte[] frame) throws IOException {
+        private ByteBuffer inflate(byte[] frame) throws IOException {
             decoder.reset();
             decoder.setInput(frame);
             int len;
@@ -109,10 +118,19 @@ final class DistantChunk {
             } catch (DataFormatException e) {
                 throw new IOException("Invalid terrain frame", e);
             }
-            if (!decoder.finished() || decoder.getRemaining() != 0 || len < 2 + 4 * DistantColumns.WORDS) {
+            if (!decoder.finished() || decoder.getRemaining() != 0) {
                 throw new IOException("Invalid terrain frame size");
             }
-            raw.clear().limit(len);
+            return raw.clear().limit(len);
+        }
+
+        SurfaceRecord decodeSurface(byte[] frame) throws IOException {
+            return SurfaceRecord.read(inflate(frame));
+        }
+
+        DistantChunk decode(byte[] frame) throws IOException {
+            if (inflate(frame).remaining() < 2 + 4 * DistantColumns.WORDS)
+                throw new IOException("Truncated terrain record");
             int count = Short.toUnsignedInt(raw.getShort());
             if (count > 512) throw new IOException("Invalid material count");
             String[] names = new String[count + 1];

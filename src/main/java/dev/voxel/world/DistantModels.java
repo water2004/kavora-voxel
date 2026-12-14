@@ -65,7 +65,13 @@ final class DistantModels implements DistantSurface.Source {
     DistantChunk capture(LevelChunk chunk, DistantSurface task, long deadline) {
         this.chunk = chunk;
         try {
-            return task.advance(this, deadline);
+            if (task.columns == null) task.columns = task.advance(this, deadline);
+            if (task.columns != null && !islands && DistantTerrain.SURFACES) {
+                if (task.builder == null) task.builder = new SurfaceRecord.Builder();
+                task.shell = task.builder.advance(this,task.columns,deadline);
+                if (task.shell == null) return null;
+            }
+            return task.columns;
         } finally {
             this.chunk = null;
         }
@@ -78,7 +84,7 @@ final class DistantModels implements DistantSurface.Source {
         return chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
     }
 
-    private BlockState state(int x, int y, int z) {
+    BlockState state(int x, int y, int z) {
         var section = chunk.getSection(chunk.getSectionIndex(y));
         return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x, y & 15, z);
     }
@@ -116,6 +122,10 @@ final class DistantModels implements DistantSurface.Source {
     public String material(int x, int y, int z) {
         BlockState state = state(x, y, z);
         if ((sample(x, y, z) >> 4 & 15) == WATER) state = Blocks.WATER.defaultBlockState();
+        return surfaceName(state,x,y,z);
+    }
+
+    String surfaceName(BlockState state, int x, int y, int z) {
         // Sample the real 4x4x4 packet biome directly. ClientLevel's blend can probe unloaded neighbours.
         Biome biome = chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).value();
         long code = DistantStore.key(Block.getId(state), biomes.getId(biome));
@@ -124,7 +134,6 @@ final class DistantModels implements DistantSurface.Source {
         key = BlockStateParser.serialize(state) + " " + biomes.getKey(biome);
         if (names.size() >= 8192) names.removeFirst();
         names.put(code, key);
-        if (!styles.containsKey(key)) remember(key, bake(state, biome));
         return key;
     }
 
