@@ -45,7 +45,7 @@ layout(binding=15) uniform sampler2D translucentMaterial;
 
 layout(binding=16,rgba16f) uniform image2D opaqueLightImage;
 layout(binding=17) uniform sampler2D opaqueLightTex;
-layout(binding=18,r32f) uniform writeonly image2D hierarchyImage;
+layout(binding=18,r32f) uniform image2D hierarchyImage;
 layout(binding=19) uniform sampler2D hierarchyTex;
 
 layout(binding=20,rgba16f) uniform writeonly image2D environmentImage;

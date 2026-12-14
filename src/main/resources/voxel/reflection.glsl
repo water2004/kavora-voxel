@@ -62,7 +62,7 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
         ivec2 tile = ivec2(cur.xy)>>lod;
         vec2 exitAt = ((vec2(tile)+advance)*float(1<<lod)-start.xy)*inv;
         float finish = min(lengthPx,min(exitAt.x,exitAt.y));
-        float closest = lod==0 ? texelFetch(solidDepth,tile,0).r : texelFetch(hierarchyTex,tile+shelf(lod),0).r;
+        float closest = lod==0 ? texelFetch(solidDepth,tile,0).r : imageLoad(hierarchyImage,tile+shelf(lod)).r;
         float zFar = min(cur.z,start.z+finish*delta.z);
         if (closest<=zFar) {
             t = max(t,finish)+.004;
