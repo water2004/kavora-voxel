@@ -24,6 +24,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
@@ -279,8 +280,11 @@ public final class HybridRenderer {
         var light = Daylight.at(a);
         uniforms.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
         uniforms.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon() ? 1 : 0).putFloat(light.weight());
+        // Match Sodium's effective chunk radius. Fog mods can move the fog end
+        // independently of the last section that actually supplies raster depth.
+        int terrainRadius = SectionPos.sectionToBlockCoord(renderer.gameRenderState().optionsRenderState.renderDistance);
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
-                .putFloat((float)(eye.z-prevEye.z)).putFloat(camera.fogData.renderDistanceEnd);
+                .putFloat((float)(eye.z-prevEye.z)).putFloat(terrainRadius);
         double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset
                 : (state.gameTime + (double)state.worldPartialTicks) * .05;
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
