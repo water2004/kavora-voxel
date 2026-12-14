@@ -36,7 +36,8 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
 struct Lighting {
     vec3 total;
     vec3 ambient;
-    vec3 specular;
+    vec3 localSpec;
+    vec3 beamSpec;
 };
 
 Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
@@ -69,7 +70,9 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         float shading = max(0.,dot(h.normal,lightDir));
         if (!leaves && h.alpha2>0.) cosine = min(shading,cosine*2.);
         direct = flux*cosine;
-        if (h.alpha2>0.) specular = flux*shading*ggx(h,lightDir,SUN_RADIUS*SUN_RADIUS);
+        // The End's light is distributed over a wide apparent disk.
+        float radius2 = inEnd ? .096 : SUN_RADIUS*SUN_RADIUS;
+        if (h.alpha2>0.) specular = flux*shading*ggx(h,lightDir,radius2);
     }
     vec3 ambient = mix(exteriorSky(n,open),indirect,proximity)*ao;
     vec3 localSpec = vec3(0.);
@@ -85,7 +88,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     }
     vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
-    return Lighting(irradiance+vec3(.0035),ambient,specular+localSpec);
+    return Lighting(irradiance+vec3(.0035),ambient,localSpec,specular);
 }
 
 vec3 emitted(uvec2 block,vec3 albedo,float proximity) {

@@ -86,7 +86,11 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     // For a mixed pixel, the dielectric part loses diffuse energy to
     // its own interface only. The conductor shares no diffuse lobe.
     vec3 loss = mat.metallic>0. ? reflectedFraction(integral,vec3(.043)) : energy;
-    vec3 lit = emission+field.specular+(1.-loss)*diffuse+(energy-sharp)*field.ambient;
+    // Unlike the separate Sun and Moon, the accretion disk is already
+    // in the traced environment. Only supply its broad residual here.
+    vec3 beam = field.beamSpec;
+    if (inEnd) beam *= 1.-min(vec3(1.),sharp/max(vec3(1e-5),energy));
+    vec3 lit = emission+(beam+field.localSpec)+(1.-loss)*diffuse+(energy-sharp)*field.ambient;
     appearance = vec4(lit,any(greaterThan(sharp,vec3(0.))) ? r : 0.);
     // One-bounce proxy for screen hits. Exclude the primary eye's
     // Fresnel, direct highlights and any reflected images.
