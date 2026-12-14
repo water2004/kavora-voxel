@@ -17,12 +17,17 @@ float ringDensity(float r,float span) {
     return .302*main*(1.-.94*gap)*max(.024,.06+depth*depth*.69);
 }
 
-vec3 satellite(vec3 d,vec3 light,float footprint,vec3 behind) {
+void planetFrame(out vec3 centre,out vec3 north) {
     float azimuth = (6.28318531/1024.)*mod(secondsNow,1024.);
     vec3 radial = vec3(sin(azimuth),0.,cos(azimuth));
     vec3 up = vec3(0.,1.,0.);
-    vec3 centre = normalize(radial+up*(-.132+.036*sin(2.*azimuth)));
-    vec3 north = normalize(up+.138*cross(up,radial)+(.103-.24*radial.z)*radial);
+    centre = normalize(radial+up*(-.132+.036*sin(2.*azimuth)));
+    north = normalize(up+.138*cross(up,radial)+(.103-.24*radial.z)*radial);
+}
+
+vec3 satellite(vec3 d,vec3 light,float footprint,vec3 behind) {
+    vec3 centre, north;
+    planetFrame(centre,north);
     float forward = saturate(dot(centre,light));
     float a = dot(d,centre);
     float h = RADIUS*RADIUS+a*a-1.;

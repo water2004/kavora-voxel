@@ -32,11 +32,26 @@ void main() {
     vec3 pos = reconstruct(uv,z>0. ? z : 1.);
     if (!terrestrial) {
         if (z>0.) return;
-        vec3 d = normalize(pos);
         vec3 c = vec3(0.);
         if (inEnd) {
+            vec2 centreUv = uv-jitterPixels.xy/vec2(screen);
+            vec3 d = normalize(reconstruct(centreUv,1.));
             float pixelAngle = 2.*length(inverseVP[1].xyz)/float(screen.y);
-            c = voidSky(d,pixelAngle,true);
+            // Sample the thin ring plane, planetary limb and photon orbit
+            // spatially. Their sharp gradients cross subpixel distances.
+            vec3 centre, north;
+            planetFrame(centre,north);
+            bool limb = abs(dot(d,centre)-sqrt(1.-RADIUS*RADIUS)) < .005;
+            bool critical = abs(dot(d,solar)-cos(CRITICAL_ANGLE)) < .0015;
+            bool edgeOn = abs(dot(d,north)) < .026 && abs(dot(centre,north)) < .07;
+            int count = limb || critical || edgeOn ? 4 : 1;
+            for (int i=0;i<count;i++) {
+                vec2 stepUv = vec2(i&1,i>>1)*2.-1.;
+                vec2 sampleUv = centreUv+.273*stepUv/vec2(screen);
+                vec3 ray = count==1 ? d : normalize(reconstruct(sampleUv,1.));
+                c += voidSky(ray,pixelAngle,true);
+            }
+            c /= float(count);
             c += vec3(.32,.22,.64)*endFlash.w*exp(-22.*max(0.,1.-dot(d,endFlash.xyz)));
         }
         imageStore(opaqueLightImage,pixel,vec4(c,-1.));
