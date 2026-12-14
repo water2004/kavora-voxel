@@ -1,14 +1,18 @@
-# VoxelRenderer · 0.2.0
+# VoxelRenderer · 0.2.1
 
 VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
-[实机画面、测试条件与性能记录](RESULTS.md) · [本机离线画册](evidence/0.2.0/index.html) · [50 秒实机短片](evidence/0.2.0/film/showreel.mp4) · [逐帧性能](evidence/0.2.0/profile.html)
+[0.2.1 银河对照](evidence/0.2.1/index.html) · [4K 原图](evidence/0.2.1/images/milky-4k.png) · [新旧转镜对照](evidence/0.2.1/film/starpan-ab.mp4) · [星空运动补偿对照](evidence/0.2.1/film/clock-ab.mp4)
+
+[0.2.0 画面、测试条件与性能记录](RESULTS.md) · [本机离线画册](evidence/0.2.0/index.html) · [50 秒实机短片](evidence/0.2.0/film/showreel.mp4) · [逐帧性能](evidence/0.2.0/profile.html)
+
+在 RTX 5060 Laptop 上，0.2.1 的海面夜景（`milky`，1080p，视距 10）两轮各采样 120 帧，整帧 GPU 时间中位数均约 8.97 ms，银河绘制约 0.12 ms。两个常驻星图资源增加约 22.02 MiB。固定场景的测试不含呈现和初次加载。详见[本轮测量与限制](evidence/0.2.1/profiles/results.txt)。
 
 `main` 保留可启动的最小框架。渲染实验和下列构建命令对应 `codex/visual-experiments`。本机画册随本次交付保存，不进入源码压缩包。
 
 ## 安装与确认
 
-1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.0+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
+1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.1+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
 2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
 3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
 
@@ -18,6 +22,7 @@ VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端�
 
 - **地形与光照**　保留原有纹理、群系色和顶点遮蔽，另取几何法线与材质类别。区块加载和方块变化会更新相机附近 128×64×128 的体素网格。日月阴影、彩色局部光、反射和雾共享这份数据。64×40×64 的辐照度缓存分批更新，每个探针采样 24 个方向，按六个朝向保存间接光。
 - **天空与天气**　主世界使用大气查找表、带自阴影的积云和高空卷云。薄雾在河谷低处和林间聚集。体积雾结合场景遮挡、太阳、天空和局部光照计算散射。降雨在露天平面形成水洼、湿痕和冲击波纹。停雨后水膜在约 40 秒游戏时间内消退。局部积水受屋顶高度、地面落差和材质影响，剩余湿度在当前世界内共享，切换世界或维度后重置。
+- **银河与星点**　使用 [NASA SVS 的 Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/) 星表可视化数据。银道带保留 8192×4096 原图的中间 1024 行，存为亮度和冷暖色差，另从 Hipparcos 与 Tycho 前景图提取亮点。相机在全分辨率下透过两层云采样夜空，时域重建考虑星空自转。水面读取过滤后的银河，未逐颗反射亮星。方位和颜色经过艺术调整，密集区每格只保留最亮的前景星。数据和[署名](src/main/resources/sky/NOTICE.txt)随模组分发。
 - **水与反射**　FFT 风浪结合折射、水体吸收、散射和焦散。水下光束沿折射方向查询遮挡，细化海草、海带的透光，悬浮颗粒遵循游戏粒子数量设置。反射先查屏幕内的分层深度，再用附近体素、已有远景和天空补足离屏部分。多层玻璃、交叠水面和离屏动态实体仍可能缺失或错位。
 - **其他维度**　下界的熔岩和菌光体照亮局部烟雾。末地使用引力透镜、吸积盘、带环行星和悬浮尘埃，天空与地面的间接光会跟随星空运动。
 - **画面重建**　时域抗锯齿结合相机、部分实体和水面运动。HDR 光照经自动曝光、泛光和色调映射输出为 SDR。快速转身、薄墙、细小植被和新加载区块仍可能出现残影、漏光或短暂明暗变化。
@@ -49,16 +54,19 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ./dev.ps1 runClient
 ```
 
-安装包位于 `build/libs/voxel-renderer-0.2.0+26.3.jar`。`runClient` 启动交互客户端。以下为两组可单独运行的自动测试，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+安装包位于 `build/libs/voxel-renderer-0.2.1+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
 ./dev.ps1 runScenes '-Pscenes=shore,glide,shafts,torch,edit,flight' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.samples=120'
+./dev.ps1 runScenes '-Pscenes=milky,bulge,starcrest,starsound,starpan,starclock' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.fixedTime=17.75' '-Dvoxel.waitHorizon=true'
 python tools/profile.py run/voxel-gpu.csv
 ```
 
 `runScenes` 单独加载 `src/testmod` 并启用计时。两个任务共用 `run/`，只有 `runScenes` 会转发命令行的 `-Dvoxel.*` 参数，并在缺少 `options.txt` 时写入测试默认值。若已有配置，请先在开发实例中关闭改进透明显示。
 
 测试会创建或复用带专属标记的 `run/saves/VoxelScenes`（种子 57），在其中传送玩家、修改天气、时间和方块。要复现远景，可用 `-Pscenes=chart` 自动巡访 35 个位置，再观察山景。截图在 `run/screenshots/`，计时在 `run/voxel-gpu.csv`。同名结果可能被覆盖，连续帧会占用较多磁盘空间。
+
+星图数据已入库。需要重制时，将署名文件中列出的两张 EXR 放在 `.dev/galaxy`，用 Java 25 执行 `java -Xmx1g tools/PackSky.java .dev/galaxy`。工具会先校验每个输入的 SHA-256。`starpan` 在固定天时转动相机，`starclock` 固定相机，每帧让天球转动 0.03°，便于排查星点拖影。
 
 [场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/main/java/dev/voxel/vk/Pass.java)可供复现和排查。

@@ -1,5 +1,6 @@
 /.dev/
 /.gradle/
+/.lwjgl/
 /build/
 /run/
 /evidence/
