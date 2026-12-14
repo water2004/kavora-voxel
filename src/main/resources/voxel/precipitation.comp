@@ -109,7 +109,7 @@ void splash(vec3 p,float age,ivec3 ground,vec4 seed) {
     vec3 source = 1.58*dropLight(ground+ivec3(0,1,0),false);
     uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),source*.25)),0.));
     float alpha = fade*.39*(1.-smoothstep(.094,.234,age));
-    float size = clamp(.002*float(screen.y)/clip.w,.40,1.2);
+    float size = clamp(.003*float(screen.y)/clip.w,.51,1.4);
     flake((clip.xy/clip.w*.5+.5)*screen+jitterPixels.xy,size,clip.z/clip.w,rgb,alpha);
 }
 
@@ -224,7 +224,7 @@ void main() {
     vec4 clip = vp*vec4(start,1.);
     if (clip.w<.20 || any(greaterThan(abs(clip.xy),vec2(1.18*clip.w)))) return;
     vec2 a = (clip.xy/clip.w*.5+.5)*screen+jitterPixels.xy;
-    vec3 end = start+vec3(wind.x,-speed,wind.y)*min(.017,(eye.y+y-top)/speed);
+    vec3 end = start+vec3(wind.x,-speed,wind.y)*min(.012,(eye.y+y-top)/speed);
     vec4 last = vp*vec4(end,1.);
     if (last.w<=.12) return;
     vec2 b = (last.xy/last.w*.5+.5)*screen+jitterPixels.xy;

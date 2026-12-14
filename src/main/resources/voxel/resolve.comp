@@ -53,7 +53,12 @@ void main() {
     vec3 ambient = mix(vec3(-.32,.18,.13),vec3(.45,.51,-.52),Y/(Y+.055));
     vec3 tint = mix(ambient,direct,warm);
     vec3 wb = exp2((tint-warm*smoothstep(-1.7,1.2,log2(max(Y,1e-6)))*vec3(1.27,1.10,.29))*warmth);
-    vec3 mapped = film(x*wb);
+    // A cool overcast surround leaves the lit tungsten and fire colours
+    // intact. Fade the response with altitude as we rise above the storm.
+    float overcast = terrestrial && !immersed ? weather*(1.-smoothstep(720.,1580.,positionTime.y)) : 0.;
+    float amber = smoothstep(.18,.77,(x.r-x.b)/max(.008,x.r+x.b));
+    vec3 rainTint = mix(vec3(.744,1.048,1.31),vec3(1.04,.981,.914),amber);
+    vec3 mapped = film(x*wb*mix(vec3(1.),rainTint,overcast));
     mapped = mix(vec3(luminance(mapped)),mapped,.994);
     mapped *= 1.-.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
