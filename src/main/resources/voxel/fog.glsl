@@ -1,4 +1,4 @@
-// The atlas stores 48 spherical shells from 0 to 124 m. Using radial
+// The atlas stores 48 spherical shells, ending at 124 m or 508 m in the End. Using radial
 // distance keeps the integration length independent of FOV and screen UV.
 layout(binding=42,rgba16f) uniform image2D fogAtlas;
 layout(binding=43) uniform sampler2D fogTex;
@@ -8,8 +8,9 @@ const int fogSteps = 48;
 ivec2 fogCells() { return (screen+7)/8; }
 ivec2 fogTile(int i) { return ivec2(i&7,i>>3); }
 
-float fogRange(float bin) { return 4.*(exp2((5./float(fogSteps))*bin)-1.); }
-float fogLayer(float range) { return (float(fogSteps)/5.)*log2(1.+range*.25); }
+float fogOctaves() { return inEnd && !immersed ? 7. : 5.; }
+float fogRange(float bin) { return 4.*(exp2((fogOctaves()/float(fogSteps))*bin)-1.); }
+float fogLayer(float range) { return (float(fogSteps)/fogOctaves())*log2(1.+range*.25); }
 
 vec4 fogSlice(vec2 xy,int i) {
     if (i<0) return vec4(0.,0.,0.,1.);

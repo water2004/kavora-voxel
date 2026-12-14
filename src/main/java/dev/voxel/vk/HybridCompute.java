@@ -222,13 +222,13 @@ public final class HybridCompute implements AutoCloseable {
                     case PYRAMID -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
                     case EXPOSURE -> kernels.run(cmd, pass, sets, 8, 8);
                     case BOUNDS -> {
-                        if (daylight && horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
+                        if (skybox != Skybox.NONE && horizon && (atmosphereDirty || distantDirty)) kernels.run(cmd, pass, sets, 256, 256);
                     }
                     case RIDGE -> {
                         // The cache selects the blocker, never the angle of its shadow.
                         // Rebuild when the ordering may drift, on a change of sweep
                         // direction, or as soon as the terrain changes.
-                        if (daylight && horizon && (atmosphereDirty || distantDirty || (lightAngle < 0) != (ridgeAngle < 0)
+                        if (skybox != Skybox.NONE && horizon && (atmosphereDirty || distantDirty || (lightAngle < 0) != (ridgeAngle < 0)
                                 || Math.abs(lightAngle - ridgeAngle) >= .00016f)) {
                             kernels.run(cmd, pass, sets, 128*8, 24*8);
                             ridgeAngle = lightAngle;
@@ -267,6 +267,9 @@ public final class HybridCompute implements AutoCloseable {
                     case SUNLIGHT, IRRADIANCE, PANELS, FILTER -> kernels.run(cmd, pass, sets, 64, 64 * 40);
                     case FROXEL -> kernels.run(cmd, pass, sets, ((width + 7) / 8) * 8, ((height + 7) / 8) * 6);
                     case INTEGRATE -> kernels.run(cmd, pass, sets, (width + 7) / 8, (height + 7) / 8);
+                    case ISLANDS -> {
+                        if (skybox == Skybox.END) kernels.run(cmd, pass, sets, width, height);
+                    }
                     case VOLUME -> {
                         if (daylight) kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     }

@@ -33,6 +33,48 @@ float ridgeHeight(ivec2 cell,float slope) {
     return float(bitfieldExtract(int(ref),0,16))*(1./9.)-float(delta)*slope;
 }
 
+#ifndef SKY_BACKGROUND
+// The End's beam always travels from +X. Its Y intercept is invariant
+// along the ray. Map the possible range [-168,424] into the same 1024
+// samples per row used for the Overworld silhouette.
+float islandBin(float intercept) { return 288.+1.625*intercept; }
+
+// Reproject the nearest caster to the receiver's exact intercept.
+// Depth bins alone would darken a level plateau at each block edge.
+float spanShadow(ivec2 q,float receiver,float side,float intercept,float slope) {
+    uint bits = floatBitsToUint(imageLoad(ridgeImage,q).r)&0x0fffffffu;
+    float depth = float(bits>>17);
+    if (depth<=max(0.,receiver)) return 0.;
+    float top = float((bits>>8)&511u);
+    float base = float(bits&255u);
+    float y = intercept+side*(depth-513.)*slope;
+    float dist = min(top-y,y+side*slope-base);
+    return smoothstep(-.035*side,.065*side,dist);
+}
+
+float islandLight(vec2 xz,float h,float slope,float skipX,float highest) {
+    float visibility = 1.;
+    for (int i=0;i<3;i++) {
+        if (h+skipX*slope>=highest) break;
+        float side = float(1<<i);
+        int row = int(floor(xz.y/side))+512;
+        float x = (xz.x+skipX)/side;
+        if (uint(row)>=1024u || x>=512.) continue;
+        float bin = islandBin((h-xz.x*slope)/side)-.5;
+        if (!(bin>=0. && bin<1023.)) continue;
+        ivec2 q = ivec2(int(bin),row+1024*i);
+        float receiver = floor(x)+513.;
+        float at = h-xz.x*slope;
+        float a = spanShadow(q,receiver,side,at,slope);
+        float b = spanShadow(q+ivec2(1,0),receiver,side,at,slope);
+        visibility *= 1.-max(a,b);
+        if (visibility<=0.) break;
+        skipX = 512.*side-xz.x-.001;
+    }
+    return visibility;
+}
+#endif
+
 float ridgeLight(vec3 p, vec3 L, float skipX) {
     float h = p.y+float(originFrame.y);
     float highest = float(terrain.ring.w);
@@ -40,6 +82,9 @@ float ridgeLight(vec3 p, vec3 L, float skipX) {
     float signX = L.x<0. ? -1. : 1.;
     float k = ridgeSlope(L);
     vec2 xz = p.xz-vec2(terrain.ring.xy*16-originFrame.xz);
+#ifndef SKY_BACKGROUND
+    if (inEnd) return islandLight(xz,h,k,skipX,highest);
+#endif
     float edge = -32768.;
     // Query finer pages first. The last internal cell of a coarser
     // ring carries only the shadow reaching us from beyond that edge.

@@ -1,3 +1,5 @@
+// The End uses this pass only for the sky. Its finite volumes are resolved by ISLANDS.
+#define SKY_BACKGROUND
 #include "sky.glsl"
 #include "void.glsl"
 #include "water_interface.glsl"

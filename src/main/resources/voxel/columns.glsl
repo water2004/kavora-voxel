@@ -24,6 +24,43 @@ struct TerrainHit {
 };
 
 int columnKind(uvec2 data) { return int(data.x>>16)&7; }
+#ifndef SKY_BACKGROUND
+// End columns use the same eight bytes as the Overworld. Bound both
+// intervals above and below, collapsing the second to zero when absent.
+// Heights are exclusive top, base, lower exclusive top, lower base.
+vec4 islandSpans(uvec2 data) {
+    float top = float(data.x&255u)+1.;
+    float base = float((data.x>>8)&255u);
+    float length = float(data.x>>25);
+    float depth = float((data.x>>19)&63u)+1.;
+    return vec4(top,length>0. ? top-depth : base,base+length,base);
+}
+
+float columnTop(uvec2 data) {
+    return inEnd ? islandSpans(data).x : float(bitfieldExtract(int(data.x),0,16))*(1./9.);
+}
+float columnDrop(uvec2 data) {
+    if (inEnd) {
+        vec4 h = islandSpans(data);
+        return h.z>h.w ? h.x-h.z : 255.;
+    }
+    return float((data.x>>23)&255u);
+}
+float columnBase(uvec2 data) {
+    if (inEnd) return islandSpans(data).y;
+    return ceil(columnTop(data))-1.-float((data.x>>19)&15u);
+}
+float columnGround(uvec2 data) {
+    if (inEnd) return islandSpans(data).z;
+    return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
+}
+
+
+float islandOverlap(vec3 pos) {
+    float range = max(abs(pos.y),length(pos.xz));
+    return smoothstep(.865,1.020,range/max(48.,deltaFar.w));
+}
+#else
 float columnTop(uvec2 data) { return float(bitfieldExtract(int(data.x),0,16))*(1./9.); }
 float columnDrop(uvec2 data) { return float((data.x>>23)&255u); }
 float columnBase(uvec2 data) {
@@ -32,6 +69,7 @@ float columnBase(uvec2 data) {
 float columnGround(uvec2 data) {
     return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
 }
+#endif
 
 const int FULL_HEADER = 6;
 const int FULL_MATERIALS = FULL_HEADER+256;
@@ -106,6 +144,19 @@ vec2 tileExit(ivec2 col, int width, ivec2 stepMask, vec2 rayOrigin, vec2 inv) {
 // A gap beneath a roof or treetop stays open to nearly horizontal rays.
 bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end,
                out float hit, out vec3 face, out bool lower) {
+#ifndef SKY_BACKGROUND
+    if (inEnd) {
+        vec4 times = (islandSpans(cell)-y0)*invY;
+        bool up = invY>0.;
+        if (up) times = times.wzyx;
+        bool second = t>=times.y || times.x==times.y;
+        vec2 interval = second ? times.zw : times.xy;
+        hit = max(t,interval.x);
+        face = t<=interval.x ? vec3(0,up ? -1. : 1.,0) : normal;
+        lower = second!=up;
+        return hit<min(end,interval.y);
+    }
+#endif
     float top = columnTop(cell);
     float bottom = columnBase(cell);
     float drop = columnDrop(cell);
@@ -155,6 +206,13 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
     float heightLimit = (highest+.01-startY)/dy;
     if (dy>0.) last = min(last,heightLimit);
     else first = max(first,heightLimit);
+#ifndef SKY_BACKGROUND
+    if (inEnd) {
+        float low = (float(terrain.padding[0].x)-.01-startY)/dy;
+        if (dy>0.) first = max(first,low);
+        else last = min(last,low);
+    }
+#endif
     if (last<=first) return miss;
     vec2 dir = mix(max(vec2(1e-7),d.xz),min(vec2(-1e-7),d.xz),lessThan(d.xz,vec2(0.)));
     vec2 inv = 1./dir;

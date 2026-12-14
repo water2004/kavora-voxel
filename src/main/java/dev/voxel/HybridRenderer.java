@@ -215,12 +215,14 @@ public final class HybridRenderer {
         var block = camera.blockPos;
         compute.beginWorldUpdate();
         if (world == null || !world.currentModels()) {
-            if (level.dimension() != Level.OVERWORLD || skybox != Skybox.OVERWORLD) {
+            boolean islands = level.dimension() == Level.END && skybox == Skybox.END
+                    && level.getMinY() == 0 && level.getHeight() == 256;
+            if (!islands && (level.dimension() != Level.OVERWORLD || skybox != Skybox.OVERWORLD)) {
                 // The device outlives a level. Retire the previous ring and
                 // emitter bits before any reflection reads the shared buffer.
                 if (DistantWindow.ENABLED) DistantWindow.invalidate(compute::uploadDistant);
             } else if (distant == null && DistantWindow.ENABLED) {
-                distant = new DistantTerrain(level);
+                distant = new DistantTerrain(level, islands);
                 horizon = new DistantWindow(distant, compute::uploadDistant);
                 archiveWarning = false;
             }

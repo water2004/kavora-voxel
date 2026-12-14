@@ -1,3 +1,5 @@
+#ifndef VOXEL_GLOW
+#define VOXEL_GLOW
 // Radiance from small luminous patterns, evaluated on the current animated
 // frame. Affine masks preserve a fractional area when the atlas minifies.
 // The transfer curves are fitted to the stock sprites in encoded RGB.
@@ -18,8 +20,8 @@ vec3 veins(vec3 base,bool chorus) {
 // High byte of the palette mean. Six face bits and a two-bit family.
 // Integrate the mask over all five animation frames for the stock stem
 // textures. The average green separates the pale flower from its stalk.
-uint veinType(uvec2 v,vec3 n) {
-    uint info = palette[slot(v)].info.w>>24;
+uint veinType(uint id,vec3 n) {
+    uint info = palette[id].info.w>>24;
     if ((info&(1u<<faceIndex(n)))==0u) return 0u;
     return info>>6;
 }
@@ -30,3 +32,5 @@ vec3 meanVeins(uint family,vec3 mean) {
     if (family==3u) return VEIN_END*mix(.222,.732,smoothstep(.28,.43,mean.g));
     return vec3(0.);
 }
+
+#endif

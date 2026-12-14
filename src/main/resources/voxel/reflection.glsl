@@ -13,7 +13,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
     Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao,1.,thin || kind(hit.data)==4u,true,diffuseOnly());
-    uint family = veinType(hit.data,hit.normal);
+    uint family = veinType(slot(hit.data),hit.normal);
     vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
     albedo *= albedo;
     return transmission(hit)*(albedo*field.total+emitted(hit.data,albedo,1.)+glow);

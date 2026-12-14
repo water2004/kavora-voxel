@@ -27,6 +27,16 @@ mat3 endGradient() {
     return .75*mat3(airLight(0)-airLight(1),airLight(2)-airLight(3),airLight(4)-airLight(5));
 }
 
+#ifndef SKY_BACKGROUND
+vec3 endDome(vec3 n) {
+    // Interpolate signed cosine lobes as for the local probe grid.
+    vec3 dome = n.x*n.x*airLight(int(n.x<0.))
+              + n.y*n.y*airLight(2+int(n.y<0.))
+              + n.z*n.z*airLight(4+int(n.z<0.));
+    return dome+flashLight();
+}
+#endif
+
 vec3 moonTint() { return airLight(1)/vec3(.157,.244,.322); }
 
 vec3 skyAir(vec3 d, vec3 sun, float rain) {

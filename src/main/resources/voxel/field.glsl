@@ -103,13 +103,7 @@ vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
 }
 
 vec3 exteriorSky(vec3 n,float open) {
-    if (inEnd) {
-        // Interpolate signed cosine lobes as for the local probe grid.
-        vec3 dome = n.x*n.x*airLight(int(n.x<0.))
-                  + n.y*n.y*airLight(2+int(n.y<0.))
-                  + n.z*n.z*airLight(4+int(n.z<0.));
-        return dome+flashLight();
-    }
+    if (inEnd) return endDome(n);
     return diffuseSky()*(.59+.33*n.y)*open*open;
 }
 vec3 irradianceAt(ivec3 local,vec3 n,float open) {

@@ -1,18 +1,28 @@
 #include "emission.glsl"
 #include "ridge.glsl"
 #include "atlas.glsl"
+#ifndef SKY_BACKGROUND
+#include "glow.glsl"
+#endif
+
 
 vec3 unpackTerrain(uint color) {
     return vec3((color>>11)&31u,(color>>5)&63u,color&31u) / vec3(31.,63.,31.);
 }
 
 bool columnWater(TerrainHit hit) {
+#ifndef SKY_BACKGROUND
+    if (inEnd) return !hit.lower && columnKind(hit.data)==3;
+#endif
     return hit.lower ? int(hit.data.x)<0 : columnKind(hit.data)==3;
 }
 
 vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     float y = p.y+float(originFrame.y);
     float depth = columnTop(hit.data)-y;
+#ifndef SKY_BACKGROUND
+    if (!inEnd)
+#endif
     if (!hit.lower && columnKind(hit.data)==4 && abs(bitfieldExtract(int(hit.data.x),0,16))%9!=0
             && (hit.n.y>.5 || y>floor(columnTop(hit.data)))) {
         vec3 snow = unpackUnorm4x8(palette[0].boxes[0].x).rgb;
@@ -143,6 +153,9 @@ float columnAmbient(vec3 p,vec3 n) {
         if (h<=0.) continue;
         if (columnDrop(c)>.0 && columnBase(c)>y+1.5)
             h = columnDrop(c)>=255. ? 0. : max(0.,columnGround(c)-y);
+#ifndef SKY_BACKGROUND
+        if (inEnd && islandSpans(c).w>y+1.5) continue;
+#endif
         float edge = .5+dot(.5-f,vec2(d));
         float w = h/(h+.23+2.1*edge);
         occlusion += w*(top ? .36 : .32+.23*cosine);
@@ -162,9 +175,40 @@ vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out 
     return mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
 }
 
+#ifndef SKY_BACKGROUND
+// The End needs finite undersides lit by the all-sky field. There is
+// no terrestrial cloud reconstruction or distant ocean reflection here.
+vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
+    vec3 n = hit.n;
+    vec3 light = mainLight();
+    float cosine = max(dot(n,light),0.);
+    vec3 ambient = endDome(n);
+    float shadow = cosine>0. ? ridgeLight(p+.026*n,light,0.) : 0.;
+    vec3 sun = directLight()*shadow;
+    if (columnWater(hit)) {
+        float path;
+        vec3 body = columnBody(hit.data,false,ray,light,ambient,sun,path);
+        return mix(body,environment(reflect(ray,n)).rgb,waterFresnel(saturate(dot(-ray,n))));
+    }
+    vec3 albedo = terrainAlbedo(hit,p,ray);
+    vec4 span = islandSpans(hit.data);
+    if (hit.lower && span.y>span.z) ambient *= .78;
+    if (hit.lod==0) ambient *= columnAmbient(p,n);
+    vec3 lit = albedo*(ambient+sun*cosine+.00038);
+    uint material = hit.lower ? hit.materials>>16 : hit.materials&32767u;
+    if (!hit.lower && columnKind(hit.data)==7)
+        lit += (vec3(.22)+3.*albedo)*terrainEmitter(material,sqrt(albedo));
+    if (material!=0u && veinType(material,n)==3u) lit += veins(sqrt(albedo),true);
+    return lit;
+}
+#endif
+
 // Shared lighting for a camera hit or an off-screen reflection. Return
 // surface radiance only. The caller knows the length and direction of air.
 vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
+#ifndef SKY_BACKGROUND
+    if (inEnd) return islandSurface(hit,p,ray);
+#endif
     vec3 L = mainLight();
     vec3 n = hit.n;
     int type = hit.lower ? 2 : columnKind(hit.data);
@@ -197,6 +241,18 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
 // Continue the low-altitude part of the 124 m froxel integration over
 // long distances. Integrate a falling density profile along a linear ray.
 vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
+#ifndef SKY_BACKGROUND
+    if (inEnd && meters>508.) {
+        float h = fromHeight+.5*(meters+508.)*ray.y;
+        float density = .00034+.00082*exp(-.020*abs(h-53.));
+        float tau = (meters-508.)*density;
+        vec3 sky = max(vec3(0.),airDiffuse()+.45*(endGradient()*ray));
+        float mu = min(1.,dot(ray,solar));
+        vec3 beam = directLight()*vec3(.47,.45,.84)*(.17*pow(1.2025-.9*mu,-1.5)
+                  +.014*pow(1.6561-1.62*mu,-1.5));
+        return mix(.91*(sky+beam),Lout,exp(-tau));
+    }
+#endif
     if (!terrestrial) return Lout;
     vec3 a = airPerspective(Lout,ray,meters);
     if (meters<=124.) return a;

@@ -175,7 +175,7 @@ void main() {
         dist = clipped;
         z = 1.;
     }
-    vec4 mist = fogAt(uv,z<=0. ? 124. : dist);
+    vec4 mist = fogAt(uv,z<=0. ? 512. : dist);
     if (debugView==8) {
         vec4 far = texelFetch(opaqueLightTex,p,0);
         imageStore(lightImage,p,vec4(z<=0. && far.a>=5. ? far.rgb : vec3(0.),1.));
@@ -191,7 +191,7 @@ void main() {
             imageStore(lightImage,p,vec4(mist.rgb,-1.));
             return;
         }
-        if (sky.a>=5. && sky.a<129.) mist = fogAt(uv,sky.a-5.);
+        if (sky.a>=5. && sky.a<(inEnd ? 513. : 129.)) mist = fogAt(uv,sky.a-5.);
         imageStore(lightImage,p,vec4(sky.rgb*mist.a+mist.rgb,sky.a));
         return;
     }

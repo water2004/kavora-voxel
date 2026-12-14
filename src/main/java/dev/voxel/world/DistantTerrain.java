@@ -28,6 +28,7 @@ public final class DistantTerrain implements AutoCloseable {
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;
     private final ClientLevel level;
+    final boolean islands;
     private final DistantArchive archive;
     private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
     private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
@@ -41,7 +42,8 @@ public final class DistantTerrain implements AutoCloseable {
     private int bootstrapX, bootstrapZ, diameter, cursor, recentBytes;
     private long dropped, capturedCount, restoredCount;
 
-    public DistantTerrain(ClientLevel level) {
+    public DistantTerrain(ClientLevel level, boolean islands) {
+        this.islands = islands;
         this.level = level;
         archive = new DistantArchive(directoryFor(level));
     }
@@ -140,7 +142,7 @@ public final class DistantTerrain implements AutoCloseable {
         long deadline = System.nanoTime() + 600_000;
         if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
-            models = new DistantModels(level, local.distantOptics());
+            models = new DistantModels(level, local.distantOptics(), islands);
             int radius = Math.min(36, Minecraft.getInstance().options.getEffectiveRenderDistance() + 3);
             bootstrapX = (cameraX >> 4) - radius;
             bootstrapZ = (cameraZ >> 4) - radius;
@@ -174,7 +176,7 @@ public final class DistantTerrain implements AutoCloseable {
             if (scan == null) {
                 var changes = pending.pollFirstEntry().getValue();
                 scanKey = k;
-                scan = new DistantSurface(changes == ALL ? null : recent.get(k), changes);
+                scan = new DistantSurface(changes == ALL ? null : recent.get(k), changes, islands);
             }
             var current = models.capture(chunk, scan, deadline);
             if (current == null) return;

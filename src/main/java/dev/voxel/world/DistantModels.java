@@ -53,8 +53,10 @@ final class DistantModels implements DistantSurface.Source {
     final BlockOptics optics;
     private final OpticalPalette palette;
     private LevelChunk chunk;
+    private final boolean islands;
 
-    DistantModels(ClientLevel level, BlockOptics optics) {
+    DistantModels(ClientLevel level, BlockOptics optics, boolean islands) {
+        this.islands = islands;
         this.optics = optics;
         this.palette = optics.palette;
         biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
@@ -84,7 +86,12 @@ final class DistantModels implements DistantSurface.Source {
     public int sample(int x, int y, int z) {
         BlockState s = state(x, y, z);
         if (s.isAir()) return 0;
-        return shapes.computeIfAbsent(s, DistantModels::classify);
+        return shapes.computeIfAbsent(s, this::code);
+    }
+
+    private int code(BlockState state) {
+        int type = classify(state);
+        return islands && type != 0 ? type | (Block.getId(state) << 8) : type;
     }
 
     private static int classify(BlockState state) {
@@ -108,7 +115,7 @@ final class DistantModels implements DistantSurface.Source {
 
     public String material(int x, int y, int z) {
         BlockState state = state(x, y, z);
-        if ((sample(x, y, z) >> 4) == WATER) state = Blocks.WATER.defaultBlockState();
+        if ((sample(x, y, z) >> 4 & 15) == WATER) state = Blocks.WATER.defaultBlockState();
         // Sample the real 4x4x4 packet biome directly. ClientLevel's blend can probe unloaded neighbours.
         Biome biome = chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).value();
         long code = DistantStore.key(Block.getId(state), biomes.getId(biome));
@@ -140,9 +147,10 @@ final class DistantModels implements DistantSurface.Source {
             int top = colors[pair & 65535], lower = colors[pair >>> 16];
             if ((top | lower) < 0) {
                 int x = 16 * cx + (i >> 1 & 15), z = 16 * cz + (i >> 5);
-                int y = Math.ceilDiv(ninths(geometry), 9) - 1;
-                int lowerY = y - (drop(geometry) == 0 ? 2 : drop(geometry));
-                int surfaceY = kind(geometry) == LEAVES && ninths(geometry) % 9 != 0 ? y - 1 : y;
+                int height = ninths(geometry, islands);
+                int y = Math.ceilDiv(height, 9) - 1;
+                int lowerY = islands ? islandLower(geometry) : y - (drop(geometry) == 0 ? 2 : drop(geometry));
+                int surfaceY = kind(geometry) == LEAVES && height % 9 != 0 ? y - 1 : y;
                 if (top < 0) top = rgb565(table[pair & 65535], x, surfaceY, z);
                 if (lower < 0) lower = rgb565(table[pair >>> 16], x, lowerY, z);
             }

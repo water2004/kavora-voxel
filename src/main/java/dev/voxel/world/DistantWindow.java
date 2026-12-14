@@ -57,7 +57,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     private final DistantTerrain archive;
     private final BiConsumer<Integer,ByteBuffer> upload;
     private int id, centerX, centerZ;
-    private int minX, minZ, maxX, maxZ, top;
+    private int minX, minZ, maxX, maxZ, top, bottom;
     private boolean initialized, dirty;
     private long pages;
 
@@ -81,6 +81,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         minX = minZ = Integer.MAX_VALUE;
         maxX = maxZ = Integer.MIN_VALUE;
         top = EMPTY;
+        bottom = 256;
         Arrays.fill(lights, (byte)0);
         for (int row = 0; row < 32; row++) regions.put(1032+row, 0);
         for (int i = 0; i < 256; i++) regions.put(11+4*i, 0);
@@ -137,6 +138,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         if (dirty) {
             regions.put(0,centerX).put(1,centerZ).put(2,id).put(3,top);
             regions.put(4,minX).put(5,minZ).put(6,maxX).put(7,maxZ);
+            regions.put(1064,bottom);
             upload.accept(0,header.clear());
             dirty = false;
         }
@@ -163,7 +165,8 @@ public final class DistantWindow implements DistantTerrain.Sink {
         for (int i = 0; i < 256; i++) {
             int v = words[2*i];
             if (DistantColumns.kind(v) <= DistantColumns.EMPTY) continue;
-            int y = Math.ceilDiv(DistantColumns.ninths(v),9);
+            int y = Math.ceilDiv(DistantColumns.ninths(v, archive.islands),9);
+            if (archive.islands) bottom = Math.min(bottom,DistantColumns.islandBase(v));
             int index = ((i >> 2) & 3) + ((i >> 4) & 12);
             heights[index] = Math.max(heights[index],y);
             if (DistantColumns.kind(v) == DistantColumns.EMISSIVE) emitters |= 1 << index;
@@ -180,7 +183,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         int[] source = words;
         for (int level = 0; level < LEVELS; level++) {
             if (level > 0) {
-                DistantColumns.reduce(source, 32 >> level, columns, false);
+                DistantColumns.reduce(source, 32 >> level, columns, archive.islands);
                 source = columns;
             }
             if (level < first) continue;

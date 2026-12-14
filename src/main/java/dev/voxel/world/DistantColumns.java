@@ -21,7 +21,18 @@ public final class DistantColumns {
                 | drop << 23 | (lowerWater ? 0x80000000 : 0);
     }
 
-    public static int ninths(int geometry) { return (short) geometry; }
+    // Vanilla End. Inclusive endpoints fit in bytes. A zero lower length
+    // means one solid run between the endpoints, up to all 256 blocks.
+    static int island(int upperY, int base, int kind, int upperLength, int lowerLength) {
+        return upperY | (base << 8) | (kind << 16) | ((upperLength - 1) << 19) | (lowerLength << 25);
+    }
+
+    static int islandBase(int geometry) { return geometry >>> 8 & 255; }
+    static int islandLower(int geometry) { return islandBase(geometry) + (geometry >>> 25) - 1; }
+    static int ninths(int geometry, boolean islands) {
+        return islands ? ((geometry & 255) + 1) * 9 : (short) geometry;
+    }
+
     public static int kind(int geometry) { return geometry >>> 16 & 7; }
     public static int thickness(int geometry) { return (geometry >>> 19 & 15) + 1; }
     public static int drop(int geometry) { return geometry >>> 23 & 255; }
@@ -30,8 +41,8 @@ public final class DistantColumns {
     // Coarsen one level. A 16-wide input becomes 8-wide, then 4, 2, 1.
     // Forward traversal allows destination == source. Keep one actual column
     // (second highest) rather than blending water/ground heights or growing a
-    // single tall canopy across an entire coarse texel. Max preserves blockers.
-    public static void reduce(int[] source, int width, int[] destination, boolean conservative) {
+    // single tall canopy across an entire coarse texel.
+    public static void reduce(int[] source, int width, int[] destination, boolean islands) {
         if (width < 2 || width > 16 || (width & (width - 1)) != 0
                 || source.length < width * width * 2 || destination.length < width * width / 2) {
             throw new IllegalArgumentException("Expected a 2/4/8/16 square of column pairs");
@@ -45,10 +56,10 @@ public final class DistantColumns {
                     int k = i + (j & 1) * 2 + (j >> 1) * width * 2;
                     int type = kind(source[k]);
                     if (type == UNKNOWN) continue;
-                    if (first < 0 || height(source[k]) > height(source[first])) {
+                    if (first < 0 || height(source[k], islands) > height(source[first], islands)) {
                         second = first;
                         first = k;
-                    } else if (second < 0 || height(source[k]) > height(source[second])) {
+                    } else if (second < 0 || height(source[k], islands) > height(source[second], islands)) {
                         second = k;
                     }
                 }
@@ -57,7 +68,7 @@ public final class DistantColumns {
                     destination[dst++] = 0;
                     continue;
                 }
-                int pick = conservative || second < 0 || kind(source[second]) == EMPTY ? first : second;
+                int pick = second < 0 || kind(source[second]) == EMPTY ? first : second;
                 int shape = source[pick], kind = kind(shape);
                 int r = 0, g = 0, b = 0, n = 0;
                 for (int j = 0; j < 4; j++) {
@@ -77,7 +88,7 @@ public final class DistantColumns {
         }
     }
 
-    private static int height(int geometry) {
-        return kind(geometry) == EMPTY ? Integer.MIN_VALUE : ninths(geometry);
+    private static int height(int geometry, boolean islands) {
+        return kind(geometry) == EMPTY ? Integer.MIN_VALUE : ninths(geometry, islands);
     }
 }

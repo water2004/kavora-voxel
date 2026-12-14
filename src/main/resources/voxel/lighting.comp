@@ -119,7 +119,7 @@ void main() {
     vec4 appearance;
     float film;
     vec3 hdr = shadeSurface(base.rgb,q,n,ns,coverage(q),id,actor || id==0 ? 1. : vertexOcclusion(data),fallback,appearance,film);
-    if (id!=16 && id!=0 && overlapWeight(pos)>.002) {
+    if (id!=16 && id!=0 && (inEnd ? islandOverlap(pos) : overlapWeight(pos))>.002) {
         vec4 overlap = imageLoad(opaqueLightImage,p);
         hdr = mix(hdr,overlap.rgb,overlap.a);
         appearance.rgb = mix(appearance.rgb,overlap.rgb,overlap.a);

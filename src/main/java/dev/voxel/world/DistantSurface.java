@@ -4,7 +4,7 @@ import java.util.BitSet;
 
 import static dev.voxel.world.DistantColumns.*;
 
-/** Collapse a fully delivered column into one upper interval and a floor, allowing an air gap. */
+/** Collapse an observed column to two intervals. Only the Overworld has an infinite floor. */
 final class DistantSurface {
     // Scan-only class. Several blocks of snow and their fractional cap
     // share one upper interval so the second layer can describe the rock.
@@ -13,16 +13,18 @@ final class DistantSurface {
     interface Source {
         int minY();
         int top(int x, int z);
-        int sample(int x, int y, int z); // kind << 4 | local top height in ninths. 0 skips air/details.
+        int sample(int x, int y, int z); // 0 skips air/details. Low byte is kind << 4 | top in ninths. End adds a state tag.
         String material(int x, int y, int z);
     }
 
     private final DistantChunk previous;
     private final BitSet edits;
     private final DistantChunk.Builder result = new DistantChunk.Builder();
+    private final boolean islands;
     private int cursor;
 
-    DistantSurface(DistantChunk previous, BitSet edits) {
+    DistantSurface(DistantChunk previous, BitSet edits, boolean islands) {
+        this.islands = islands;
         this.previous = previous;
         this.edits = edits;
     }
@@ -42,6 +44,11 @@ final class DistantSurface {
             while (y >= bottom && (surface = source.sample(x, y, z)) == 0) y--;
             if (y < bottom) {
                 result.set(i, EMPTY << 16, null, null);
+                continue;
+            }
+
+            if (islands) {
+                captureIsland(source, i, x, z, y, surface);
                 continue;
             }
 
@@ -88,6 +95,32 @@ final class DistantSurface {
             result.set(i, pack(top, stored, thickness, drop, wet), material, floor);
         }
         return result.finish();
+    }
+
+    // Preserve both exterior faces and the largest observed air gap.
+    // For a continuous mass use the spare split for the first material
+    // change, e.g. the meeting of an obsidian pillar and the island.
+    private void captureIsland(Source source, int i, int x, int z, int top, int sample) {
+        int base = top, gap = -1, upper = 1, lower = -1;
+        for (int y = top - 1; y >= 0; y--) {
+            int next = source.sample(x, y, z);
+            if (next == 0) continue;
+            int air = base - y - 1;
+            if (air > gap && (air > 0 || next != sample)) {
+                upper = top - base + 1;
+                lower = y;
+                gap = air;
+            }
+            base = y;
+        }
+        int length = lower - base + 1;
+        // Tall builds can exceed the two-run encoding. Preserve the
+        // outer silhouette even there and never wrap a length field.
+        boolean split = lower >= 0 && upper <= 64 && length <= 127;
+        int kind = sample >> 4 & 15;
+        int stored = kind == SNOW ? PARTIAL : kind == LAVA ? EMISSIVE : kind;
+        result.set(i, island(top, base, stored, split ? upper : 1, split ? length : 0),
+                source.material(x, top, z), split ? source.material(x, lower, z) : null);
     }
 
     private static boolean connected(int upper, int next) {

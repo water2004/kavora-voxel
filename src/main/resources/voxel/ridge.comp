@@ -15,6 +15,43 @@ uint higher(uint a,uint b,int stepX,float slope) {
     return score(a,stepX,slope)>score(b,stepX,slope) ? a : b;
 }
 
+// A prefix maximum of heights would shadow everything under a floating
+// island. Rasterize the two intervals into an orthographic depth row
+// instead. The nearest blocker wins and open air stays lit.
+shared uint islandDepth[1024];
+
+void castSpan(float base,float top,float slope,int x,int scale) {
+    float intercept = float(x-512)*slope;
+    int lo = int(ceil(islandBin(base-intercept-slope)-.5));
+    int hi = int(ceil(islandBin(top-intercept)-.5));
+    uint span = (uint(x+1)<<17) | (uint(top*float(scale))<<8) | uint(base*float(scale));
+    for (int i=max(0,lo);i<min(1024,hi);i++) atomicMax(islandDepth[i],span);
+}
+
+void islandRow(int lane,int row,int lod,int scale,float slope) {
+    for (int i=lane;i<1024;i+=64) islandDepth[i] = 0u;
+    barrier();
+    int x = lane*16;
+    ivec2 column = terrain.ring.xy*16+(ivec2(x,row&1023)-512)*scale;
+    for (int chunk=0;chunk<scale;chunk++) {
+        ivec2 start = column+ivec2(chunk*16,0);
+        ColumnPage page = pageAtLevel(start>>4,lod);
+        if (page.base<0 || page.ceiling<0.) continue;
+        for (int block=0;block<16;block+=scale) {
+            uvec2 cell = columnAt(page,start+ivec2(block,0));
+            int type = columnKind(cell);
+            if (type<=1) continue;
+            vec4 h = islandSpans(cell)/float(scale);
+            int offset = x+((chunk*16+block)>>lod);
+            if (type!=3 && type!=5) castSpan(h.y,h.x,slope,offset,scale);
+            if (h.z>h.w) castSpan(h.w,h.z,slope,offset,scale);
+        }
+    }
+    barrier();
+    for (int i=lane;i<1024;i+=64)
+        imageStore(ridgeImage,ivec2(i,row),vec4(uintBitsToFloat(0x30000000u|islandDepth[i])));
+}
+
 void main() {
     if (terrain.ring.z==0) return;
     int lane = int(gl_LocalInvocationIndex);
@@ -22,6 +59,10 @@ void main() {
     int lod = row>>10;
     int scale = 1<<lod;
     vec3 L = mainLight();
+    if (inEnd) {
+        islandRow(lane,row,lod,scale,ridgeSlope(L));
+        return;
+    }
     int stepX = L.x<0. ? 1 : -1;
     int x = L.x<0. ? lane*16 : 1023-lane*16;
     ivec2 column = terrain.ring.xy*16+(ivec2(x,row&1023)-512)*scale;
