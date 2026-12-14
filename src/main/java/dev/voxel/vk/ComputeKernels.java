@@ -9,7 +9,6 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.spvc.SpvcReflectedResource;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.shaderc.Shaderc.*;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationDescriptorSet;
 import static org.lwjgl.util.spvc.Spvc.*;
@@ -31,39 +30,56 @@ final class ComputeKernels {
     private final Binding[][] resources = new Binding[Pass.ORDER.length][];
     private int slots;
 
-    ComputeKernels(VkDevice device, Path shaderDirectory) throws IOException {
+    private final String[] sources = new String[Pass.ORDER.length];
+
+    ComputeKernels(VkDevice device) throws IOException {
+        this(device, null, null);
+    }
+
+    ComputeKernels(VkDevice device, Path directory, ComputeKernels previous) throws IOException {
         this.device = device;
-        long compiler = shaderc_compiler_initialize();
-        long options = shaderc_compile_options_initialize();
-        try {
-            if (compiler == 0 || options == 0) throw new IllegalStateException("Failed to start shaderc");
-            shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
-            shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
+        try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                createPipeline(compiler, options, pass, pass.load(shaderDirectory));
+                int i = pass.ordinal();
+                byte[] code;
+                if (directory == null) {
+                    if (System.getProperty("voxel.shaderRoot") != null) sources[i] = pass.load(null);
+                    try (var input = Pass.class.getResourceAsStream("/voxel/" + pass.name + ".spv")) {
+                        if (input == null) throw new IOException("Missing compiled shader " + pass);
+                        code = input.readAllBytes();
+                    }
+                } else {
+                    String source = sources[i] = pass.load(directory);
+                    if (previous != null && source.equals(previous.sources[i])) continue;
+                    code = compiler.compile(pass, source);
+                }
+                createPipeline(pass, code);
             }
         } catch (IOException | RuntimeException | Error e) {
             destroy();
             throw e;
-        } finally {
-            if (options != 0) shaderc_compile_options_release(options);
-            if (compiler != 0) shaderc_compiler_release(compiler);
+        }
+        // Move ownership only after every changed pass has succeeded. The
+        // encoder retires the replaced objects once in-flight commands finish.
+        if (previous != null) {
+            for (int i = 0; i < pipelines.length; i++) {
+                if (pipelines[i] != 0) continue;
+                pipelines[i] = previous.pipelines[i];
+                layouts[i] = previous.layouts[i];
+                sets[i] = previous.sets[i];
+                resources[i] = previous.resources[i];
+                previous.pipelines[i] = previous.layouts[i] = previous.sets[i] = 0;
+                for (var b : resources[i]) slots = Math.max(slots, b.index + 1);
+            }
         }
     }
 
-    private void createPipeline(long compiler, long options, Pass pass, String source) {
+    private void createPipeline(Pass pass, byte[] data) {
         int i = pass.ordinal();
-        ByteBuffer glsl = MemoryUtil.memUTF8(source, false);
-        long spv = 0;
+        ByteBuffer code = MemoryUtil.memAlloc(data.length).put(data).flip();
         long module = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
             ByteBuffer entry = s.UTF8("main");
-            spv = shaderc_compile_into_spv(compiler, glsl, shaderc_compute_shader, s.UTF8(pass.name + ".comp"), entry, options);
-            if (spv == 0) throw new IllegalStateException("shaderc returned null for " + pass);
-            if (shaderc_result_get_compilation_status(spv) != shaderc_compilation_status_success) {
-                throw new IllegalArgumentException(pass + " " + shaderc_result_get_error_message(spv));
-            }
-            var code = shaderc_result_get_bytes(spv);
             var result = s.mallocLong(1);
             var shader = VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
             check(vkCreateShaderModule(device, shader, null, result), pass + " module");
@@ -88,8 +104,7 @@ final class ComputeKernels {
             pipelines[i] = result.get(0);
         } finally {
             if (module != 0) vkDestroyShaderModule(device, module, null);
-            if (spv != 0) shaderc_result_release(spv);
-            MemoryUtil.memFree(glsl);
+            MemoryUtil.memFree(code);
         }
     }
 

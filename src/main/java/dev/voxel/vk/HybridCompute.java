@@ -64,7 +64,7 @@ public final class HybridCompute implements AutoCloseable {
         this.localBytes = localBytes;
         this.horizon = horizon;
         worldBytes = localBytes + distantBytes;
-        kernels = new ComputeKernels(device.vkDevice(), null);
+        kernels = new ComputeKernels(device.vkDevice());
         try (MemoryStack s = MemoryStack.stackPush()) {
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
@@ -95,7 +95,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public void reload(Path directory) throws IOException {
-        var replacement = new ComputeKernels(device.vkDevice(), directory);
+        var replacement = new ComputeKernels(device.vkDevice(), directory, kernels);
         encoder.queueForDestroy(kernels::destroy);
         kernels = replacement;
         atmosphereDirty = orbitDirty = true;

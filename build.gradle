@@ -31,10 +31,30 @@ processResources {
 }
 
 sourceSets {
+    shaderTool {
+        compileClasspath += configurations.compileClasspath + main.output.classesDirs
+        runtimeClasspath += configurations.runtimeClasspath + main.output.classesDirs
+    }
     testmod {
         compileClasspath += main.compileClasspath + main.output
         runtimeClasspath += main.runtimeClasspath + main.output
     }
+}
+
+// A plain shaderc build, without a display or a vendor-specific SDK.
+// The game already ships the correct LWJGL binaries for the build host.
+def kernelOutput = layout.buildDirectory.dir('generated/compute')
+def compileShaders = tasks.register('compileShaders', JavaExec) {
+    def shaders = file('src/main/resources/voxel')
+    classpath = sourceSets.shaderTool.runtimeClasspath
+    mainClass = 'dev.voxel.vk.CompileShaders'
+    jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
+    inputs.dir(shaders).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(kernelOutput)
+    args shaders.absolutePath, kernelOutput.get().asFile.absolutePath
+}
+processResources {
+    from(compileShaders) { into 'voxel' }
 }
 
 loom {
