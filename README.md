@@ -1,6 +1,8 @@
-# VoxelRenderer · 0.2.2
+# VoxelRenderer · 0.3.0
 
 VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
+
+[0.3.0 望远镜与 LabPBR 对照](evidence/surfaces/index.html) · [转镜录像](evidence/surfaces/scope-compare.mp4) · [远景计时](evidence/surfaces/samples.csv) · [材质开关计时](evidence/surfaces/lab/samples.csv)
 
 [0.2.1 银河对照](evidence/0.2.1/index.html) · [4K 原图](evidence/0.2.1/images/milky-4k.png) · [新旧转镜对照](evidence/0.2.1/film/starpan-ab.mp4) · [星空运动补偿对照](evidence/0.2.1/film/clock-ab.mp4)
 
@@ -12,11 +14,19 @@ VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端�
 
 ## 安装与确认
 
-1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.2+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
+1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.3.0+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
 2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
 3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
 
-开发机配有 GeForce RTX 5060 Laptop GPU 和 Intel Arc 140T。最低配置尚未确定。完整地形材质路径依赖上述 Sodium 版本的内部顶点格式。其他版本、资源包和渲染模组组合未经充分验证。请沿用原版材质并关闭其他渲染替换模组进行首轮验证。
+开发机配有 GeForce RTX 5060 Laptop GPU 和 Intel Arc 140T。最低配置尚未确定。完整地形材质路径依赖上述 Sodium 版本的内部顶点格式。其他版本、资源包和渲染模组组合未经充分验证。排查冲突时可以先使用原版材质并关闭其他渲染替换模组。
+
+## LabPBR 1.3
+
+在游戏的资源包菜单中启用带有同名 `_n.png` 或 `_s.png` 的资源包即可。重载后，日志中的 `LabPBR` 行记录了图集大小、材质数量及启用的独立纹理。缺少某张配套图时，其余通道仍然生效。普通方块继续使用按材质分类的默认光照。
+
+- 按 [shaderLABS 1.3 规范](https://shaderlabs.org/wiki/LabPBR_Material_Standard) 读取 DirectX 切线法线、材质遮蔽、高度、感知平滑度、线性 F0、八种预设金属和自定义金属、孔隙率、次表面散射与自发光。图集单独过滤数据通道，避免把金属编号或无发光标记当颜色混合。
+- 近景、已缓存的主世界外表面模型、现有实体通道支持的不透明和镂空模型都可使用贴图。高度影响视差采样，几何轮廓和阴影仍来自原模型。透射、粗糙反射和次表面散射使用实时近似。透明层读取最近表面的材质，多层折射仍受原有光学路径限制。
+- 资源包分辨率由游戏的图集、设备能力和显存决定。各配套图可以有不同分辨率。方块动画仍由游戏驱动。实体独立纹理在首次绘制后解析，动态皮肤、自定义渲染管线和所有模组组合未逐项验证。普通方块纹理的自发光会影响局部照明和雾，体素光场按主要面和动画平均值估算，亮度量化为游戏的 16 个光照等级。
 
 ## 画面与限制
 
@@ -33,7 +43,9 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 
 远景默认开启。主世界以三档分辨率记录客户端收到的地表和水面，供远处地形、阴影和反射使用。末地另存有上下边界的浮岛和部分空隙，复杂建筑会合并简化。下界暂不绘制超远景。模组不会要求服务器发送额外区块。未到过的区域可能留空，悬挑和洞穴会被简化。远处的修改要等客户端再次收到相应区块才能更新。
 
-望远镜等缩小视野的操作会优先细化镜头朝向的已探索地形。远景开启时为此预留约 9.14 MiB 显存，最多保留 12 个 256×256 格区域的逐列数据。转动镜头后，细节会随存档读取逐步出现。放大不会增加服务器发送范围，也无法还原远景记录中已经省略的几何。
+主世界另行记录客户端见过的外表面方块状态和群系。按当前投影、画面分辨率和可用显存调度实际模型。望远镜和改变 FOV 的模组都能触发细化。模型取当前资源包的面、UV 和群系着色，保留台阶、树叶镂空和灯具等细节。快速转身、显存不足或尚未读到模型时，先使用逐列数据。带面材质的列和离屏体素命中使用代表面近似。最粗层级只有平均色。
+
+0.2.2 的旧列缓存可以继续使用。要看清建筑细节，需要在新版本中靠近一次，等客户端收到相应区块以写入 `surfaces-v2`。远景不存活体实体，也不能还原未采集的地下结构。地形纹理包重载后会重新解析已记录的模型。
 
 单人和多人世界的远景缓存都位于实例目录的 `voxelrenderer/columns-v1/`，按存档路径或服务器地址等信息的哈希值和维度分开保存。磁盘占用随探索增加。退出游戏后可删除该目录清空缓存，游戏存档不受影响，重建需要重新探索。
 
@@ -43,6 +55,13 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 | --- | --- |
 | `-Dvoxel.disabled=true` | 关闭混合渲染，便于对照 |
 | `-Dvoxel.horizon=false` | 关闭远景及缓存读写，保留已有文件 |
+| `-Dvoxel.surfaces=false` | 关闭外表面模型和相关缓存读写，保留列远景 |
+| `-Dvoxel.surfaceMiB=N` | 外表面模型与实例共用的显存预算，默认按现有体素和远景缓冲大小计算。0 关闭这部分存储 |
+| `-Dvoxel.surfacePixels=2` | 按每格投影像素数选择细节。0 允许视锥内所有已知模型竞争缓存 |
+| `-Dvoxel.streamMicros=600` | 调整每阶段的 CPU 流送时间预算，单位为微秒，使用正数 |
+| `-Dvoxel.labPbr=false` | 保持原资源包底色，关闭附加材质通道 |
+| `-Dvoxel.view=8` | 远景覆盖图。红色为实际模型，绿色为逐列交点，橙色和紫色为更粗层级 |
+| `-Dvoxel.view=12` | 12 查看材质法线，13 查看高光图 RGB，14 查看遮蔽、散射、发光，15 查看法线图、高光图和金属覆盖 |
 | `-Dvoxel.shadowTexels=8` | 调整方向光阴影分辨率，默认每方块 8 个纹素，范围 2–16 |
 | `-Dvoxel.view=1` | 1 查看法线，2 查看材质分类，3 查看水面反射来源（绿为屏幕、橙为体素、紫为远景、蓝为天空），0 恢复正常 |
 | `-Dvoxel.profile=true` | 在支持时间戳的设备上将计时写入进程工作目录的 `voxel-gpu.csv`，覆盖同名文件 |
@@ -56,14 +75,17 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ./dev.ps1 runClient
 ```
 
-安装包位于 `build/libs/voxel-renderer-0.2.2+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+安装包位于 `build/libs/voxel-renderer-0.3.0+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
+./dev.ps1 runScenes '-Pscenes=cabin,scopehouse,scopepan' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=6' '-Dvoxel.waitHorizon=true'
 ./dev.ps1 runScenes '-Pscenes=shore,glide,shafts,torch,edit,flight' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.samples=120'
 ./dev.ps1 runScenes '-Pscenes=milky,bulge,starcrest,starsound,starpan,starclock' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.fixedTime=17.75' '-Dvoxel.waitHorizon=true'
 python tools/profile.py run/voxel-gpu.csv
 ```
+
+用 Java 25 运行 `java tools/LabProbe.java` 可在开发实例的 `run/resourcepacks/` 生成可选的数值测试包。启用该包后，用 `pasture,boards,glaze,scopehouse,water` 机位和 12–15 号视图检查通道。包内高对比度色带用于验证材质编码，正常游玩时应停用。
 
 `runScenes` 单独加载 `src/testmod` 并启用计时。两个任务共用 `run/`，只有 `runScenes` 会转发命令行的 `-Dvoxel.*` 参数，并在缺少 `options.txt` 时写入测试默认值。若已有配置，请先在开发实例中关闭改进透明显示。
 
