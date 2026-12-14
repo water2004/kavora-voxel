@@ -102,10 +102,23 @@ final class DistantSurface {
     // change, e.g. the meeting of an obsidian pillar and the island.
     private void captureIsland(Source source, int i, int x, int z, int top, int sample) {
         int base = top, gap = -1, upper = 1, lower = -1;
+        int second = 0, third = 0;
         for (int y = top - 1; y >= 0; y--) {
             int next = source.sample(x, y, z);
             if (next == 0) continue;
             int air = base - y - 1;
+            if (air > 0) {
+                // The widest interval lives in the primary geometry. Keep
+                // two more gaps for narrow bridges and the floors of a city.
+                int candidate = air > gap ? (gap > 0 ? (lower + 1) | (top + 1 - upper) << 8 : 0)
+                        : (y + 1) | (base << 8);
+                if (width(candidate) > width(second)) {
+                    third = second;
+                    second = candidate;
+                } else if (width(candidate) > width(third)) {
+                    third = candidate;
+                }
+            }
             if (air > gap && (air > 0 || next != sample)) {
                 upper = top - base + 1;
                 lower = y;
@@ -121,6 +134,11 @@ final class DistantSurface {
         int stored = kind == SNOW ? PARTIAL : kind == LAVA ? EMISSIVE : kind;
         result.set(i, island(top, base, stored, split ? upper : 1, split ? length : 0),
                 source.material(x, top, z), split ? source.material(x, lower, z) : null);
+        if (split) result.cuts(i, second | third << 16);
+    }
+
+    private static int width(int cut) {
+        return (cut >>> 8) - (cut & 255);
     }
 
     private static boolean connected(int upper, int next) {

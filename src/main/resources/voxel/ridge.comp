@@ -28,6 +28,18 @@ void castSpan(float base,float top,float slope,int x,int scale) {
     for (int i=max(0,lo);i<min(1024,hi);i++) atomicMax(islandDepth[i],span);
 }
 
+void castLayer(float base,float top,vec4 cuts,float slope,int x,int scale) {
+    if (cuts.x>cuts.z) cuts = cuts.zwxy;
+    for (int i=0;i<2;i++) {
+        vec2 gap = i==0 ? cuts.xy : cuts.zw;
+        if (gap.x>base && gap.y<top) {
+            castSpan(base/float(scale),gap.x/float(scale),slope,x,scale);
+            base = gap.y;
+        }
+    }
+    castSpan(base/float(scale),top/float(scale),slope,x,scale);
+}
+
 void islandRow(int lane,int row,int lod,int scale,float slope) {
     for (int i=lane;i<1024;i+=64) islandDepth[i] = 0u;
     barrier();
@@ -41,10 +53,12 @@ void islandRow(int lane,int row,int lod,int scale,float slope) {
             uvec2 cell = columnAt(page,start+ivec2(block,0));
             int type = columnKind(cell);
             if (type<=1) continue;
-            vec4 h = islandSpans(cell)/float(scale);
+            vec4 h = islandSpans(cell);
+            uint slots = columnMaterials(page,start+ivec2(block,0));
+            vec4 gaps = int(slots)<0 ? airCuts(cell.y) : vec4(0.);
             int offset = x+((chunk*16+block)>>lod);
-            if (type!=3 && type!=5) castSpan(h.y,h.x,slope,offset,scale);
-            if (h.z>h.w) castSpan(h.w,h.z,slope,offset,scale);
+            if (type!=3 && type!=5) castLayer(h.y,h.x,gaps,slope,offset,scale);
+            if (h.z>h.w) castLayer(h.w,h.z,gaps,slope,offset,scale);
         }
     }
     barrier();

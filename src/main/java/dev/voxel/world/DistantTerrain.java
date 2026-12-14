@@ -19,7 +19,7 @@ import static dev.voxel.world.DistantStore.*;
 public final class DistantTerrain implements AutoCloseable {
     public interface Sink {
         /** Contents are borrowed until this call returns. Ignore coordinates outside the GPU window. */
-        void chunk(int chunkX, int chunkZ, int[] words, int[] materials);
+        void chunk(int chunkX, int chunkZ, int[] words, int[] materials, int[] gaps);
         /** A new baked model set requires recoloring resident chunks. Clear and re-request the window. */
         default void reset() {}
     }
@@ -132,7 +132,7 @@ public final class DistantTerrain implements AutoCloseable {
             return false;
         }
         coloring = null;
-        sink.chunk(x, z, output, materials);
+        sink.chunk(x, z, output, materials, islands ? snapshot.gaps : null);
         return true;
     }
 

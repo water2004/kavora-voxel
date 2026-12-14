@@ -157,7 +157,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     }
 
     @Override
-    public void chunk(int x, int z, int[] words, int[] materials) {
+    public void chunk(int x, int z, int[] words, int[] materials, int[] gaps) {
         int first = detail(x >> 4,z >> 4,centerX,centerZ);
         if (first == LEVELS) return;
         int highest = EMPTY, emitters = 0;
@@ -190,7 +190,16 @@ public final class DistantWindow implements DistantTerrain.Sink {
             data.put(level == 2 ? 4 : 12, source, 0, DistantColumns.WORDS >> (level*2));
             // The metre ring retains the two optical palette indices.
             // Coarse pages use only their spatially averaged sRGB colours.
-            if (level == 0) data.put(12 + DistantColumns.WORDS, materials);
+            if (level == 0) {
+                data.put(12 + DistantColumns.WORDS, materials);
+                // Colour is recoverable from the palette on un-tinted End
+                // structures. Use the pair of RGB565s for two air cuts.
+                if (gaps != null) for (int i = 0; i < 256; i++) {
+                    if (gaps[i] == 0 || (materials[i] & 65535) == 0 || (materials[i] >>> 16) == 0) continue;
+                    data.put(13 + 2*i, gaps[i]);
+                    data.put(12 + DistantColumns.WORDS + i, materials[i] | Integer.MIN_VALUE);
+                }
+            }
             upload.accept(offset(level,x,z),page.clear().limit(pageBytes(level)));
             pages++;
         }

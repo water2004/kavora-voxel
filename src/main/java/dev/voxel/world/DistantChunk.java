@@ -16,12 +16,14 @@ final class DistantChunk {
     static final int MAX_WEIGHT = 2200 + 2 * MAX_RAW + 72 * 512;
     final int[] words;          // Same geometry as DistantColumns, Y = two 16-bit dictionary indices.
     final String[] materials;   // Entry zero means no surface. No transient model IDs or atlas colors.
+    final int[] gaps;          // Optional secondary air cuts for complex islands, one word per column.
     final int weight;
 
-    private DistantChunk(int[] words, String[] materials) {
+    private DistantChunk(int[] words, String[] materials, int[] gaps) {
+        this.gaps = gaps;
         this.words = words;
         this.materials = materials;
-        int size = 2200;
+        int size = 2200 + (gaps == null ? 0 : 1040);
         for (int i = 1; i < materials.length; i++) size += 72 + 2 * materials[i].length();
         weight = size;
     }
@@ -29,6 +31,14 @@ final class DistantChunk {
     static final class Builder {
         private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
         private final int[] words = new int[DistantColumns.WORDS];
+
+        private int[] gaps;
+
+        void cuts(int index, int value) {
+            if (value == 0) return;
+            if (gaps == null) gaps = new int[256];
+            gaps[index] = value;
+        }
 
         private int id(String name) {
             if (name == null) return 0;
@@ -45,6 +55,7 @@ final class DistantChunk {
         }
 
         void copy(int index, DistantChunk old) {
+            if (old.gaps != null) cuts(index, old.gaps[index]);
             int pair = old.words[2 * index + 1];
             set(index, old.words[2 * index], old.materials[pair & 65535], old.materials[pair >>> 16]);
         }
@@ -52,7 +63,7 @@ final class DistantChunk {
         DistantChunk finish() {
             String[] names = new String[dictionary.size() + 1];
             dictionary.forEach((name, i) -> names[i] = name);
-            return new DistantChunk(words, names);
+            return new DistantChunk(words, names, gaps);
         }
     }
 
@@ -76,6 +87,10 @@ final class DistantChunk {
             // Planar layout lets flat terrain compress without interleaved palette noise.
             for (int j = 0; j <= 1; j++) {
                 for (int i = j; i < chunk.words.length; i += 2) raw.putInt(chunk.words[i]);
+            }
+            if (chunk.gaps != null) {
+                if (raw.remaining() < 1024) throw new IOException("No space for column cuts");
+                for (int cuts : chunk.gaps) raw.putInt(cuts);
             }
             compressor.reset();
             compressor.setInput(raw.array(), 0, raw.position());
@@ -108,7 +123,8 @@ final class DistantChunk {
                 names[i] = new String(raw.array(), raw.position(), size, StandardCharsets.UTF_8);
                 raw.position(raw.position() + size);
             }
-            if (raw.remaining() != DistantColumns.WORDS * 4) throw new IOException("Invalid column count");
+            int tail = raw.remaining() - DistantColumns.WORDS * 4;
+            if (tail != 0 && tail != 1024) throw new IOException("Invalid column count");
             int[] words = new int[DistantColumns.WORDS];
             for (int i = 0; i < words.length; i += 2) words[i] = raw.getInt();
             for (int i = 0; i < words.length; i += 2) {
@@ -120,7 +136,12 @@ final class DistantChunk {
                 }
                 words[i + 1] = pair;
             }
-            return new DistantChunk(words, names);
+            int[] gaps = null;
+            if (tail != 0) {
+                gaps = new int[256];
+                for (int i = 0; i < 256; i++) gaps[i] = raw.getInt();
+            }
+            return new DistantChunk(words, names, gaps);
         }
 
         @Override

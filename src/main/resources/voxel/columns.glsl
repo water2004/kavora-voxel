@@ -55,6 +55,24 @@ float columnGround(uvec2 data) {
     return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
 }
 
+// Full pages can recover the original untinted mean from the palette,
+// leaving the colour pair available for two more vertical air intervals.
+uint endColor(uint id) {
+    uint c = palette[id].info.w;
+    return ((c<<8)&0xf800u) | ((c>>5)&0x07e0u) | ((c>>19)&31u);
+}
+
+vec4 airCuts(uint s) {
+    return vec4((uvec4(s)>>uvec4(0,8,16,24))&255u);
+}
+
+void passGap(vec2 cut,float y0,float dy,inout float hit,inout vec3 n) {
+    vec2 t = (cut-y0)/dy;
+    if (hit>=min(t.x,t.y) && hit<max(t.x,t.y)) {
+        hit = max(t.x,t.y);
+        n = vec3(0,dy>0. ? -1. : 1.,0);
+    }
+}
 
 float islandOverlap(vec3 pos) {
     float range = max(abs(pos.y),length(pos.xz));
@@ -263,8 +281,21 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
                         end = min(last,min(boundary.x,boundary.y));
                         uvec2 data = columnAt(page,col);
                         float hit; vec3 n; bool lower;
-                        if (columnKind(data)>1 && columnHit(data,face,startY,1./dy,t,end,hit,n,lower))
+                        if (columnKind(data)>1 && columnHit(data,face,startY,1./dy,t,end,hit,n,lower)) {
+#ifndef SKY_BACKGROUND
+                            uint slots = columnMaterials(page,col);
+                            if ((slots&0x80000000u)!=0u) {
+                                vec4 cuts = airCuts(data.y);
+                                passGap(cuts.xy,startY,dy,hit,n);
+                                passGap(cuts.zw,startY,dy,hit,n);
+                                slots &= 0x7fff7fffu;
+                                data.y = endColor(slots&32767u) | (endColor(slots>>16)<<16);
+                            }
+                            if (hit<end) return TerrainHit(hit,n,data,page.lod,lower,slots);
+#else
                             return TerrainHit(hit,n,data,page.lod,lower,columnMaterials(page,col));
+#endif
+                        }
                     }
                 }
             }
