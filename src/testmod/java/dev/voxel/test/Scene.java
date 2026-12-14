@@ -133,6 +133,14 @@ enum Scene {
     ECLIPSE(1376, 210, -1770, -104, -23, 6000, new Sweep(0, 0, 0, 38, 12)),
     FLYBY(1302, 81, -1886, -62, -12, 6000, new Sweep(10, 14, 17, -17, 5)),
 
+    // A tripod time lapse, then ordinary movement at several points in the orbit.
+    TRANSIT(1302, 81, -1886, -72, -13, 6000, new Sweep(0, 0, 0, 0, 0)),
+    CROSSPLANE(1376, 210, -1770, -33, -2, 6000, new Sweep(0, 0, 0, 0, 0)),
+    DESCENT(1415, 82, -1798, -112, 18, 6000, new Sweep(18, -16, -4, 17, -8)),
+    SPORES(1566, 68, -1699, -26, -13, 6000, new Sweep(4, 5, 4, -19, 5)),
+    SPIRES(-48, 77, -36, -53, -19, 6000, new Sweep(9, 9, -7, -10, 7)),
+    OGEE(1384, 90, -1884, 64, 23, 6000, new Sweep(-2, 6, -4, -8, 12)),
+
     // Views into the observed chart, including the ring boundary at X = -896.
     RIDGE(-1506, 73, -1118, -90, -5, 23970),
     CREST(-1050, 69, -982, 88, -5, 11840),
@@ -215,6 +223,18 @@ enum Scene {
         this(-332, 74.8, -465, 0, 5, time);
     }
 
+    float offset(int frame) {
+        // All offsets apply to the requested fixed simulation time. TRANSIT
+        // alone advances the simulation at 30x. Other sweeps sample at 60 Hz.
+        return switch (this) {
+            case TRANSIT -> 100 + .5f * frame;
+            case CROSSPLANE -> 733.5f + frame / 60f;
+            case SPORES -> 104 + frame / 60f;
+            case SPIRES -> 387 + frame / 60f;
+            default -> frame / 60f;
+        };
+    }
+
     boolean needsLakeHouse() {
         return switch (this) {
             case PIERLIGHT, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
@@ -256,7 +276,8 @@ enum Scene {
                  BONES, RITUAL, SKULL, REMNANT, BRAZIER, ASHFALL,
                  TRESTLE, TURQUOISE, ARTERIES, OSSUARY, CHASM -> Level.NETHER;
             case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA,
-                 LENS, HALO, RINGS, POLAR, BEYOND, CITADEL, PROW, GULF, LIMB, ECLIPSE, FLYBY -> Level.END;
+                 LENS, HALO, RINGS, POLAR, BEYOND, CITADEL, PROW, GULF, LIMB, ECLIPSE, FLYBY,
+                 TRANSIT, CROSSPLANE, DESCENT, SPORES, SPIRES, OGEE -> Level.END;
             default -> Level.OVERWORLD;
         };
     }

@@ -92,6 +92,7 @@ public final class Capture {
             }
             // Traverse the seeded world in contiguous strips with the real
             // spectator. Never request or load chunks through a server API.
+            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(0));
             target = new Vec3(scene.x,scene.y,scene.z);
             if (CHART && stop < GRID_X*GRID_Z) {
                 int row = stop/GRID_X, col = stop%GRID_X;
@@ -299,6 +300,7 @@ public final class Capture {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
+            case TRANSIT -> 480;
             case STROLL, CROSSING, PAN_METAL -> 120;
             default -> scene.sweep == null ? BURST : 180;
         };
@@ -316,7 +318,7 @@ public final class Capture {
             PENDING.decrementAndGet();
         });
         if (sequence && ++motion < duration) {
-            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(motion / 60f);
+            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(motion));
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
