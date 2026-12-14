@@ -1,4 +1,4 @@
-# VoxelRenderer · 0.2.1
+# VoxelRenderer · 0.2.2
 
 VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
@@ -12,7 +12,7 @@ VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端�
 
 ## 安装与确认
 
-1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.1+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
+1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.2+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
 2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
 3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
 
@@ -32,6 +32,8 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ## 本地数据与启动参数
 
 远景默认开启。主世界以三档分辨率记录客户端收到的地表和水面，供远处地形、阴影和反射使用。末地另存有上下边界的浮岛和部分空隙，复杂建筑会合并简化。下界暂不绘制超远景。模组不会要求服务器发送额外区块。未到过的区域可能留空，悬挑和洞穴会被简化。远处的修改要等客户端再次收到相应区块才能更新。
+
+望远镜等缩小视野的操作会优先细化镜头朝向的已探索地形。远景开启时为此预留约 9.14 MiB 显存，最多保留 12 个 256×256 格区域的逐列数据。转动镜头后，细节会随存档读取逐步出现。放大不会增加服务器发送范围，也无法还原远景记录中已经省略的几何。
 
 单人和多人世界的远景缓存都位于实例目录的 `voxelrenderer/columns-v1/`，按存档路径或服务器地址等信息的哈希值和维度分开保存。磁盘占用随探索增加。退出游戏后可删除该目录清空缓存，游戏存档不受影响，重建需要重新探索。
 
@@ -54,7 +56,7 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ./dev.ps1 runClient
 ```
 
-安装包位于 `build/libs/voxel-renderer-0.2.1+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+安装包位于 `build/libs/voxel-renderer-0.2.2+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
