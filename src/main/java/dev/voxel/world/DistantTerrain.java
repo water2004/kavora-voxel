@@ -26,6 +26,7 @@ public final class DistantTerrain implements AutoCloseable {
         default void reset() {}
     }
 
+    public static final int MIN_SURFACE_BYTES = SurfaceWindow.HEADER+8+SurfaceWindow.GROUP*SurfaceWindow.INSTANCE+SurfaceModels.STRIDE;
     static final long SLICE_NANOS = Long.getLong("voxel.streamMicros",600L)*1000;
     public static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
     private static final BitSet ALL = new BitSet(256);
@@ -52,8 +53,9 @@ public final class DistantTerrain implements AutoCloseable {
     public DistantTerrain(ClientLevel level, boolean islands, BiConsumer<Integer,ByteBuffer> upload, int surfaceBytes) {
         this.islands = islands;
         this.level = level;
-        archive = new DistantArchive(directoryFor(level), SURFACES && !islands);
-        surfaces = SURFACES && !islands ? new SurfaceWindow(archive,upload,surfaceBytes) : null;
+        boolean detail=SURFACES && !islands && surfaceBytes>=MIN_SURFACE_BYTES;
+        archive = new DistantArchive(directoryFor(level),detail);
+        surfaces = detail ? new SurfaceWindow(archive,upload,surfaceBytes) : null;
     }
 
     private static Path directoryFor(ClientLevel level) {

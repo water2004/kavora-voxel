@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** A quad template is shared by all instances, including across biome and region boundaries. */
 final class SurfaceModels {
     // Four native XYZ / UV vertices, atlas bounds and one material word.
-    private static final int STRIDE = (4*5+4+1)*Integer.BYTES;
+    static final int STRIDE = (4*5+4+1)*Integer.BYTES;
     private static final Direction[] DIRECTIONS = Direction.values();
     private final DistantModels models;
     private final SurfaceWindow window;

@@ -77,9 +77,14 @@ public final class HybridCompute implements AutoCloseable {
             var props = VkPhysicalDeviceProperties.calloc(stack);
             vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(),props);
             long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
-            long requested = Long.getLong("voxel.surfaceMiB",(long)Math.ceilDiv(surfaceOffset,1<<20)) << 20;
-            long capacity = Math.min(requested,Math.min(range,Integer.MAX_VALUE-surfaceOffset)) & ~255L;
-            worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES ? (int)Math.max(1<<20,capacity) : 256);
+            long budget = Long.getLong("voxel.surfaceMiB",(long)Math.ceilDiv(surfaceOffset,1<<20));
+            long requested = Math.min(Math.max(0,budget),Math.ceilDiv(range,1L<<20))<<20;
+            long allocation = device.getDeviceInfo().limits().maxMemoryAllocationSize();
+            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES)-surfaceOffset;
+            long capacity = Math.min(requested,Math.min(range,space)) & ~255L;
+            // Keep a legal descriptor even when no page can be placed.
+            worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES && capacity>=DistantTerrain.MIN_SURFACE_BYTES
+                    ? (int)capacity : 256);
         }
         kernels = new ComputeKernels(device.vkDevice());
         try (MemoryStack s = MemoryStack.stackPush()) {
@@ -148,7 +153,7 @@ public final class HybridCompute implements AutoCloseable {
         if (profile != null) profile.endWorld(pending);
     }
 
-    /** Stage disjoint dirty ranges immediately. Call render before the next command submission. */
+    /** Stage dirty ranges immediately. Call render before the next command submission. */
     public void upload(int byteOffset, ByteBuffer data) {
         int size = data.remaining();
         if (size == 0) return;
@@ -170,11 +175,31 @@ public final class HybridCompute implements AutoCloseable {
         upload(surfaceOffset+offset,data);
     }
 
+    private final java.util.TreeMap<Integer,Integer> surfaceWrites = new java.util.TreeMap<>();
+
     private int copyWorld(VkCommandBuffer cmd, MemoryStack stack) {
         if (uploads.isEmpty()) return 0;
         var copy = VkBufferCopy.calloc(1, stack);
         int bytes = 0;
+        surfaceWrites.clear();
+        VkMemoryBarrier.Buffer overwrite = null;
         for (var upload : uploads) {
+            // Several pages can cycle the same group during a single
+            // streaming slice. A template can also reclaim a high group.
+            // Order only intersecting transfer writes, leaving disjoint
+            // copies free to execute concurrently.
+            if (upload.offset>=surfaceOffset) {
+                int end=upload.offset+upload.size;
+                var prior=surfaceWrites.lowerEntry(end);
+                if (prior!=null && prior.getValue()>upload.offset) {
+                    if (overwrite==null) overwrite=VkMemoryBarrier.calloc(1,stack).sType$Default()
+                            .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+                    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            0,overwrite,null,null);
+                    surfaceWrites.clear();
+                }
+                surfaceWrites.put(upload.offset,end);
+            }
             var src = upload.source;
             copy.srcOffset(src.offset()).dstOffset(upload.offset).size(upload.size);
             vkCmdCopyBuffer(cmd, ((VulkanGpuBuffer) src.buffer()).vkBuffer(), worldBuffer, copy);
