@@ -10,7 +10,7 @@ void main() {
     float transition = islandOverlap(pos);
     if (z>0. && transition<=0.) return;
     if (z>0.) imageStore(opaqueLightImage,pixel,vec4(0.));
-    vec3 ray = normalize(pos);
+    vec3 ray = normalize(pos-eyeDisplacement());
     float start = max(24.,deltaFar.w-24.);
     float finish = z>0. ? length(pos)+2. : 3072.;
     TerrainHit hit = distantRay(eye,ray,start,finish,384);

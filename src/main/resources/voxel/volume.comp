@@ -52,7 +52,7 @@ void main() {
         imageStore(lightImage,p,vec4(0.));
         return;
     }
-    vec3 ray = normalize(reconstruct(uv,1.));
+    vec3 ray = viewRay(uv);
     float invDepth;
     vec4 clouds = layeredSky(ray,false,invDepth);
     imageStore(volumeImage,p,clouds);

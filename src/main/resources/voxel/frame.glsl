@@ -102,6 +102,12 @@ vec3 reconstruct(vec2 uv, float z) {
     return p.xyz / max(p.w, .00001);
 }
 
+// View bobbing adds a view-space translation to the projection, so points
+// recovered through inverseVP are measured from the displaced eye. inverseVP[2]
+// images P^-1's third column, (0,0,0,k), isolating that offset scaled by k.
+vec3 eyeDisplacement() { return inverseVP[2].xyz/inverseVP[2].w; }
+vec3 viewRay(vec2 uv) { return normalize(reconstruct(uv,1.)-eyeDisplacement()); }
+
 vec3 decodeNormal(vec2 e) {
     e = e*2.-1.;
     vec3 n = vec3(e,1.-abs(e.x)-abs(e.y));

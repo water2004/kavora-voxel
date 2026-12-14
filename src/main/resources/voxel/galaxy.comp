@@ -41,7 +41,8 @@ void main() {
     if (sky.w>=0.) return; // Includes distant terrain and water.
 
     vec2 uv = pixelUv(p);
-    vec3 v = (inverseVP*vec4(uv*2.-1.,1.,1.)).xyz;
+    vec4 h = inverseVP*vec4(uv*2.-1.,1.,1.);
+    vec3 v = h.xyz-eyeDisplacement()*h.w;
     vec3 d = normalize(v);
     float gain = stellarVisibility(d);
     if (gain<.0001) return;

@@ -223,8 +223,8 @@ void main() {
     float z = texelFetch(depthTex,p,0).r;
     vec3 pos = reconstruct(uv,z);
     float dist = length(pos);
-    vec3 ray = pos/dist;
-    float clipped = abs(8./9.-fract(eye.y))<.14 ? clippedWater(reconstruct(uv,1.)) : 0.;
+    vec3 ray = normalize(pos-eyeDisplacement());
+    float clipped = abs(8./9.-fract(eye.y))<.14 ? clippedWater(reconstruct(uv,1.)-eyeDisplacement()) : 0.;
     if (clipped>0.) {
         pos = clipped*ray;
         dist = clipped;

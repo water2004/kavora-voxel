@@ -150,7 +150,7 @@ void main() {
     ivec2 tile = index/columns;
     int i = tile.x+tile.y*8;
     vec2 uv = (vec2(index-tile*columns)+.5)/vec2(columns);
-    vec3 ray = normalize(reconstruct(uv,1.));
+    vec3 ray = viewRay(uv);
     float a = fogRange(float(i)), b = fogRange(float(i+1));
     vec3 rel = ray*(.5*(a+b));
     vec3 p = eye+rel;

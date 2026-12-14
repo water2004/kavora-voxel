@@ -10,7 +10,7 @@ vec3 surfaceNormal(sampler2D depths,ivec2 p,vec3 pos) {
     vec3 dx = difference(depths,pos,p,ivec2(1,0));
     vec3 dy = difference(depths,pos,p,ivec2(0,1));
     vec3 n = cross(dx,dy);
-    if (dot(n,n)<1e-18) return -normalize(pos);
+    if (dot(n,n)<1e-18) return -normalize(pos-eyeDisplacement());
     n = normalize(n);
     return dot(n,pos)>0. ? -n : n;
 }

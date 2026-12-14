@@ -24,7 +24,7 @@ void main() {
     if (camera.a<=0.) return;
     vec3 pos = reconstruct(pixelUv(p),z);
     float dist = length(pos);
-    vec3 v = -pos/dist;
+    vec3 v = -normalize(pos-eyeDisplacement());
     vec4 data = texelFetch(solidMaterial,p,0);
     int id = solidSurfaceId(data);
     vec3 base = texelFetch(solidColor,p,0).rgb;
