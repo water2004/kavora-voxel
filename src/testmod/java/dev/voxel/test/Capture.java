@@ -104,7 +104,15 @@ public final class Capture {
             preparing = server.submit(() -> scene.prepare(server, id, target));
             return;
         }
-        if (!preparing.isDone() || stableFrames > 0) return;
+        if (!preparing.isDone()) return;
+        boolean scoped=scene.name().startsWith("SCOPE");
+        mc.options.keyUse.setDown(scoped);
+        if (scoped && !mc.player.isScoping()) {
+            var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+            mc.player.setItemInHand(hand,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SPYGLASS));
+            mc.player.startUsingItem(hand);
+        } else if (!scoped && mc.player.isScoping()) mc.player.stopUsingItem();
+        if (stableFrames>0) return;
         preparing.join();
         if (mc.player.tickCount % 100 == 0) {
             LOG.info("Waiting for {} at {}, time {}, rain {}, ready ticks {}", scene, mc.player.position(),
@@ -180,6 +188,8 @@ public final class Capture {
     // comma-separated list of predefined scenes. No external commands are run.
     private static void reviewOrStop(Minecraft mc) {
         if (!idle) {
+            mc.options.keyUse.setDown(false);
+            if (mc.player!=null && mc.player.isScoping()) mc.player.stopUsingItem();
             LOG.info("Voxel capture completed");
             idle = true;
             if (SHADERS != null) mc.getFramerateLimitTracker().setFramerateLimit(10);
@@ -281,6 +291,10 @@ public final class Capture {
         if (stableFrames==0 && !dev.voxel.HybridRenderer.INSTANCE.capturePhaseReady()) return;
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {
+            if (scene.name().startsWith("SCOPE")) {
+                if (!mc.player.isScoping()) throw new IllegalStateException("Spyglass released before capture");
+                LOG.info("Spyglass FOV {}", mc.gameRenderer.mainCamera().getFov());
+            }
             LOG.info("Sampling voxel scene {} at {} ticks, rain {}", name,
                 mc.level.getOverworldClockTime(), mc.level.getRainLevel(1));
             System.setProperty("voxel.scene", name);

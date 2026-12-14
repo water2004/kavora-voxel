@@ -18,6 +18,21 @@ import static net.minecraft.world.level.block.Blocks.*;
 
 /** Camera positions are player feet in the normal 26.3 world with seed 57. */
 enum Scene {
+    // Scoped takes start outside Sodium's six-chunk radius. Visit the
+    // corresponding ground scene first to seed its observation record.
+    SCOPEHOUSE(1055,129,936,90,21.55f,7600),
+    SCOPEDECK(1029,161,947,95,36,6800),
+    SCOPELIGHT(1055,129,936,90,21.55f,13400),
+    SCOPEOAK(-414,153,-448,90,24,8400),
+    SCOPEGRASS(-414,149,-448,101,17,3900),
+    SCOPEPAN(-414,153,-448,87,24,8400,new Sweep(0,0,0,7,-1)),
+    WIDEA(-414,207,-448,90,11,8400),
+    SCOPEA(-414,207,-448,90,11,8400),
+    SCOPEB(-414,202,-448,180,11,8400),
+    SCOPEC(-414,210,-448,134,9,8400),
+    SCOPED(-414,219,-448,103,7,8400),
+    SCOPEE(-414,220,-448,161,14,8400),
+    DOWN(-414,200,-448,0,90,8400),
     DAYLIGHT(-398, 85, -454, 158, 14, 3200),
     WATER(-414, 65, -448, 156, 2, 8400),
     SUNRISE(-365, 65, -434, -80, 4, 23700),
