@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.function.BiConsumer;
+import org.joml.Matrix4fc;
 
 /**
  * Three camera-centred rings of observed columns. One chunk page is one
@@ -17,6 +18,10 @@ public final class DistantWindow implements DistantTerrain.Sink {
     private static final int EMPTY = -32768;
     private static final int HEADER = 4352; // 256 aligned. First two ivec4 + 256 region records.
     private static final int[] OFFSETS = new int[LEVELS];
+    // Extra full-resolution pages for narrow views only. The coarse
+    // rings remain intact through a camera turn or a partial read.
+    private static final int FOCUS_REGIONS = 12;
+    private static final int FOCUS_OFFSET;
     private static int generation;
     public static final int BYTES;
     static {
@@ -26,7 +31,8 @@ public final class DistantWindow implements DistantTerrain.Sink {
             OFFSETS[level] = size;
             size += side * side * pageBytes(level);
         }
-        BYTES = ENABLED ? size : HEADER;
+        FOCUS_OFFSET = size;
+        BYTES = ENABLED ? size + FOCUS_REGIONS * 256 * pageBytes(0) : HEADER;
     }
 
     // Maxima are in integral metres. The last level has one column per
@@ -60,6 +66,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     private int minX, minZ, maxX, maxZ, top, bottom;
     private boolean initialized, dirty;
     private long pages;
+    private int focusDelay;
 
     public DistantWindow(DistantTerrain archive, BiConsumer<Integer,ByteBuffer> upload) {
         this.archive = archive;
@@ -77,6 +84,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         // the initial vkCmdFillBuffer, including on a device recreation.
         id = ++generation;
         initialized = false;
+        focusDelay = 0;
         dirty = true;
         minX = minZ = Integer.MAX_VALUE;
         maxX = maxZ = Integer.MIN_VALUE;
@@ -129,12 +137,67 @@ public final class DistantWindow implements DistantTerrain.Sink {
         return true;
     }
 
-    public void update(VoxelWorld local, int cameraX, int cameraZ) {
+    // The high half of a sector ceiling is a one-based focus slot. Its
+    // pages retain absolute chunk tags and generation checks. Rank known
+    // regions against the view axis, allowing slack for their 256 m extent.
+    // Admit one request per three frames through the budgeted reader.
+    private void focus(int x, int y, int z, Matrix4fc vp) {
+        double focal = Math.sqrt(vp.m01()*vp.m01()+vp.m11()*vp.m11()+vp.m21()*vp.m21());
+        double zoom = .70020754 * focal; // relative to 70 degree vertical FOV
+        double horizontal = Math.hypot(vp.m03(), vp.m23());
+        if (zoom < 1.3 || horizontal < .01) return;
+        if (focusDelay > 0) {
+            focusDelay--;
+            return;
+        }
+        double fx = vp.m03()/horizontal, fz = vp.m23()/horizontal;
+        double grade = vp.m13()/horizontal;
+        double extent = 128*(Math.abs(fx)+Math.abs(fz));
+        double width = 1/Math.max(.01, Math.sqrt(vp.m00()*vp.m00()+vp.m10()*vp.m10()+vp.m20()*vp.m20())*horizontal);
+        int free = (1 << FOCUS_REGIONS) - 1, victim = -1, next = -1;
+        double worst = -1, best = Double.POSITIVE_INFINITY;
+        for (int at=8; at<1032; at+=4) {
+            if (regions.get(at+3)==0) continue;
+            int rx = regions.get(at), rz = regions.get(at+1);
+            int tag = regions.get(at+2), slot = tag >>> 16;
+            int lod = detail(rx,rz,centerX,centerZ);
+            double dx = rx*256+128-x, dz = rz*256+128-z;
+            double along = dx*fx+dz*fz, lateral = Math.abs(dx*fz-dz*fx);
+            double height = y+grade*along-(short)tag;
+            double score = Double.POSITIVE_INFINITY;
+            if (lod > 0 && lod < LEVELS && along > 0 && lateral <= extent+along*width
+                    && Math.max(Math.abs(dx),Math.abs(dz)) < 152+344*zoom) {
+                score = .24*along + lateral + 5*Math.max(0,lateral-extent) + 3*Math.abs(height);
+            }
+            if (slot==0) {
+                if (score < best) { best = score; next = at; }
+            } else {
+                free &= ~(1 << (slot-1));
+                if (score > worst) { worst = score; victim = at; }
+            }
+        }
+        // Avoid exchanging two slots repeatedly at the edge of a turn.
+        if (next<0 || (free==0 && best+96 >= worst)) return;
+        if (!archive.requestRegion(regions.get(next), regions.get(next+1))) return;
+        int slot;
+        if (free!=0) {
+            slot = 1+Integer.numberOfTrailingZeros(free);
+        } else {
+            slot = regions.get(victim+2) >>> 16;
+            regions.put(victim+2, regions.get(victim+2)&65535);
+        }
+        regions.put(next+2, (regions.get(next+2)&65535) | (slot<<16));
+        focusDelay = 2;
+        dirty = true;
+    }
+
+    public void update(VoxelWorld local, int cameraX, int cameraY, int cameraZ, Matrix4fc vp) {
         int x = ((cameraX+128) >> 8) << 4, z = ((cameraZ+128) >> 8) << 4;
         move(x,z);
         archive.pump(local,cameraX,cameraZ,this);
         // Model replacement can reset the window during pump.
         move(x,z);
+        focus(cameraX,cameraY,cameraZ,vp);
         if (dirty) {
             regions.put(0,centerX).put(1,centerZ).put(2,id).put(3,top);
             regions.put(4,minX).put(5,minZ).put(6,maxX).put(7,maxZ);
@@ -160,6 +223,14 @@ public final class DistantWindow implements DistantTerrain.Sink {
     public void chunk(int x, int z, int[] words, int[] materials, int[] gaps) {
         int first = detail(x >> 4,z >> 4,centerX,centerZ);
         if (first == LEVELS) return;
+        int rx = x >> 4, rz = z >> 4;
+        int at = 8 + 4*((rx & 15) + (rz & 15)*16);
+        if (regions.get(at+3) == 0 || regions.get(at)!=rx || regions.get(at+1)!=rz) {
+            regions.put(at,rx).put(at+1,rz).put(at+2,EMPTY & 65535).put(at+3,0);
+        }
+        // Returning to the normal metre ring retires this sector's
+        // auxiliary copy. A subsequent edit must never revive an old bed.
+        int focus = first==0 ? 0 : regions.get(at+2) >>> 16;
         int highest = EMPTY, emitters = 0;
         Arrays.fill(heights,EMPTY);
         for (int i = 0; i < 256; i++) {
@@ -186,7 +257,8 @@ public final class DistantWindow implements DistantTerrain.Sink {
                 DistantColumns.reduce(source, 32 >> level, columns, archive.islands);
                 source = columns;
             }
-            if (level < first) continue;
+            boolean refine = level == 0 && first != 0 && focus != 0;
+            if (level < first && !refine) continue;
             data.put(level == 2 ? 4 : 12, source, 0, DistantColumns.WORDS >> (level*2));
             // The metre ring retains the two optical palette indices.
             // Coarse pages use only their spatially averaged sRGB colours.
@@ -200,16 +272,13 @@ public final class DistantWindow implements DistantTerrain.Sink {
                     data.put(12 + DistantColumns.WORDS + i, materials[i] | Integer.MIN_VALUE);
                 }
             }
-            upload.accept(offset(level,x,z),page.clear().limit(pageBytes(level)));
+            int dest = refine ? FOCUS_OFFSET + ((focus-1)*256+(z&15)*16+(x&15))*pageBytes(0)
+                    : offset(level,x,z);
+            upload.accept(dest,page.clear().limit(pageBytes(level)));
             pages++;
         }
-        int rx = x >> 4, rz = z >> 4;
-        int at = 8 + 4*((rx & 15) + (rz & 15)*16);
-        if (regions.get(at+3) == 0 || regions.get(at)!=rx || regions.get(at+1)!=rz) {
-            regions.put(at,rx).put(at+1,rz).put(at+2,EMPTY).put(at+3,0);
-        }
         int tile = ((x >> 2)&3) + (z&12);
-        regions.put(at+2,Math.max(regions.get(at+2),highest));
+        regions.put(at+2,(Math.max((short)regions.get(at+2),highest)&65535) | (focus<<16));
         regions.put(at+3,regions.get(at+3) | (1 << tile));
         top = Math.max(top,highest);
         minX = Math.min(minX,x);

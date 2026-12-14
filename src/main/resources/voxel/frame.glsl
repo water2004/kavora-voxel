@@ -80,6 +80,12 @@ layout(binding=35) uniform sampler2D resolvedTex;
 
 vec3 mainLight() { return vec3(keyBeam.xy,0.); }
 
+// Vertical angular footprint relative to the default 70 degree view.
+// Includes modded camera projections, even when no spyglass is equipped.
+float viewMagnification() {
+    return max(1.,.70020754/max(.01,length(inverseVP[1].xyz)));
+}
+
 const float CLOUD_PITCH = 8.;
 const float CLOUD_BASE = 960.;
 const float CLOUD_EXTENT = 1024.;

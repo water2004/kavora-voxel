@@ -3,7 +3,7 @@
 layout(std430,binding=46) readonly buffer Distant {
     ivec4 ring;   // centre chunk XZ, generation, highest possible surface
     ivec4 known;  // minimum and exclusive maximum observed chunks
-    ivec4 sectors[256]; // region XZ, ceiling, 4x4 groups of four chunks
+    ivec4 sectors[256]; // region XZ, signed ceiling + focus slot, 4x4 groups of four chunks
     uvec2 lightRows[16]; // 32x32 groups in the 1 m ring
     uvec2 padding[12];
     uvec2 pages[];
@@ -122,16 +122,28 @@ ColumnPage pageAtLevel(ivec2 chunk,int lod) {
     return ColumnPage(-1,2,-32768.);
 }
 
-// Cover a moving footprint entirely contained in the resident rings.
-// Shifting the page cache by a whole region must not change the level.
-ColumnPage tilePage(ivec2 tile) {
+// Pick detail in world space at normal FOV. At narrow angles the
+// requested footprint can extend beyond the full-resolution ring.
+ColumnPage tilePage(ivec2 tile,int focus,float magnification) {
     vec2 d = abs(vec2(tile*4+2-originFrame.xz)-eye.xz);
     float radius = max(d.x,d.y);
-    // One stable switch distance per 4 m tile. Even at maximum offset
-    // we refine before drawing from a strip still being uploaded.
+    // Dither the transition with a fixed phase per 4 m world tile.
     float stagger = float((uint(tile.x)*0x3c6ef361u ^ uint(tile.y)*0x74f68cadu)&65535u)/65536.-.5;
     radius += stagger*48.;
-    return pageAtLevel(tile>>2,radius<344.0 ? 0 : radius<808.0 ? 1 : 2);
+    int lod = radius<344.*magnification ? 0 : radius<808.*magnification ? 1 : 2;
+    ivec2 chunk = tile>>2;
+    ColumnPage regular = pageAtLevel(chunk,lod);
+    if (focus!=0 && lod==0 && regular.lod!=0) {
+        // DistantWindow appends full pages after the three regular rings.
+        // A partially restored region can still have the old slot's tags.
+        const int base = FULL_STRIDE*4096+70*16384+18*65536;
+        int at = base+FULL_STRIDE*((focus-1)*256+(chunk.y&15)*16+(chunk.x&15));
+        if (all(equal(ivec2(terrain.pages[at]),chunk))) {
+            ivec2 tag = ivec2(terrain.pages[at+1]);
+            if (tag.x==terrain.ring.z) return ColumnPage(at,0,float(bitfieldExtract(tag.y,0,16)));
+        }
+    }
+    return regular;
 }
 
 uvec2 columnAt(ColumnPage page,ivec2 column) {
@@ -244,6 +256,7 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
     float t = max(first,max(enter.x,enter.y));
     last = min(last,min(exitAt.x,exitAt.y));
     vec3 face = vec3(0.,1.,0.);
+    float magnification = min(7.,viewMagnification());
     ivec2 prior = ivec2(2147483647);
     ColumnPage page = ColumnPage(-1,2,-32768.);
     for (int i=0;i<budget && t<last;i++) {
@@ -262,13 +275,13 @@ TerrainHit distantRay(vec3 origin, vec3 d, float first, float last, int budget) 
         ivec4 group = terrain.sectors[(region.x&15)+16*(region.y&15)];
         vec2 boundary = tileExit(col,256,stepMask,origin.xz,inv);
         float end = min(last,min(boundary.x,boundary.y));
-        if (all(equal(group.xy,region)) && min(y,startY+end*dy)<=float(group.z)) {
+        if (all(equal(group.xy,region)) && min(y,startY+end*dy)<=float(bitfieldExtract(group.z,0,16))) {
             int bit = ((chunk.x>>2)&3)+(chunk.y&12);
             if ((group.w & (1<<bit))==0) {
                 boundary = tileExit(col,64,stepMask,origin.xz,inv);
             } else {
                 if (any(notEqual(col>>2,prior))) {
-                    page = tilePage(col>>2);
+                    page = tilePage(col>>2,group.z>>16,magnification);
                     prior = col>>2;
                 }
                 boundary = tileExit(col,16,stepMask,origin.xz,inv);

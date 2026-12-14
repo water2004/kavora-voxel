@@ -245,9 +245,10 @@ public final class HybridRenderer {
         wetTime = nowSeconds;
         world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0, compute::upload);
 
+        current.set(projection).mul(camera.viewRotationMatrix);
         compute.beginDistantUpdate();
         if (horizon != null) {
-            horizon.update(world, block.getX(), block.getZ());
+            horizon.update(world, block.getX(), block.getY(), block.getZ(), current);
             if (!archiveWarning && distant.failure() != null) {
                 LOG.warn("Distant terrain using live observations only", distant.failure());
                 archiveWarning = true;
@@ -257,7 +258,6 @@ public final class HybridRenderer {
         world.uploadPalette(compute::upload);
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
-        current.set(projection).mul(camera.viewRotationMatrix);
         current.invert(inverse);
         float a = sunAngle;
         boolean continuous = history && width == target.width && height == target.height

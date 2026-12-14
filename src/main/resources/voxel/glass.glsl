@@ -26,7 +26,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach) {
     float open = kind(v)==0u ? 1. : skyAccess(v);
     vec3 paint = base.rgb;
     if (kind(pane)==5u && detail>.0) {
-        float lod = clamp(log2(max(1.,length(pos)*25./float(screen.y))),0.,3.);
+        float lod = clamp(log2(max(1.,length(pos)*25./(float(screen.y)*viewMagnification()))),0.,3.);
         vec4 face = surfaceTexel(pane,fract(p-n*.006),n,lod);
         paint = mix(color,face.rgb,smoothstep(.06,.35,face.a));
     }

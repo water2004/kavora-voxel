@@ -37,10 +37,11 @@ bool sheetHit(uvec2 v,ivec3 cell,vec3 origin,vec3 d,float end,inout Hit h) {
         uvec4 region = palette[id].uv[i>>1];
         uvec2 bounds = (i&1)==0 ? region.xy : region.zw;
         vec2 uv = mix(unpackUnorm2x16(bounds.x),unpackUnorm2x16(bounds.y),clamp(f,.005,.995))*(65535./32768.);
-        float lod = clamp(log2(max(1.,length(origin-eye+t*d)*24./float(screen.y))),0.,2.);
+        float range = length(origin-eye+t*d)/viewMagnification();
+        float lod = clamp(log2(max(1.,range*24./float(screen.y))),0.,2.);
         vec2 texels = textureSize(blockAtlas,0);
         vec2 center = (floor(uv*texels)+.5)/texels;
-        vec4 texel = textureLod(blockAtlas,mix(center,uv,smoothstep(8.,30.,length(origin-eye+t*d))),lod);
+        vec4 texel = textureLod(blockAtlas,mix(center,uv,smoothstep(8.,30.,range)),lod);
         if (texel.a<.5) continue;
         nearest = t;
         h.sheet = texel.rgb;
