@@ -2,6 +2,7 @@
 #include "trace.glsl"
 #include "shadow.glsl"
 #include "water_sun.glsl"
+#include "caustic_sample.glsl"
 #include "fog.glsl"
 
 float hg(float mu,float g) {
@@ -62,21 +63,44 @@ float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
     return (.00072 + exposure*.0035*weather)*profile+exposure*mist;
 }
 
+// A broad art-directed band of converging shafts modulates the FFT
+// caustics in suspension. Integrate along the projected ray footprint
+// so thin shafts don't break up at the logarithmic shell boundaries.
+float convergence(vec2 entry) {
+    vec4 f = textureLod(cloudBodyTex,vec3(entry/27.,secondsNow*.0025),0.);
+    float broad = smoothstep(.52,.735,.57*f.r+.43*f.g);
+    float narrow = smoothstep(.53,.75,.41*f.g+.59*f.b);
+    return .1+3.9*broad*broad+2.8*narrow*narrow;
+}
+
+float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
+    if (path<=0.) return 1.;
+    vec2 at = positionTime.xz + ((p-eye)+path*below).xz;
+    vec2 slope = textureLod(swellTex,at/64.,0.).zw;
+    vec2 entry = at-vec2(.16,.065)*secondsNow-1.65*slope;
+    vec2 halfStep = .288675*footprint;
+    float shafts = .5*(convergence(entry-halfStep)+convergence(entry+halfStep));
+    float detail = 1.-smoothstep(.17,.8,length(footprint));
+    float gain = min(2.6,causticGain(p,light,below,path));
+    float coherence = smoothstep(.2,3.,path)*(1.-smoothstep(29.,49.,path));
+    return mix(1.,shafts*mix(1.,gain,.82*detail),coherence);
+}
+
 // Water occupies the first camera segment. The pixel shader supplies
 // its exact endpoint, so it does not need an 8x8 depth approximation.
 // Evaluate the directional source before integrating the three channels.
-vec3 submergedSource(vec3 p,vec3 ray,ivec3 cell,uvec2 v) {
+vec3 submergedSource(vec3 p,vec3 ray,ivec3 cell,uvec2 v,float width) {
     if (kind(v)==2u) return vec3(0.);
     vec3 light = mainLight();
     vec3 below = refractedSun(light);
     float open = skyAccess(v);
     float g = .4;
-    ivec3 q = cell-gridBase();
-    float path;
-    vec3 trans = inGrid(q) ? unpackUnorm4x8(directCells[gridIndex(q)].x).rgb :
-        kind(v)==3u ? waterSunlight(p,light,below,path) : vec3(0.);
-    float lobe = hg(clamp(dot(ray,below),-1.,1.),g);
-    vec3 sun = directLight()*trans*lobe;
+    float path = 0.;
+    vec3 trans = kind(v)==3u ? waterSunlight(p,light,below,path) : vec3(0.);
+    float mu = clamp(dot(ray,below),-1.,1.);
+    float lobe = mix(hg(mu,.47),hg(mu,.78),.24);
+    float gain = beamGain(p,light,below,path,width*(ray.xz-ray.y*below.xz/below.y));
+    vec3 sun = directLight()*trans*lobe*gain*vec3(1.24,1.65,1.47);
     return sun+scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
 }
 
@@ -120,7 +144,7 @@ void main() {
     ivec3 cell = ivec3(floor(p));
     uvec2 v = voxel(cell);
     if (immersed) {
-        vec3 incident = a>56. ? vec3(0.) : submergedSource(p,ray,cell,v);
+        vec3 incident = a>56. ? vec3(0.) : submergedSource(p,ray,cell,v,b-a);
         imageStore(fogAtlas,index,vec4(incident,b-a));
         return;
     }
