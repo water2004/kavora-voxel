@@ -58,7 +58,16 @@ void main() {
     float overcast = terrestrial && !immersed ? weather*(1.-smoothstep(720.,1580.,positionTime.y)) : 0.;
     float amber = smoothstep(.18,.77,(x.r-x.b)/max(.008,x.r+x.b));
     vec3 rainTint = mix(vec3(.744,1.048,1.31),vec3(1.04,.981,.914),amber);
-    vec3 mapped = film(x*wb*mix(vec3(1.),rainTint,overcast));
+    vec3 graded = x*wb*mix(vec3(1.),rainTint,overcast);
+    // Separate the blue of the shadow fill from warm low-angle sunlight.
+    // Roll the bias off on exposed emissive highlights.
+    float sunset = terrestrial && !immersed ? 1.-smoothstep(.018,.31,abs(s)) : 0.;
+    vec3 cool = mix(vec3(.96,1.02,1.045),vec3(.974,1.003,1.242),sunset);
+    vec3 high = mix(vec3(1.016,1.,.984),vec3(1.04,.956,1.03),sunset);
+    vec3 tone = mix(cool,high,smoothstep(.012,.225,luminance(graded)));
+    float strength = 1.-smoothstep(.9,2.8,luminance(graded));
+    vec3 mapped = film(graded*mix(vec3(1.),tone,strength));
+    mapped += .085*mapped*(1.-mapped)*(2.*mapped-1.);
     mapped = mix(vec3(luminance(mapped)),mapped,.994);
     mapped *= 1.-.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
