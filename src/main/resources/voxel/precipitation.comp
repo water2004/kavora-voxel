@@ -151,7 +151,43 @@ void impact(ivec2 cell,vec3 base,float clock,float speed,vec4 seed,uint lane) {
     }
 }
 
+// Marine snow in a flowing 32 m slab. Work in camera-local coordinates,
+// shifting the integer lattice each wind cycle so wrapping time is seamless.
+// Render after temporal reconstruction to keep subpixel motes out of history.
+void sediment() {
+    uint lane = gl_LocalInvocationIndex;
+    if (lane>=uint(15*splashLevel) || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(21)))) return;
+    vec2 drift = vec2(16.,8.)*(windTime/256.);
+    ivec2 base = ivec2(floor(eye.xz-drift))+ivec2(gl_WorkGroupID.xy)-10;
+    ivec2 site = (originFrame.xz+base-ivec2(16,8)*windCycle)&16383;
+    vec4 seed = weatherNoise(site,lane+67u);
+    vec2 xz = vec2(base)+seed.xy+drift-eye.xz;
+    float fall = float((windCycle*8+originFrame.y)&31)+windTime/32.;
+    float y = mod(32.*seed.z-fall-eye.y+16.,32.)-16.;
+    vec3 delta = vec3(xz.x,y,xz.y)+.095*sin(6.283185*(seed.zxy+vec3(21.,13.,17.)*(windTime/256.)));
+    float d = length(delta);
+    if (d>=8.5 || d<.28) return;
+    vec4 clip = vp*vec4(delta,1.);
+    if (clip.w<.15 || any(greaterThan(abs(clip.xy),vec2(1.015*clip.w)))) return;
+    ivec3 cell = ivec3(floor(eye+delta));
+    if (kind(voxel(cell))!=3u) return;
+    // The entire slab lies within the direct-light window.
+    uvec2 field = directCells[gridIndex(cell-gridBase())];
+    vec3 sun = unpackUnorm4x8(field.x).rgb*directLight();
+    vec3 lamp = energy(field.y);
+    float glint = seed.w*seed.w;
+    vec3 light = (sun*1.25+lamp*.86+.35*airDiffuse()*skyAccess(voxel(cell)))*exp(-WATER_EXTINCTION*d);
+    uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),light*.25)),0.));
+    float fade = smoothstep(.28,.92,d)*(1.-smoothstep(5.,8.5,d));
+    float pixels = .5*float(screen.y)/(clip.w*length(inverseVP[1].xyz));
+    float r = pixels*(.0028+.0028*glint);
+    vec2 at = (clip.xy/clip.w*.5+.5)*screen+jitterPixels.xy;
+    flake(at,clamp(r,.69,2.15),clip.z/clip.w,rgb,fade*min(1.,r*1.45)*(.045+.21*glint));
+}
+
 void main() {
+    if (immersed && splashLevel>0) sediment();
+    if (weatherRadius==0 || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(2*weatherRadius+5)))) return;
     const vec2 wind = RAIN_WIND;
     // All speeds are half-integers and wrap after 64 s in a 32 m slab.
     // Preserve fractional travel late in a game and at large world x/z.

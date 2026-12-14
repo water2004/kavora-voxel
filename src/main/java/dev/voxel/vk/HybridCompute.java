@@ -159,7 +159,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           GpuTextureView solidData, GpuTextureView translucentData, GpuTextureView blockAtlas, GpuTextureView actorSun,
-                          Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, int weatherRadius) {
+                          Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, int particleRadius) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -254,11 +254,11 @@ public final class HybridCompute implements AutoCloseable {
                     case CAUSTIC_CLEAR, CAUSTIC_FILTER -> kernels.run(cmd, pass, sets, 128, 128, 8);
                     case CAUSTIC_TRACE -> kernels.run(cmd, pass, sets, 256, 256);
                     case WEATHER_CLEAR -> {
-                        if (weatherRadius > 0) kernels.run(cmd, pass, sets, Math.max(width,512), Math.max(height,1024));
+                        if (particleRadius > 0) kernels.run(cmd, pass, sets, Math.max(width,512), Math.max(height,1024));
                     }
                     case PRECIPITATION -> {
-                        if (weatherRadius > 0) {
-                            int side = 2 * weatherRadius + 5;
+                        if (particleRadius > 0) {
+                            int side = 2 * particleRadius + 5;
                             kernels.run(cmd, pass, sets, side * 8, side * 8);
                         }
                     }

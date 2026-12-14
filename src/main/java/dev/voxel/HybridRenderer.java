@@ -68,6 +68,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public boolean replacesSediment() { return history && !disabled; }
     public boolean hasKeyLight() { return skybox != Skybox.NONE; }
     public float sunAngle() { return sunAngle; }
     public boolean replacedWeather() { return replacedWeather; }
@@ -323,10 +324,12 @@ public final class HybridRenderer {
                     .putFloat((float)(Math.cos(y)*Math.sin(x))).putFloat(flash.getIntensity(state.worldPartialTicks));
         } else uniforms.putLong(0).putLong(0);
         uniforms.flip();
+        // Rain and suspended sediment share a screen-space particle buffer.
+        int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;
         history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
-                ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), radius);
+                ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride, (float)Math.atan2(light.lightX(), light.lightY()), particleRadius);
         if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;
