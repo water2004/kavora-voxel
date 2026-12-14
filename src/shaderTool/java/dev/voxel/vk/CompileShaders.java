@@ -13,6 +13,14 @@ public final class CompileShaders {
         var kernels = new HashSet<Path>();
         try (var compiler = new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
+                if (pass == Pass.SURFACES) {
+                    for (String file : new String[]{"surface.vert","surface.frag"}) {
+                        var code = compiler.compile(file, Files.readString(source.resolve(file)),
+                                org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_infer_from_source);
+                        kernels.add(Files.write(output.resolve(file + ".spv"), code));
+                    }
+                    continue;
+                }
                 byte[] code = compiler.compile(pass, pass.load(source));
                 kernels.add(Files.write(output.resolve(pass.name + ".spv"), code));
             }

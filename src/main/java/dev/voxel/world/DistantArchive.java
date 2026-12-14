@@ -137,7 +137,7 @@ final class DistantArchive implements AutoCloseable {
         notify();
     }
 
-    private synchronized void cancelSurfaces() {
+    synchronized void cancelSurfaces() {
         detailRead = Long.MIN_VALUE;
         detailRequests.clear();
         details.clear();

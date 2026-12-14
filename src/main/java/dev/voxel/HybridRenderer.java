@@ -229,7 +229,7 @@ public final class HybridRenderer {
                 // emitter bits before any reflection reads the shared buffer.
                 if (DistantWindow.ENABLED) DistantWindow.invalidate(compute::uploadDistant);
             } else if (distant == null && DistantWindow.ENABLED) {
-                distant = new DistantTerrain(level, islands);
+                distant = new DistantTerrain(level, islands, compute::uploadSurface);
                 horizon = new DistantWindow(distant, compute::uploadDistant);
                 archiveWarning = false;
             }
@@ -246,9 +246,17 @@ public final class HybridRenderer {
         world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0, compute::upload);
 
         current.set(projection).mul(camera.viewRotationMatrix);
+        // Use the game's effective geometry radius, independent of fog mods.
+        int terrainRadius = SectionPos.sectionToBlockCoord(renderer.gameRenderState().optionsRenderState.renderDistance);
+        int surfaceInstances = 0;
         compute.beginDistantUpdate();
         if (horizon != null) {
             horizon.update(world, block.getX(), block.getY(), block.getZ(), current);
+            var surfaces = distant.surfaces();
+            if (surfaces != null) {
+                surfaces.update(block.getX(),block.getY(),block.getZ(),target.height,terrainRadius,current);
+                surfaceInstances = surfaces.instances();
+            }
             if (!archiveWarning && distant.failure() != null) {
                 LOG.warn("Distant terrain using live observations only", distant.failure());
                 archiveWarning = true;
@@ -280,9 +288,6 @@ public final class HybridRenderer {
         var light = Daylight.at(a);
         uniforms.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
         uniforms.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon() ? 1 : 0).putFloat(light.weight());
-        // Match Sodium's effective chunk radius. Fog mods can move the fog end
-        // independently of the last section that actually supplies raster depth.
-        int terrainRadius = SectionPos.sectionToBlockCoord(renderer.gameRenderState().optionsRenderState.renderDistance);
         uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
                 .putFloat((float)(eye.z-prevEye.z)).putFloat(terrainRadius);
         double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset
@@ -306,7 +311,8 @@ public final class HybridRenderer {
             default -> 2;
         };
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
-                | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0);
+                | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0)
+                | (surfaceInstances>0 ? 1 << 13 : 0);
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -351,7 +357,7 @@ public final class HybridRenderer {
                 copied ? opaque.getColorTextureView() : null, terrain.solidData(), terrain.translucentData(),
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
                 ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride,
-                (float)Math.atan2(light.lightX(), light.lightY()), light.y(), particleRadius);
+                (float)Math.atan2(light.lightX(), light.lightY()), light.y(), particleRadius, surfaceInstances);
         if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;

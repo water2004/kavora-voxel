@@ -40,6 +40,7 @@ final class ComputeKernels {
         this.device = device;
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
+                if (pass == Pass.SURFACES) continue; // Vulkan graphics pipeline
                 int i = pass.ordinal();
                 byte[] code;
                 if (directory == null) {
@@ -63,7 +64,7 @@ final class ComputeKernels {
         // encoder retires the replaced objects once in-flight commands finish.
         if (previous != null) {
             for (int i = 0; i < pipelines.length; i++) {
-                if (pipelines[i] != 0) continue;
+                if (pipelines[i] != 0 || i == Pass.SURFACES.ordinal()) continue;
                 pipelines[i] = previous.pipelines[i];
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];

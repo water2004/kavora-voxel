@@ -170,17 +170,24 @@ final class DistantModels implements DistantSurface.Source {
         return true;
     }
 
+    record Material(BlockState state, Biome biome) {}
+
     private Style resolve(String name) {
+        var m = parse(name);
+        return m == null ? MISSING : bake(m.state(),m.biome());
+    }
+
+    Material parse(String name) {
         int split = name.lastIndexOf(' ');
-        if (split < 1) return MISSING;
+        if (split < 1) return null;
         try {
             var id = Identifier.tryParse(name.substring(split + 1));
             var biome = id == null ? null : biomes.getValue(id);
-            if (biome == null) return MISSING;
+            if (biome == null) return null;
             var block = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, name.substring(0, split), false);
-            return bake(block.blockState(), biome);
+            return new Material(block.blockState(),biome);
         } catch (CommandSyntaxException missingState) {
-            return MISSING;
+            return null;
         }
     }
 
@@ -230,6 +237,14 @@ final class DistantModels implements DistantSurface.Source {
             style = Style.constant(rgb565(style, 0, 0, 0), slot);
         }
         return style;
+    }
+
+    int tint(Material material, int index, int x, int y, int z) {
+        var source = Minecraft.getInstance().getBlockColors().getTintSource(material.state(),index);
+        if (source == null) return 0xffffff;
+        view.biome = material.biome();
+        view.state = material.state();
+        return source.colorInWorld(view.state,view,view.pos.set(x,y,z));
     }
 
     private int rgb565(Style s, int x, int y, int z) {

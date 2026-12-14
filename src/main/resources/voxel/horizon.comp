@@ -5,6 +5,37 @@
 #include "water_interface.glsl"
 #include "distant.glsl"
 
+layout(binding=85) uniform usampler2D surfaceData;
+layout(binding=86) uniform sampler2D surfaceDepth;
+
+vec3 shellLighting(uvec2 g, vec3 p, vec3 n) {
+    uint id = g.y&32767u;
+    uint kind = (g.y>>15)&15u;
+    vec4 pixel = unpackUnorm4x8(g.x);
+    vec3 albedo = pixel.rgb*pixel.rgb;
+    vec3 L = mainLight();
+    bool leaves = kind==4u, plant = kind==7u;
+    float cosine = max(0.,dot(n,L));
+    if (leaves) cosine = .23+.63*abs(dot(n,L));
+    if (plant) cosine = .28+.55*L.y;
+    float open = mix(.55,1.,pixel.a);
+    float sun = ridgeLight(p+.027*n,L,0.);
+    if (sun>0. && L.y>.04) sun *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
+    vec3 ambient = airDiffuse()*(plant ? .79 : .59+.33*n.y);
+    if (leaves) ambient *= .78;
+    else if (!plant) ambient *= columnAmbient(p,n);
+    vec3 irradiance = (ambient+directLight()*sun*cosine)*open;
+    uint emission = palette[id].info.z>>28;
+    if (emission==0u) irradiance += distantLights(p,n);
+    vec3 lit = albedo*(irradiance+.0035);
+    if (emission>0u) {
+        // Preserve the dark hardware surrounding a lantern flame.
+        float fuel = smoothstep(.22,.70,max(pixel.r,max(pixel.g,pixel.b)));
+        lit += (vec3(.09)+3.5*albedo)*terrainEmitter(id,pixel.rgb)*fuel;
+    }
+    return lit;
+}
+
 // Resolve sky behind opaque silhouettes and refracting surfaces. Weight by
 // traced coverage at the boundary. The disc stays sharp at full resolution.
 vec4 skySample(vec2 uv, out float clear, out vec2 low) {
@@ -68,7 +99,18 @@ void main() {
     if (z<=0.) result = skySample(uv,clear,low);
     float start = max(24.,deltaFar.w-24.);
     float finish = z>0. ? length(pos)+2. : 4096.;
-    TerrainHit hit = distantRay(eye,ray,start,finish,512);
+    bool shells = (sizeFlags.z&8192)!=0;
+    float depth = shells ? texelFetch(surfaceDepth,pixel,0).r : 0.;
+    float meshT = depth>0. ? .05/(depth*dot(vec3(vp[0].w,vp[1].w,vp[2].w),ray)) : 1e9;
+    TerrainHit hit = traceColumns(eye,ray,start,min(finish,meshT),512,shells);
+    bool mesh = meshT<finish && hit.t<0.;
+    uvec2 g = uvec2(0);
+    if (mesh) {
+        g = texelFetch(surfaceData,pixel,0).xy;
+        const vec3 normals[6] = vec3[6](vec3(0,-1,0),vec3(0,1,0),vec3(0,0,-1),
+                                        vec3(0,0,1),vec3(-1,0,0),vec3(1,0,0));
+        hit = TerrainHit(meshT,normals[g.y>>19],uvec2(0),0,false,g.y&32767u);
+    }
     if (z>0.) {
         transition *= 1.-smoothstep(.12,2.,abs(hit.t-length(pos)));
         if (transition<=.001 || columnWater(hit)) {
@@ -79,7 +121,7 @@ void main() {
     float border = 1.;
     if (hit.t>=0.) {
         vec3 p = eye+ray*hit.t;
-        vec3 surface = terrainDiffuse(hit,p,ray);
+        vec3 surface = mesh ? shellLighting(g,p,hit.n) : terrainDiffuse(hit,p,ray);
         if (z>0.) {
             imageStore(opaqueLightImage,pixel,vec4(surface,transition));
             return;
@@ -108,6 +150,7 @@ void main() {
         result = vec4(lit,tag);
         if (debugView==8) {
             vec3 label = hit.lod==0 ? vec3(.2,.76,.53) : hit.lod==1 ? vec3(1.,.62,.09) : vec3(.62,.36,1.);
+            if (mesh) label = vec3(.98,.16,.39);
             result = vec4(label*(.62+.38*hit.n.y),5.+hit.t);
         }
     }

@@ -20,15 +20,19 @@ final class ShaderCompiler implements AutoCloseable {
     }
 
     byte[] compile(Pass pass, String source) {
+        return compile(pass.name + ".comp",source,shaderc_compute_shader);
+    }
+
+    byte[] compile(String file, String source, int type) {
         // Expanded includes can exceed the size of LWJGL's thread-local stack.
         var glsl = MemoryUtil.memUTF8(source, false);
         long spv = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
-            spv = shaderc_compile_into_spv(compiler, glsl, shaderc_compute_shader,
-                    s.UTF8(pass.name + ".comp"), s.UTF8("main"), options);
-            if (spv == 0) throw new IllegalStateException("shaderc returned null for " + pass);
+            spv = shaderc_compile_into_spv(compiler, glsl, type,
+                    s.UTF8(file), s.UTF8("main"), options);
+            if (spv == 0) throw new IllegalStateException("shaderc returned null for " + file);
             if (shaderc_result_get_compilation_status(spv) != shaderc_compilation_status_success) {
-                throw new IllegalArgumentException(pass + " " + shaderc_result_get_error_message(spv));
+                throw new IllegalArgumentException(file + " " + shaderc_result_get_error_message(spv));
             }
             var code = shaderc_result_get_bytes(spv);
             byte[] bytes = new byte[code.remaining()];

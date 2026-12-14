@@ -231,7 +231,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         // Returning to the normal metre ring retires this sector's
         // auxiliary copy. A subsequent edit must never revive an old bed.
         int focus = first==0 ? 0 : regions.get(at+2) >>> 16;
-        int highest = EMPTY, emitters = 0;
+        int highest = EMPTY, lowest = 32767, fallback = EMPTY, emitters = 0;
         Arrays.fill(heights,EMPTY);
         for (int i = 0; i < 256; i++) {
             int v = words[2*i];
@@ -242,7 +242,11 @@ public final class DistantWindow implements DistantTerrain.Sink {
             heights[index] = Math.max(heights[index],y);
             if (DistantColumns.kind(v) == DistantColumns.EMISSIVE) emitters |= 1 << index;
             highest = Math.max(highest,y);
+            lowest = Math.min(lowest,y);
+            if (DistantColumns.kind(v)==DistantColumns.WATER || DistantColumns.kind(v)==DistantColumns.EMISSIVE
+                    || DistantColumns.lowerWater(v)) fallback = Math.max(fallback,y);
         }
+        if (archive.surfaces()!=null) archive.surfaces().observe(x,z,lowest,highest,fallback,words);
         if (first == 0) updateLights(x,z,emitters != 0);
         // Signed metre ceiling and the same 4x4 tile layout used above.
         data.put(0,x).put(1,z).put(2,id).put(3,(highest & 65535) | (emitters << 16));

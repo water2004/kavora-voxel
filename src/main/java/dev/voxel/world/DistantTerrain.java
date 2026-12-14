@@ -9,6 +9,8 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.util.function.BiConsumer;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -30,7 +32,8 @@ public final class DistantTerrain implements AutoCloseable {
     private static final int MAX_PENDING = 8192;
     private final ClientLevel level;
     final boolean islands;
-    final DistantArchive archive;
+    private final DistantArchive archive;
+    private final SurfaceWindow surfaces;
     private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
     private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
     private final int[] output = new int[DistantColumns.WORDS];
@@ -43,10 +46,13 @@ public final class DistantTerrain implements AutoCloseable {
     private int bootstrapX, bootstrapZ, diameter, cursor, recentBytes;
     private long dropped, capturedCount, restoredCount;
 
-    public DistantTerrain(ClientLevel level, boolean islands) {
+    public SurfaceWindow surfaces() { return surfaces; }
+
+    public DistantTerrain(ClientLevel level, boolean islands, BiConsumer<Integer,ByteBuffer> upload) {
         this.islands = islands;
         this.level = level;
         archive = new DistantArchive(directoryFor(level), SURFACES && !islands);
+        surfaces = SURFACES && !islands ? new SurfaceWindow(archive,upload) : null;
     }
 
     private static Path directoryFor(ClientLevel level) {
@@ -115,7 +121,8 @@ public final class DistantTerrain implements AutoCloseable {
     public Throwable failure() { return archive.failure(); }
 
     public boolean caughtUp() {
-        return cursor >= diameter*diameter && pendingChunks() == 0 && coloring == null && !archive.reading();
+        return cursor >= diameter*diameter && pendingChunks() == 0 && coloring == null && !archive.reading()
+                && (surfaces == null || surfaces.ready());
     }
     public long captured() { return capturedCount; }
     public long restored() { return restoredCount; }
@@ -144,6 +151,7 @@ public final class DistantTerrain implements AutoCloseable {
         if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
             models = new DistantModels(level, local.distantOptics(), islands);
+            if (surfaces != null) surfaces.reset(models);
             int radius = Math.min(36, Minecraft.getInstance().options.getEffectiveRenderDistance() + 3);
             bootstrapX = (cameraX >> 4) - radius;
             bootstrapZ = (cameraZ >> 4) - radius;
@@ -189,6 +197,7 @@ public final class DistantTerrain implements AutoCloseable {
                 recentBytes -= recent.pollFirstEntry().getValue().weight;
             }
             archive.observed(k, current, surface);
+            if (surfaces != null) surfaces.invalidate(x(k),z(k));
             capturedCount++;
             if (!publish(k, current, sink, deadline)) return;
             if (++captured == liveLimit) break;

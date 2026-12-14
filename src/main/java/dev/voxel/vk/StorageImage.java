@@ -13,11 +13,21 @@ import static org.lwjgl.vulkan.VK12.*;
 /** RenderPearl has no storage image usage, so use its VMA allocator directly. */
 record StorageImage(long image, long view, long allocation, long allocatedBytes) {
     static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
+        return create(device,width,height,depth,format,VK_IMAGE_USAGE_STORAGE_BIT |
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    static StorageImage attachment(VulkanDevice device, int width, int height, int format, boolean z) {
+        return create(device,width,height,1,format,
+                z ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    private static StorageImage create(VulkanDevice device, int width, int height, int depth, int format, int usage, int aspect) {
         try (MemoryStack s = MemoryStack.stackPush()) {
             var info = VkImageCreateInfo.calloc(s).sType$Default().imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format)
                 .mipLevels(1).arrayLayers(1).samples(VK_SAMPLE_COUNT_1_BIT)
-                .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+                .usage(usage | VK_IMAGE_USAGE_SAMPLED_BIT);
             info.extent().set(width, height, depth);
             var allocation = s.mallocPointer(1);
             var allocInfo = VmaAllocationInfo.calloc(s);
@@ -28,7 +38,7 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
             try {
                 var view = VkImageViewCreateInfo.calloc(s).sType$Default().image(image)
                     .viewType(depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D).format(format);
-                view.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+                view.subresourceRange().aspectMask(aspect).levelCount(1).layerCount(1);
                 check(vkCreateImageView(device.vkDevice(), view, null, handle), "storage view");
                 return new StorageImage(image, handle.get(0), allocation.get(0), allocInfo.size());
             } catch (RuntimeException | Error e) {
@@ -39,13 +49,17 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
     }
 
     void initialize(VkCommandBuffer cmd, MemoryStack s, boolean clear) {
+        initialize(cmd,s,clear,VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    void initialize(VkCommandBuffer cmd, MemoryStack s, boolean clear, int aspect) {
         var barrier = VkImageMemoryBarrier.calloc(1, s).sType$Default().image(image)
             .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_GENERAL)
             .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
             .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+        barrier.subresourceRange().aspectMask(aspect).levelCount(1).layerCount(1);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, null, null, barrier);
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barrier);
         if (clear) {
             vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, VkClearColorValue.calloc(s), barrier.subresourceRange());
         }
