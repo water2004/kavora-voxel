@@ -44,6 +44,17 @@ enum Scene {
     FLIGHT(-418, 96, -478, -56, 17, 3000),
     OCEAN(6, 64, -76, -78, 3, 23500),
 
+    // Complementary underwater views towards and across the refracted beam.
+    MOORINGS(916, 55, 942, 88, -27, 8330),
+    SUNVEIL(1103, 47, -1579, -87, -29, 2840),
+    BLUEFIELD(1088, 45, -1598, -67, -17, 3960),
+    CORALCROWN(1018, 41.5, -1650, 108, -20, 8460),
+    TRENCH(15, 51, -78, -95, -16, 2520),
+    SUBFOREST(7, 54, -75, -76, -18, 3350),
+    RIPARIAN(-414, 51, -448, 121, -29, 8470),
+    BLUEPASS(1103, 47, -1579, -94, -29, 2840, new Sweep(-4, 5, 2, 53, -15)),
+    SUNKELP(15, 52, -78, 107, -34, 8950, new Sweep(-5, 2, 0, 33, 19)),
+    PONTOON(916, 56, 942, 112, -20, 8330, new Sweep(-3, 2, -2, -43, -23)),
     SNELL(7, 55, -75, -90, -70, 4700),
     KELP(15, 53, -78, 117, -20, 3600),
     SEABED(9, 55, -74, -108, 35, 4250),
@@ -178,6 +189,20 @@ enum Scene {
     APERTURE(903, 65.9, 930, -6, 14, 18000),
     CABIN(922, 64, 943, 108, -4, 13100),
     GLIDE(922, 64.5, 931, 90, 37, 13100),
+    RAINWALK(914, 65.2, 946, 138, 18, 9200, new Sweep(-1.6, -.6, -4, -36, 2)),
+    LANTERNS(915, 62.66, 945, 124, 25, 12370, new Sweep(-1.2, .35, -2, -15, -19)),
+    STILLRAIN(913, 64.7, 944, 137, 26, 10100),
+    CLEARDECK(913, 64.7, 944, 137, 26, 10100),
+    PORTDAMP(-4032, 65.2, -3656, -90, 12, 1190),
+    CLOUDDAWN(-402, 96, -366, -72, -16, 23870),
+    CLOUDDUSK(-402, 104, -366, 107, -17, 12200),
+    RIDGELIGHT(-1471, 90, -2945, -79, -10, 23380),
+    HIGHNOON(-402, 320, -366, -68, -18, 4550),
+    GALE(6, 64, -76, -78, -4, 730),
+    AFTERGLOW(-402, 113, -366, 105, -9, 12700),
+    CROWN(-402, 2780, -366, 94, 13, 11700),
+    CLOUDPASS(-402, 1410, -366, 111, 12, 11600, new Sweep(37, 14, 21, 22, -13)),
+    LIGHTBREAK(-3914, 66.8, -3803, -105, -12, 630, new Sweep(5, 2.25, 0, 25, 6)),
     RAINDECK(914, 65.5, 946, 145, 8, 8800),
     RIPPLES(915, 62.64, 945, 118, 22, 12970),
     RAINSHINE(915, 62.7, 945, 118, 22, 10450),
@@ -244,7 +269,7 @@ enum Scene {
 
     boolean needsLakeHouse() {
         return switch (this) {
-            case PIERLIGHT, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
+            case PIERLIGHT, MOORINGS, PONTOON, RAINWALK, LANTERNS, STILLRAIN, CLEARDECK, PRISM, GLAZE, BAFFLE, APERTURE, CABIN, GLIDE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER -> true;
             default -> false;
         };
     }
@@ -264,14 +289,14 @@ enum Scene {
 
     boolean pier() {
         return switch (this) {
-            case METALS, POLISH, PORTICO, DOWNPOUR, EAVES, AWNING, EMBER, PAN_METAL -> true;
+            case METALS, PORTDAMP, POLISH, PORTICO, DOWNPOUR, EAVES, AWNING, EMBER, PAN_METAL -> true;
             default -> false;
         };
     }
 
     boolean raining() {
         return switch (this) {
-            case RAIN, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
+            case RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
             default -> false;
         };
     }
