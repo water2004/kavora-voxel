@@ -41,6 +41,10 @@ void main() {
         // cloud extinction centroid and the previous advected position.
         before = normalize(pos)*(4096./(-1.-current.w))+deltaFar.xyz;
         before.xz -= CLOUD_WIND*timing.z;
+    } else if (sky && terrestrial && !immersed && current.w > -1.) {
+        // Track the stellar sphere even if the player stands still.
+        vec2 turn = mix(vec2(0.,1.),endFlash.yz,2.*(current.w+1.));
+        before.xy = mat2(turn.y,turn.x,-turn.x,turn.y)*before.xy;
     }
     bool tracked = actor && previousActorPosition(p,before);
     float optical = 1.;

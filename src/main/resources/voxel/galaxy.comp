@@ -56,7 +56,14 @@ void main() {
     float angle = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float factor = 1./length(v);
     angle *= factor*sqrt(factor);
-    vec3 radiance = milkyWay(g,angle)+foregroundStars(g,angle);
-    sky.rgb += radiance*(gain*saturate(clear));
+    vec3 radiance = (milkyWay(g,angle)+foregroundStars(g,angle))*(gain*saturate(clear));
+    // Cloud depth tags are <= -1. Use the unused interval above -1 for
+    // pixels dominated by the rotating sky. A bright point can remain
+    // visible behind a thin cloud, long after the diffuse band has faded.
+    float orbit = max(smoothstep(.55,.92,clear),smoothstep(.18,.65,
+            luminance(radiance)/max(.001,luminance(sky.rgb+radiance))));
+    orbit *= smoothstep(.01,.21,gain);
+    if (orbit>0.) sky.w = -1.+.5*orbit;
+    sky.rgb += radiance;
     imageStore(opaqueLightImage,p,sky);
 }

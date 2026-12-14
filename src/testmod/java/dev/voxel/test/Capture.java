@@ -255,10 +255,15 @@ public final class Capture {
     public static void afterExtract(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null) return;
         Scene shot = scenes[index];
-        if (shot != Scene.DAWN_SCAN && shot != Scene.DUSK_SCAN) return;
-        // 0.1 degree per captured pose. Include both horizon crossings
-        // and the transfer of the directional light to or from the moon.
-        float angle = (shot == Scene.DAWN_SCAN ? 258f : 78f) + .1f * motion;
+        // Keep the camera fixed. STARCLOCK isolates celestial drift at night.
+        // The horizon scans also exercise the handoff between sun and moon.
+        float angle;
+        switch (shot) {
+            case STARCLOCK -> angle = 176f + .03f * motion;
+            case DAWN_SCAN -> angle = 258f + .1f * motion;
+            case DUSK_SCAN -> angle = 78f + .1f * motion;
+            default -> { return; }
+        }
         var sky = mc.gameRenderer.gameRenderState().levelRenderState.skyRenderState;
         sky.sunAngle = (float)Math.toRadians(angle);
         sky.moonAngle = sky.sunAngle + (float)Math.PI;
@@ -300,6 +305,7 @@ public final class Capture {
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
+            case STARCLOCK -> 120;
             case TRANSIT -> 480;
             case STROLL, CROSSING, PAN_METAL -> 120;
             default -> scene.sweep == null ? BURST : 180;
@@ -308,7 +314,7 @@ public final class Capture {
         boolean followPath = scene.sweep != null || scene == Scene.DIVE || scene == Scene.PAN_METAL || scene == Scene.MOTION
                 || scene == Scene.SHOREPAN || scene == Scene.GLIDE
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
-                || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN;
+                || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN || scene == Scene.STARCLOCK;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;

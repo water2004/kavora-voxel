@@ -26,7 +26,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 timing; // wall-clock dt, view continuity, simulation dt, actor shadow phase
     vec4 jitterPixels; // current xy, previous zw
     uvec4 weatherMask[11]; // two pairs of rain/snow column rows per vector
-    vec4 endFlash; // direction and intensity of the current End flash
+    vec4 endFlash; // End flash direction/strength, or Overworld wetness and inverse sky rotation (sin, cos)
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;

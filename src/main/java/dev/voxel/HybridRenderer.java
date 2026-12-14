@@ -334,8 +334,11 @@ public final class HybridRenderer {
             uniforms.putFloat((float)(Math.sin(y)*Math.sin(x))).putFloat((float)Math.cos(x))
                     .putFloat((float)(Math.cos(y)*Math.sin(x))).putFloat(flash.getIntensity(state.worldPartialTicks));
         } else {
-            // The Overworld has no End flash. Reuse X for residual film.
-            uniforms.putFloat(skybox == Skybox.OVERWORLD ? moisture : 0).putFloat(0).putLong(0);
+            // In the Overworld this slot holds the film reservoir and the
+            // inverse rotation of the celestial sphere since the last frame.
+            float turn = continuous && skybox == Skybox.OVERWORLD ? prevSun - a : 0;
+            uniforms.putFloat(skybox == Skybox.OVERWORLD ? moisture : 0)
+                    .putFloat((float)Math.sin(turn)).putFloat((float)Math.cos(turn)).putFloat(0);
         }
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
