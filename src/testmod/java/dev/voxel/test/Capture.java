@@ -300,10 +300,10 @@ public final class Capture {
             case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
             case STROLL, CROSSING, PAN_METAL -> 120;
-            default -> BURST;
+            default -> scene.sweep == null ? BURST : 180;
         };
         // Optional static reference at each pose on exactly the same camera path.
-        boolean followPath = scene == Scene.DIVE || scene == Scene.PAN_METAL || scene == Scene.MOTION
+        boolean followPath = scene.sweep != null || scene == Scene.DIVE || scene == Scene.PAN_METAL || scene == Scene.MOTION
                 || scene == Scene.SHOREPAN || scene == Scene.GLIDE
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
                 || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN;
@@ -320,7 +320,11 @@ public final class Capture {
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
-            if (scene == Scene.SWITCH) {
+            if (scene.sweep != null) {
+                var move = scene.sweep;
+                mc.player.snapTo(scene.x + move.dx()*t, scene.y + move.dy()*t, scene.z + move.dz()*t,
+                        scene.yaw + move.yaw()*t, scene.pitch + move.pitch()*t);
+            } else if (scene == Scene.SWITCH) {
                 if (motion == 20 || motion == 100) {
                     var server = mc.getSingleplayerServer();
                     boolean light = motion == 20;

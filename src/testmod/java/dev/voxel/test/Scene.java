@@ -98,6 +98,20 @@ enum Scene {
     FUNGUS(574, 85, -799, 134, -19, 6000),
     DELTA(433, 64, -67, -100, 10, 6000),
     BASALT(458, 71, -80, -13, 17, 6000),
+    BONES(716, 43, -18, -167, 25, 6000),
+    RITUAL(711, 42, -21, -91, 16, 6000),
+    SKULL(815, 68, -337, -170, 25, 6000),
+    REMNANT(815, 93, -398, 85, -7, 6000),
+    BRAZIER(113, 68, -579, 51, 10, 6000),
+    ASHFALL(680, 40, -54, 7, 23, 6000),
+
+    // Straight-line camera tracks in unmodified parts of the saved world.
+    TRESTLE(805, 50, -757, 29, 9, 6000, new Sweep(-39, -9, 5, 40, -8)),
+    TURQUOISE(686, 77, -481.5, 104, -13, 6000, new Sweep(-3.7, 0.7, -2.7, 12, -9)),
+    ARTERIES(581.3, 66.5, -791.3, -18, -22, 6000, new Sweep(3.7, 0.5, 0, 36, -12)),
+    OSSUARY(716, 42, -18, -167, 26, 6000, new Sweep(-4.75, -0.55, -1.6, 61, -12)),
+    CHASM(453, 40, -646, 1, 10, 6000, new Sweep(-27, -3, 6, 56, -3)),
+
     CHORUS(1566, 68, -1699, 61, -15, 6000),
     FLOWER(1398, 72, -1925, -121, -6, 6000),
     BELFRY(1384, 90, -1884, 64, 23, 6000),
@@ -166,8 +180,16 @@ enum Scene {
     final double x, y, z;
     final float yaw, pitch;
     final int time;
+    final Sweep sweep;
+
+    record Sweep(double dx, double dy, double dz, float yaw, float pitch) {}
 
     Scene(double x, double y, double z, float yaw, float pitch, int time) {
+        this(x,y,z,yaw,pitch,time,null);
+    }
+
+    Scene(double x, double y, double z, float yaw, float pitch, int time, Sweep sweep) {
+        this.sweep = sweep;
         this.x = x + 0.5;
         this.y = y;
         this.z = z + 0.5;
@@ -217,7 +239,9 @@ enum Scene {
     ResourceKey<Level> dimension() {
         return switch (this) {
             case NETHER, ARCADES, CRIMSON, WARPED, FOSSIL, RIBS, SOULFLAME, EMBERS,
-                 HYPHAE, CANOPY, WEEPING, ROOTS, FUNGUS, DELTA, BASALT -> Level.NETHER;
+                 HYPHAE, CANOPY, WEEPING, ROOTS, FUNGUS, DELTA, BASALT,
+                 BONES, RITUAL, SKULL, REMNANT, BRAZIER, ASHFALL,
+                 TRESTLE, TURQUOISE, ARTERIES, OSSUARY, CHASM -> Level.NETHER;
             case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA -> Level.END;
             default -> Level.OVERWORLD;
         };
