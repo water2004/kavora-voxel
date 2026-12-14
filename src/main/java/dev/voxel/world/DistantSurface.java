@@ -15,6 +15,7 @@ final class DistantSurface {
         int top(int x, int z);
         int sample(int x, int y, int z); // 0 skips air/details. Low byte is kind << 4 | top in ninths. End adds a state tag.
         String material(int x, int y, int z);
+        boolean solid(int x, int y, int z);
     }
 
     private final DistantChunk previous;
@@ -22,6 +23,7 @@ final class DistantSurface {
     private final DistantChunk.Builder result = new DistantChunk.Builder();
     private final boolean islands;
     private int cursor;
+    private int meshFloor;
     DistantChunk columns;
     SurfaceRecord.Builder builder;
     SurfaceRecord shell;
@@ -34,19 +36,28 @@ final class DistantSurface {
 
     /** No level or mutable section references are retained between client frames. */
     DistantChunk advance(Source source, long deadline) {
+        if (cursor == 0) meshFloor = Math.max(source.minY(),source.top(0, 0));
         for (; cursor < 256; cursor++) {
             int i = cursor;
             if ((i & 7) == 0 && System.nanoTime() - deadline >= 0) return null;
+            int x = i & 15, z = i >> 4;
+            // Mesh coverage must be independent of the two optical layers.
+            // Stop only where opaque material fills the entire chunk from
+            // the base of the world. An edit can open or close this floor.
+            if (!islands && meshFloor > source.minY()) {
+                int base = source.minY();
+                while (base <= meshFloor && source.solid(x, base, z)) base++;
+                meshFloor = Math.min(meshFloor, Math.max(source.minY(), base - 1));
+            }
             if (previous != null && !edits.get(i)) {
                 result.copy(i, previous);
                 continue;
             }
-            int x = i & 15, z = i >> 4;
             int y = source.top(x, z), bottom = source.minY();
             int surface = 0;
             while (y >= bottom && (surface = source.sample(x, y, z)) == 0) y--;
             if (y < bottom) {
-                result.set(i, EMPTY << 16, null, null);
+                result.set(i, EMPTY << 16, 0, null, null);
                 continue;
             }
 
@@ -66,26 +77,26 @@ final class DistantSurface {
                 materialY = below;
             }
             String material = source.material(x, materialY, z);
-            while (below >= bottom && y - below < 16 && connected(kind, source.sample(x, below, z) >> 4)) {
-                below--;
+            // Measure the run to its actual end. Neither a thick roof nor
+            // a long fluid fall says anything about what is under it.
+            if (kind == SOLID) {
+                // A change of material (including an embedded lamp) does
+                // not create a geometric boundary within an opaque body.
+                while (below >= bottom && source.solid(x, below, z)) below--;
+            } else {
+                while (below >= bottom && connected(kind, source.sample(x, below, z) >> 4)) below--;
             }
             int thickness = y - below;
-            // Long lava falls, like the surface water column, can run
-            // past the four-bit thickness. Keep the bottom in drop.
-            if (kind == LAVA && thickness == 16) {
-                while (below >= bottom && y - below < VOID && source.sample(x, below, z) >> 4 == LAVA)
-                    below--;
-            }
             int drop = VOID;
             String floor = null;
             boolean wet = false;
-            if (kind == SOLID && (thickness == 16 || below < bottom)) {
+            if (kind == SOLID && below < bottom) {
                 // A deep homogeneous run is continuous terrain. Retain a sub-surface cliff color.
                 drop = 0;
                 floor = source.material(x, Math.max(bottom, y - 2), z);
             } else {
                 // Skip lower foliage, see through gaps under a roof, and keep the actual seabed.
-                for (; below >= bottom && y - below < VOID; below--) {
+                for (; below >= bottom; below--) {
                     int k = source.sample(x, below, z) >> 4;
                     if (k == 0 || k == LEAVES || k == GLASS || (kind == WATER && k == WATER)) continue;
                     drop = y - below;
@@ -95,9 +106,9 @@ final class DistantSurface {
                 }
             }
             int stored = kind == SNOW ? PARTIAL : kind == LAVA ? EMISSIVE : kind;
-            result.set(i, pack(top, stored, thickness, drop, wet), material, floor);
+            result.set(i, pack(top, stored, wet), span(thickness, drop), material, floor);
         }
-        return result.finish();
+        return result.finish(islands ? 0 : meshFloor);
     }
 
     // Preserve both exterior faces and the largest observed air gap.
@@ -136,8 +147,8 @@ final class DistantSurface {
         int kind = sample >> 4 & 15;
         int stored = kind == SNOW ? PARTIAL : kind == LAVA ? EMISSIVE : kind;
         result.set(i, island(top, base, stored, split ? upper : 1, split ? length : 0),
-                source.material(x, top, z), split ? source.material(x, lower, z) : null);
-        if (split) result.cuts(i, second | third << 16);
+                split ? second | third << 16 : 0, source.material(x, top, z),
+                split ? source.material(x, lower, z) : null);
     }
 
     private static int width(int cut) {

@@ -89,6 +89,11 @@ final class DistantModels implements DistantSurface.Source {
         return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x, y & 15, z);
     }
 
+    public boolean solid(int x, int y, int z) {
+        BlockState s = state(x, y, z);
+        return s.isSolidRender() || (!s.isAir() && shapes.computeIfAbsent(s, this::code) >> 4 == SOLID);
+    }
+
     public int sample(int x, int y, int z) {
         BlockState s = state(x, y, z);
         if (s.isAir()) return 0;
@@ -158,7 +163,8 @@ final class DistantModels implements DistantSurface.Source {
                 int x = 16 * cx + (i >> 1 & 15), z = 16 * cz + (i >> 5);
                 int height = ninths(geometry, islands);
                 int y = Math.ceilDiv(height, 9) - 1;
-                int lowerY = islands ? islandLower(geometry) : y - (drop(geometry) == 0 ? 2 : drop(geometry));
+                int drop = drop(snapshot.spans[i >> 1]);
+                int lowerY = islands ? islandLower(geometry) : y - (drop == 0 ? 2 : drop);
                 int surfaceY = kind(geometry) == LEAVES && height % 9 != 0 ? y - 1 : y;
                 if (top < 0) top = rgb565(table[pair & 65535], x, surfaceY, z);
                 if (lower < 0) lower = rgb565(table[pair >>> 16], x, lowerY, z);

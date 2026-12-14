@@ -22,8 +22,8 @@ public final class SurfaceWindow {
     private static final int UNKNOWN = 0, REQUESTED = 1, ABSENT = 2, READY = 3;
     private static final class Page {
         final int x, z;
-        final short[] edge = new short[64];
-        int bottom, top, floor, fallback, state, count, stamp, priority;
+        final short[] edgeTop = new short[64], edgeBase = new short[64];
+        int top, floor, fallback, state, count, stamp, priority;
         int[] groups;
         Page(int x, int z) { this.x = x; this.z = z; }
     }
@@ -95,16 +95,15 @@ public final class SurfaceWindow {
         if (p!=null && p.x==x && p.z==z) discard(p);
     }
 
-    // Only a continuous 16-block solid run certifies an occluder at a
-    // seam. Short roofs, stairs, leaves and unobserved neighbours do not.
+    // Only hide a seam face inside the neighbour's measured solid run.
     boolean solid(int x, int z, int i, int y) {
         var p = pages[index(x,z)];
-        return p!=null && p.x==x && p.z==z && y<p.edge[i] && y>=p.edge[i]-16;
+        return p!=null && p.x==x && p.z==z && y>=p.edgeBase[i] && y<p.edgeTop[i];
     }
 
     private static int tile(int x,int z) { return ((x>>2)&63) + ((z&252)<<4); }
 
-    void observe(int x, int z, int bottom, int top, int fallback, int[] words) {
+    void observe(int x, int z, int floor, int top, int fallback, int[] words, int[] spans) {
         int i = index(x,z);
         var p = pages[i];
         boolean existing = p!=null && p.x==x && p.z==z;
@@ -117,16 +116,19 @@ public final class SurfaceWindow {
         int sides = 0;
         for (int j=0; j<64; ++j) {
             int k = j&15;
-            int v = words[2*switch (j>>4) {
+            int index = switch (j>>4) {
                 case 0 -> k*16;
                 case 1 -> k*16+15;
                 case 2 -> k;
                 default -> k+240;
-            }];
-            short ceiling = DistantColumns.kind(v)==DistantColumns.SOLID && DistantColumns.drop(v)==0
-                    && DistantColumns.thickness(v)==16 ? (short)Math.ceilDiv((short)v,9) : Short.MIN_VALUE;
-            if (ceiling!=p.edge[j]) sides |= 1<<(j>>4);
-            p.edge[j] = ceiling;
+            };
+            int v = words[2*index];
+            boolean solid = DistantColumns.kind(v)==DistantColumns.SOLID;
+            int ceiling = solid ? Math.ceilDiv((short)v,9) : 0;
+            int base = solid ? ceiling-DistantColumns.thickness(spans[index]) : 0;
+            if (ceiling!=p.edgeTop[j] || base!=p.edgeBase[j]) sides |= 1<<(j>>4);
+            p.edgeTop[j] = (short)ceiling;
+            p.edgeBase[j] = (short)base;
         }
         if (existing && sides!=0) {
             if ((sides&1)!=0) invalidate(x-1,z);
@@ -135,16 +137,14 @@ public final class SurfaceWindow {
             if ((sides&8)!=0) invalidate(x,z+1);
         }
         int group = tile(x,z);
-        int floor = SurfaceRecord.floor(words);
         if (touched.get(group) && (p.top!=top || p.floor!=floor || p.fallback!=Math.max(floor,fallback))) changed = true;
-        p.floor = floor;
         p.fallback = Math.max(floor,fallback);
         if (top>peaks[group]) {
             peaks[group] = (short)top;
             changed = true;
         }
-        if (p.bottom!=bottom || p.top!=top) dirty = true;
-        p.bottom = bottom;
+        if (p.top!=top || p.floor!=floor) dirty = true;
+        p.floor = floor;
         p.top = top;
     }
 
@@ -169,8 +169,7 @@ public final class SurfaceWindow {
                 var p = pages[i];
                 if (p == null || p.x!=ix || p.z!=iz || p.top<=-32768 || p.state==ABSENT) continue;
                 float dx = ix*16+8-x, dz = iz*16+8-z;
-                int floor = p.floor==Short.MIN_VALUE ? p.bottom : p.floor;
-                float dy = .5f*(p.top+floor)-y, hy = .5f*(p.top-floor)+2;
+                float dy = .5f*(p.top+p.floor)-y, hy = .5f*(p.top-p.floor)+2;
                 float horizontal = (float)Math.sqrt(dx*dx+dz*dz);
                 if (Math.max(horizontal+12,Math.abs(dy)+hy)<radius-24) continue;
                 float d = length(dx,Math.max(0,Math.abs(dy)-hy),dz);

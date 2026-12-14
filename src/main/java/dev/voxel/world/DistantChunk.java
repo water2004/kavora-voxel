@@ -13,17 +13,19 @@ import java.util.zip.Inflater;
 final class DistantChunk {
     static final int MAX_RAW = 256 * 1024;
     // Upper bound for a decoded record, including up to 512 material names.
-    static final int MAX_WEIGHT = 2200 + 2 * MAX_RAW + 72 * 512;
+    static final int MAX_WEIGHT = 3240 + 2 * MAX_RAW + 72 * 512;
     final int[] words;          // Same geometry as DistantColumns, Y = two 16-bit dictionary indices.
     final String[] materials;   // Entry zero means no surface. No transient model IDs or atlas colors.
-    final int[] gaps;          // Optional secondary air cuts for complex islands, one word per column.
+    final int[] spans;         // Overworld thickness/drop or the End island air cuts.
+    final int meshFloor;
     final int weight;
 
-    private DistantChunk(int[] words, String[] materials, int[] gaps) {
-        this.gaps = gaps;
+    private DistantChunk(int[] words, String[] materials, int[] spans, int meshFloor) {
+        this.meshFloor = meshFloor;
+        this.spans = spans;
         this.words = words;
         this.materials = materials;
-        int size = 2200 + (gaps == null ? 0 : 1040);
+        int size = 3240;
         for (int i = 1; i < materials.length; i++) size += 72 + 2 * materials[i].length();
         weight = size;
     }
@@ -31,14 +33,7 @@ final class DistantChunk {
     static final class Builder {
         private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
         private final int[] words = new int[DistantColumns.WORDS];
-
-        private int[] gaps;
-
-        void cuts(int index, int value) {
-            if (value == 0) return;
-            if (gaps == null) gaps = new int[256];
-            gaps[index] = value;
-        }
+        private final int[] spans = new int[256];
 
         private int id(String name) {
             if (name == null) return 0;
@@ -49,21 +44,21 @@ final class DistantChunk {
             return next;
         }
 
-        void set(int index, int shape, String top, String lower) {
+        void set(int index, int shape, int span, String top, String lower) {
+            spans[index] = span;
             words[2 * index] = shape;
             words[2 * index + 1] = id(top) | id(lower) << 16;
         }
 
         void copy(int index, DistantChunk old) {
-            if (old.gaps != null) cuts(index, old.gaps[index]);
             int pair = old.words[2 * index + 1];
-            set(index, old.words[2 * index], old.materials[pair & 65535], old.materials[pair >>> 16]);
+            set(index, old.words[2 * index], old.spans[index], old.materials[pair & 65535], old.materials[pair >>> 16]);
         }
 
-        DistantChunk finish() {
+        DistantChunk finish(int meshFloor) {
             String[] names = new String[dictionary.size() + 1];
             dictionary.forEach((name, i) -> names[i] = name);
-            return new DistantChunk(words, names, gaps);
+            return new DistantChunk(words, names, spans, meshFloor);
         }
     }
 
@@ -76,10 +71,10 @@ final class DistantChunk {
         private final Inflater decoder = new Inflater();
 
         byte[] encode(DistantChunk chunk) throws IOException {
-            raw.clear().putShort((short) (chunk.materials.length - 1));
+            raw.clear().putInt(chunk.meshFloor).putShort((short) (chunk.materials.length - 1));
             for (int i = 1; i < chunk.materials.length; i++) {
                 byte[] name = chunk.materials[i].getBytes(StandardCharsets.UTF_8);
-                if (name.length > 1024 || name.length + 2 + DistantColumns.WORDS * 4 > raw.remaining()) {
+                if (name.length > 1024 || name.length + 2 + (DistantColumns.WORDS + chunk.spans.length) * 4 > raw.remaining()) {
                     throw new IOException("Material dictionary exceeds record budget");
                 }
                 raw.putShort((short) name.length).put(name);
@@ -88,10 +83,7 @@ final class DistantChunk {
             for (int j = 0; j <= 1; j++) {
                 for (int i = j; i < chunk.words.length; i += 2) raw.putInt(chunk.words[i]);
             }
-            if (chunk.gaps != null) {
-                if (raw.remaining() < 1024) throw new IOException("No space for column cuts");
-                for (int cuts : chunk.gaps) raw.putInt(cuts);
-            }
+            for (int span : chunk.spans) raw.putInt(span);
             return compress();
         }
 
@@ -142,8 +134,9 @@ final class DistantChunk {
         }
 
         DistantChunk decode(byte[] frame) throws IOException {
-            if (inflate(frame).remaining() < 2 + 4 * DistantColumns.WORDS)
+            if (inflate(frame).remaining() < 6 + 4 * DistantColumns.WORDS)
                 throw new IOException("Truncated terrain record");
+            int meshFloor = raw.getInt();
             int count = Short.toUnsignedInt(raw.getShort());
             if (count > 512) throw new IOException("Invalid material count");
             String[] names = new String[count + 1];
@@ -155,7 +148,7 @@ final class DistantChunk {
                 raw.position(raw.position() + size);
             }
             int tail = raw.remaining() - DistantColumns.WORDS * 4;
-            if (tail != 0 && tail != 1024) throw new IOException("Invalid column count");
+            if (tail != 256 * Integer.BYTES) throw new IOException("Invalid column count");
             int[] words = new int[DistantColumns.WORDS];
             for (int i = 0; i < words.length; i += 2) words[i] = raw.getInt();
             for (int i = 0; i < words.length; i += 2) {
@@ -167,12 +160,9 @@ final class DistantChunk {
                 }
                 words[i + 1] = pair;
             }
-            int[] gaps = null;
-            if (tail != 0) {
-                gaps = new int[256];
-                for (int i = 0; i < 256; i++) gaps[i] = raw.getInt();
-            }
-            return new DistantChunk(words, names, gaps);
+            int[] spans = new int[256];
+            for (int i = 0; i < spans.length; i++) spans[i] = raw.getInt();
+            return new DistantChunk(words, names, spans, meshFloor);
         }
 
         @Override

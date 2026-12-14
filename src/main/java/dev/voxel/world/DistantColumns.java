@@ -1,25 +1,29 @@
 package dev.voxel.world;
 
 /**
- * 16x16 block columns. Output is uvec2[x + 16*z]. X carries geometry. Y packs
- * top RGB565 (red in bits 11..15) and secondary RGB565 (bits 16..31), both sRGB.
+ * One column per block, in two planes. The first carries the top, flags
+ * and two RGB565 colours. The second describes the vertical intervals.
+ * Coarsening always picks both planes from the same source column.
  * For absent chunks the entire slot must be cleared before reusing a ring position.
  */
 public final class DistantColumns {
     public static final int WORDS = 512;
     public static final int UNKNOWN = 0, EMPTY = 1, SOLID = 2, WATER = 3, LEAVES = 4,
             GLASS = 5, PARTIAL = 6, EMISSIVE = 7;
-    public static final int VOID = 255;
+    public static final int VOID = 0xffff;
 
     private DistantColumns() {}
 
-    // Signed absolute top in ninths. Thickness counts contiguous occupied blocks.
-    // Drop is measured from ceil(top). 0 = continuous ground, 255 = no lower layer.
-    // A lower water layer has height ceil(top) - drop - 1/9.
-    static int pack(int ninths, int kind, int thickness, int drop, boolean lowerWater) {
-        return (ninths & 65535) | kind << 16 | (thickness - 1) << 19
-                | drop << 23 | (lowerWater ? 0x80000000 : 0);
+    // Signed absolute top in ninths. A wet lower surface is 1/9 m below
+    // its integral top. Thickness and drop are in whole block cells.
+    static int pack(int ninths, int kind, boolean lowerWater) {
+        return (ninths & 65535) | kind << 16 | (lowerWater ? Integer.MIN_VALUE : 0);
     }
+
+    // Zero drop denotes continuous ground, VOID an absent lower surface.
+    static int span(int thickness, int drop) { return thickness | drop << 16; }
+    static int thickness(int span) { return span & 65535; }
+    static int drop(int span) { return span >>> 16; }
 
     // Vanilla End. Inclusive endpoints fit in bytes. A zero lower length
     // means one solid run between the endpoints, up to all 256 blocks.
@@ -34,18 +38,17 @@ public final class DistantColumns {
     }
 
     public static int kind(int geometry) { return geometry >>> 16 & 7; }
-    public static int thickness(int geometry) { return (geometry >>> 19 & 15) + 1; }
-    public static int drop(int geometry) { return geometry >>> 23 & 255; }
     public static boolean lowerWater(int geometry) { return geometry < 0; }
 
     // Coarsen one level. A 16-wide input becomes 8-wide, then 4, 2, 1.
     // Forward traversal allows destination == source. Keep one actual column
     // (second highest) rather than blending water/ground heights or growing a
     // single tall canopy across an entire coarse texel.
-    public static void reduce(int[] source, int width, int[] destination, boolean islands) {
+    static void reduce(int[] source, int[] spans, int width, int[] destination, int[] reduced, boolean islands) {
         if (width < 2 || width > 16 || (width & (width - 1)) != 0
-                || source.length < width * width * 2 || destination.length < width * width / 2) {
-            throw new IllegalArgumentException("Expected a 2/4/8/16 square of column pairs");
+                || source.length < width * width * 2 || destination.length < width * width / 2
+                || spans.length < width * width || reduced.length < width * width / 4) {
+            throw new IllegalArgumentException("Expected matching 2/4/8/16 square column planes");
         }
         int dst = 0;
         for (int z = 0; z < width; z += 2) {
@@ -64,11 +67,13 @@ public final class DistantColumns {
                     }
                 }
                 if (first < 0) {
+                    reduced[dst >> 1] = 0;
                     destination[dst++] = 0;
                     destination[dst++] = 0;
                     continue;
                 }
                 int pick = second < 0 || kind(source[second]) == EMPTY ? first : second;
+                reduced[dst >> 1] = spans[pick >> 1];
                 int shape = source[pick], kind = kind(shape);
                 int r = 0, g = 0, b = 0, n = 0;
                 for (int j = 0; j < 4; j++) {

@@ -28,7 +28,7 @@ final class DistantStore implements AutoCloseable {
     long hits, writes, opened, saved, rejected;
 
     static Path directory(Path game, String world, long seed, String dimension, int minY, int height) {
-        return game.resolve("voxelrenderer/columns-v1")
+        return game.resolve("voxelrenderer/columns-v2")
                 .resolve(digest(world + '\0' + seed))
                 .resolve(digest(dimension + '\0' + minY + '\0' + height));
     }

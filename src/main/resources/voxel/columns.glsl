@@ -17,18 +17,19 @@ struct ColumnPage {
 struct TerrainHit {
     float t;
     vec3 n;
-    uvec2 data;
+    uvec3 data;
     int lod;
     bool lower;
     uint materials;
 };
 
-int columnKind(uvec2 data) { return int(data.x>>16)&7; }
+const float NO_FLOOR = 65535.;
+int columnKind(uvec3 data) { return int(data.x>>16)&7; }
 #ifndef SKY_BACKGROUND
-// End columns use the same eight bytes as the Overworld. Bound both
+// End columns use the same planes as the Overworld. Bound both
 // intervals above and below, collapsing the second to zero when absent.
 // Heights are exclusive top, base, lower exclusive top, lower base.
-vec4 islandSpans(uvec2 data) {
+vec4 islandSpans(uvec3 data) {
     float top = float(data.x&255u)+1.;
     float base = float((data.x>>8)&255u);
     float length = float(data.x>>25);
@@ -36,30 +37,23 @@ vec4 islandSpans(uvec2 data) {
     return vec4(top,length>0. ? top-depth : base,base+length,base);
 }
 
-float columnTop(uvec2 data) {
+float columnTop(uvec3 data) {
     return inEnd ? islandSpans(data).x : float(bitfieldExtract(int(data.x),0,16))*(1./9.);
 }
-float columnDrop(uvec2 data) {
+float columnDrop(uvec3 data) {
     if (inEnd) {
         vec4 h = islandSpans(data);
-        return h.z>h.w ? h.x-h.z : 255.;
+        return h.z>h.w ? h.x-h.z : NO_FLOOR;
     }
-    return float((data.x>>23)&255u);
+    return float(data.z>>16);
 }
-float columnBase(uvec2 data) {
+float columnBase(uvec3 data) {
     if (inEnd) return islandSpans(data).y;
-    return ceil(columnTop(data))-1.-float((data.x>>19)&15u);
+    return ceil(columnTop(data))-float(data.z&65535u);
 }
-float columnGround(uvec2 data) {
+float columnGround(uvec3 data) {
     if (inEnd) return islandSpans(data).z;
     return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
-}
-
-// Full pages can recover the original untinted mean from the palette,
-// leaving the colour pair available for two more vertical air intervals.
-uint endColor(uint id) {
-    uint c = palette[id].info.w;
-    return ((c<<8)&0xf800u) | ((c>>5)&0x07e0u) | ((c>>19)&31u);
 }
 
 vec4 airCuts(uint s) {
@@ -79,19 +73,24 @@ float islandOverlap(vec3 pos) {
     return smoothstep(.865,1.020,range/max(48.,deltaFar.w));
 }
 #else
-float columnTop(uvec2 data) { return float(bitfieldExtract(int(data.x),0,16))*(1./9.); }
-float columnDrop(uvec2 data) { return float((data.x>>23)&255u); }
-float columnBase(uvec2 data) {
-    return ceil(columnTop(data))-1.-float((data.x>>19)&15u);
+float columnTop(uvec3 data) { return float(bitfieldExtract(int(data.x),0,16))*(1./9.); }
+float columnDrop(uvec3 data) { return float(data.z>>16); }
+float columnBase(uvec3 data) {
+    return ceil(columnTop(data))-float(data.z&65535u);
 }
-float columnGround(uvec2 data) {
+float columnGround(uvec3 data) {
     return ceil(columnTop(data))-columnDrop(data)-(int(data.x)<0 ? 1./9. : 0.);
 }
 #endif
 
 const int FULL_HEADER = 6;
-const int FULL_MATERIALS = FULL_HEADER+256;
+// A uvec2 top/colour pair and one uint span per column.
+const int FULL_MATERIALS = FULL_HEADER+256+128;
 const int FULL_STRIDE = FULL_MATERIALS+128;
+const int HALF_STRIDE = FULL_HEADER+64+32;
+const int QUARTER_STRIDE = 2+16+8;
+const int HALF_OFFSET = FULL_STRIDE*4096;
+const int QUARTER_OFFSET = HALF_OFFSET+HALF_STRIDE*16384;
 
 // Local lights don't need fallback to a reduced page. Specializing this
 // path also avoids extending the lifetime of the traversal's LOD state.
@@ -109,8 +108,8 @@ ColumnPage pageAtLevel(ivec2 chunk,int lod) {
     ivec2 dc = chunk-terrain.ring.xy;
     int radius = max(max(dc.x,-1-dc.x),max(dc.y,-1-dc.y));
     int first = radius<32 ? 0 : radius<64 ? 1 : radius<128 ? 2 : 3;
-    const ivec3 base = ivec3(0,FULL_STRIDE*4096,FULL_STRIDE*4096+70*16384);
-    const ivec3 stride = ivec3(FULL_STRIDE,70,18);
+    const ivec3 base = ivec3(0,HALF_OFFSET,QUARTER_OFFSET);
+    const ivec3 stride = ivec3(FULL_STRIDE,HALF_STRIDE,QUARTER_STRIDE);
     for (int i=max(first,lod);i<3;i++) {
         int size = 64<<i;
         ivec2 slot = chunk & (size-1);
@@ -136,7 +135,7 @@ ColumnPage tilePage(ivec2 tile,int focus,float magnification) {
     if (focus!=0 && lod==0 && regular.lod!=0) {
         // DistantWindow appends full pages after the three regular rings.
         // A partially restored region can still have the old slot's tags.
-        const int base = FULL_STRIDE*4096+70*16384+18*65536;
+        const int base = QUARTER_OFFSET+QUARTER_STRIDE*65536;
         int at = base+FULL_STRIDE*((focus-1)*256+(chunk.y&15)*16+(chunk.x&15));
         if (all(equal(ivec2(terrain.pages[at]),chunk))) {
             ivec2 tag = ivec2(terrain.pages[at+1]);
@@ -146,10 +145,16 @@ ColumnPage tilePage(ivec2 tile,int focus,float magnification) {
     return regular;
 }
 
-uvec2 columnAt(ColumnPage page,ivec2 column) {
+uvec3 columnAtIndex(int start,int count,int index) {
+    uint span = terrain.pages[start+count+(index>>1)][index&1];
+    return uvec3(terrain.pages[start+index],span);
+}
+
+uvec3 columnAt(ColumnPage page,ivec2 column) {
     ivec2 p = (column&15)>>page.lod;
     int start = page.base+(page.lod<2 ? FULL_HEADER : 2);
-    return terrain.pages[start+p.x+p.y*(16>>page.lod)];
+    int width = 16>>page.lod;
+    return columnAtIndex(start,width*width,p.x+p.y*width);
 }
 
 uint columnMaterials(ColumnPage page,ivec2 column) {
@@ -172,7 +177,7 @@ vec2 tileExit(ivec2 col, int width, ivec2 stepMask, vec2 rayOrigin, vec2 inv) {
 
 // Intersect the upper interval and the unbounded floor separately.
 // A gap beneath a roof or treetop stays open to nearly horizontal rays.
-bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end,
+bool columnHit(uvec3 cell, vec3 normal, float y0, float invY, float t, float end,
                out float hit, out vec3 face, out bool lower) {
 #ifndef SKY_BACKGROUND
     if (inEnd) {
@@ -191,9 +196,6 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
     float bottom = columnBase(cell);
     float drop = columnDrop(cell);
     float ground = columnGround(cell);
-    int type = columnKind(cell);
-    bool longFall = type==7 && ((cell.x>>19)&15u)==15u;
-    if ((type==3 || longFall) && drop<255.) bottom = min(bottom,ground);
     // Parameterize vertical intersections from the original ray as well.
     // A split of a 4 m footprint into four 1 m steps must pick the same
     // normal when a surface coincides with an interior step boundary.
@@ -206,7 +208,7 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
             hit = times.x;
             face = vec3(0,1,0);
         } else if (t>=times.y) {
-            if (drop>=255.) return false;
+            if (drop>=NO_FLOOR) return false;
             if (t<=times.z && drop!=0.) {
                 hit = times.z;
                 face = vec3(0,1,0);
@@ -216,7 +218,7 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
     } else {
         if (t>=times.x) return false;
         if (t<=times.y) {
-            if (drop==0. || (drop<255. && t<times.z)) lower = true;
+            if (drop==0. || (drop<NO_FLOOR && t<times.z)) lower = true;
             else {
                 hit = times.y;
                 face = vec3(0,-1,0);
@@ -241,7 +243,7 @@ float shellFloor(ivec2 chunk) {
 #endif
 
 TerrainHit traceColumns(vec3 origin, vec3 d, float first, float last, int budget, bool shells) {
-    TerrainHit miss = TerrainHit(-1.,vec3(0.),uvec2(0),0,false,0u);
+    TerrainHit miss = TerrainHit(-1.,vec3(0.),uvec3(0),0,false,0u);
     float highest = float(terrain.ring.w);
     if (terrain.ring.z==0 || highest<=-32768.) return miss;
     float startY = origin.y+float(originFrame.y);
@@ -314,17 +316,15 @@ TerrainHit traceColumns(vec3 origin, vec3 d, float first, float last, int budget
                     if (page.lod==2 || min(y,startY+end*dy)<=columnCeiling(page,col)) {
                         boundary = tileExit(col,1<<page.lod,stepMask,origin.xz,inv);
                         end = min(last,min(boundary.x,boundary.y));
-                        uvec2 data = columnAt(page,col);
+                        uvec3 data = columnAt(page,col);
                         float hit; vec3 n; bool lower;
                         if (columnKind(data)>1 && columnHit(data,face,startY,1./dy,t,end,hit,n,lower)) {
 #ifndef SKY_BACKGROUND
                             uint slots = columnMaterials(page,col);
-                            if ((slots&0x80000000u)!=0u) {
-                                vec4 cuts = airCuts(data.y);
+                            if (inEnd && data.z!=0u) {
+                                vec4 cuts = airCuts(data.z);
                                 passGap(cuts.xy,startY,dy,hit,n);
                                 passGap(cuts.zw,startY,dy,hit,n);
-                                slots &= 0x7fff7fffu;
-                                data.y = endColor(slots&32767u) | (endColor(slots>>16)<<16);
                             }
                             if (hit<end) return TerrainHit(hit,n,data,page.lod,lower,slots);
 #else

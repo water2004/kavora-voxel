@@ -38,7 +38,9 @@ public final class DistantWindow implements DistantTerrain.Sink {
     // Maxima are in integral metres. The last level has one column per
     // 4x4 footprint so the intermediate maxima are redundant there.
     static int pageBytes(int level) {
-        return 16 + (level < 2 ? 32 : 0) + (2048 >> (2*level)) + (level==0 ? 1024 : 0);
+        int count = 256 >> (2*level);
+        int header = level < 2 ? 48 : 16;
+        return header + count * (level == 0 ? 4 : 3) * Integer.BYTES;
     }
 
     static int offset(int level, int x, int z) {
@@ -56,6 +58,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     private final ByteBuffer page = direct(pageBytes(0));
     private final IntBuffer data = page.asIntBuffer();
     private final int[] columns = new int[DistantColumns.WORDS];
+    private final int[] reduced = new int[256];
     private final int[] heights = new int[16];
     // Four occupancy bits per 2x2 chunk group. Header words 1032..1063
     // contain one bit per nonempty group for sparse light queries.
@@ -220,7 +223,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
     }
 
     @Override
-    public void chunk(int x, int z, int[] words, int[] materials, int[] gaps) {
+    public void chunk(int x, int z, int[] words, int[] materials, int[] spans, int meshFloor) {
         int first = detail(x >> 4,z >> 4,centerX,centerZ);
         if (first == LEVELS) return;
         int rx = x >> 4, rz = z >> 4;
@@ -231,7 +234,7 @@ public final class DistantWindow implements DistantTerrain.Sink {
         // Returning to the normal metre ring retires this sector's
         // auxiliary copy. A subsequent edit must never revive an old bed.
         int focus = first==0 ? 0 : regions.get(at+2) >>> 16;
-        int highest = EMPTY, lowest = 32767, fallback = EMPTY, emitters = 0;
+        int highest = EMPTY, fallback = EMPTY, emitters = 0;
         Arrays.fill(heights,EMPTY);
         for (int i = 0; i < 256; i++) {
             int v = words[2*i];
@@ -242,11 +245,10 @@ public final class DistantWindow implements DistantTerrain.Sink {
             heights[index] = Math.max(heights[index],y);
             if (DistantColumns.kind(v) == DistantColumns.EMISSIVE) emitters |= 1 << index;
             highest = Math.max(highest,y);
-            lowest = Math.min(lowest,y);
             if (DistantColumns.kind(v)==DistantColumns.WATER || DistantColumns.kind(v)==DistantColumns.EMISSIVE
                     || DistantColumns.lowerWater(v)) fallback = Math.max(fallback,y);
         }
-        if (archive.surfaces()!=null) archive.surfaces().observe(x,z,lowest,highest,fallback,words);
+        if (archive.surfaces()!=null) archive.surfaces().observe(x,z,meshFloor,highest,fallback,words,spans);
         if (first == 0) updateLights(x,z,emitters != 0);
         // Signed metre ceiling and the same 4x4 tile layout used above.
         data.put(0,x).put(1,z).put(2,id).put(3,(highest & 65535) | (emitters << 16));
@@ -258,24 +260,18 @@ public final class DistantWindow implements DistantTerrain.Sink {
         int[] source = words;
         for (int level = 0; level < LEVELS; level++) {
             if (level > 0) {
-                DistantColumns.reduce(source, 32 >> level, columns, archive.islands);
+                DistantColumns.reduce(source, spans, 32 >> level, columns, reduced, archive.islands);
+                spans = reduced;
                 source = columns;
             }
             boolean refine = level == 0 && first != 0 && focus != 0;
             if (level < first && !refine) continue;
-            data.put(level == 2 ? 4 : 12, source, 0, DistantColumns.WORDS >> (level*2));
-            // The metre ring retains the two optical palette indices.
-            // Coarse pages use only their spatially averaged sRGB colours.
-            if (level == 0) {
-                data.put(12 + DistantColumns.WORDS, materials);
-                // Colour is recoverable from the palette on un-tinted End
-                // structures. Use the pair of RGB565s for two air cuts.
-                if (gaps != null) for (int i = 0; i < 256; i++) {
-                    if (gaps[i] == 0 || (materials[i] & 65535) == 0 || (materials[i] >>> 16) == 0) continue;
-                    data.put(13 + 2*i, gaps[i]);
-                    data.put(12 + DistantColumns.WORDS + i, materials[i] | Integer.MIN_VALUE);
-                }
-            }
+            int start = level == 2 ? 4 : 12;
+            int count = 256 >> (2*level);
+            data.put(start, source, 0, 2*count);
+            data.put(start + 2*count, spans, 0, count);
+            // The metre ring also retains the original optical palette indices.
+            if (level == 0) data.put(start + 3*count, materials);
             int dest = refine ? FOCUS_OFFSET + ((focus-1)*256+(z&15)*16+(x&15))*pageBytes(0)
                     : offset(level,x,z);
             upload.accept(dest,page.clear().limit(pageBytes(level)));

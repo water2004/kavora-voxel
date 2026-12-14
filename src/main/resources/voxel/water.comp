@@ -30,7 +30,7 @@ vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open) {
 // Lookup by the refracted footprint, not the block under the entry point.
 // Walk the height field only for unresolved rays. A tilted interface
 // still has at most ceil(32*sqrt(2))+1 cells on a 32 m path.
-vec3 columnRefraction(vec3 q,vec3 dir,uvec2 data,vec3 sun,out float travel) {
+vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,out float travel) {
     ivec2 col = ivec2(floor(q.xz))+originFrame.xz;
     ivec2 stepDir = mix(ivec2(-1),ivec2(1),greaterThanEqual(dir.xz,vec2(0.)));
     vec2 inv = 1./max(abs(dir.xz),vec2(1e-7));
@@ -47,7 +47,7 @@ vec3 columnRefraction(vec3 q,vec3 dir,uvec2 data,vec3 sun,out float travel) {
         col += ivec2(axis)*stepDir;
         int at = fineSlot(col>>4);
         if (at<0) break;
-        uvec2 next = columnAt(ColumnPage(at,0,0.),col);
+        uvec3 next = columnAt(ColumnPage(at,0,0.),col);
         if (columnKind(next)!=3 || abs(columnTop(next)-top)>.25) {
             travel = end;
             break;
@@ -142,7 +142,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     float edge = 0.;
     vec3 farBody = vec3(0.);
     float farPath = 0.;
-    uvec2 water = uvec2(0);
+    uvec3 water = uvec3(0);
     vec3 sun = vec3(0.);
     if (!inside && terrain.ring.z!=0 && geometry.y>.92 && (handoff>0. || wetRay.a<.999)) {
         ivec2 col = ivec2(floor(q.xz))+originFrame.xz;

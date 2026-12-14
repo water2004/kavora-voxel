@@ -10,12 +10,12 @@ ivec2 marginAt(ivec2 c) {
     return ivec2(c.x+256*(c.y&3),3072+(c.y>>2));
 }
 
-float blockerTop(uvec2 data) {
+float blockerTop(uvec3 data) {
     int material = columnKind(data);
     if (material<=1) return -32768.;
     if (material==3 || material==5) {
         float drop = columnDrop(data);
-        return drop>=255. ? -32768. : columnGround(data);
+        return drop>=NO_FLOOR ? -32768. : columnGround(data);
     }
     return columnTop(data);
 }

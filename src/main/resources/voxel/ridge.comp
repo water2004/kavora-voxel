@@ -50,12 +50,11 @@ void islandRow(int lane,int row,int lod,int scale,float slope) {
         ColumnPage page = pageAtLevel(start>>4,lod);
         if (page.base<0 || page.ceiling<0.) continue;
         for (int block=0;block<16;block+=scale) {
-            uvec2 cell = columnAt(page,start+ivec2(block,0));
+            uvec3 cell = columnAt(page,start+ivec2(block,0));
             int type = columnKind(cell);
             if (type<=1) continue;
             vec4 h = islandSpans(cell);
-            uint slots = columnMaterials(page,start+ivec2(block,0));
-            vec4 gaps = int(slots)<0 ? airCuts(cell.y) : vec4(0.);
+            vec4 gaps = airCuts(cell.z);
             int offset = x+((chunk*16+block)>>lod);
             if (type!=3 && type!=5) castLayer(h.y,h.x,gaps,slope,offset,scale);
             if (h.z>h.w) castLayer(h.w,h.z,gaps,slope,offset,scale);

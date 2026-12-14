@@ -97,11 +97,10 @@ vec3 distantLights(vec3 p,vec3 n) {
             for (int j=0;j<16;j++) {
                 ivec2 d = ivec2(j&3,j>>2);
                 int index = tile.x+d.x+16*(tile.y+d.y);
-                uvec2 c = terrain.pages[at+FULL_HEADER+index];
+                uvec3 c = columnAtIndex(at+FULL_HEADER,256,index);
                 if (columnKind(c)!=7) continue;
                 float top = columnTop(c);
-                float floorY = ((c.x>>19)&15u)==15u && columnDrop(c)<255. ?
-                    columnGround(c) : columnBase(c);
+                float floorY = columnBase(c);
                 vec3 delta = vec3(offset+vec2(d)+.5,clamp(y,floorY,top)-y).xzy;
                 float r2 = dot(delta,delta);
                 if (r2>=64.) continue;
@@ -113,13 +112,13 @@ vec3 distantLights(vec3 p,vec3 n) {
                     ivec2 middle = ivec2(floor(p.xz+.5*delta.xz))+originFrame.xz;
                     int other = fineSlot(middle>>4);
                     if (other>=0) {
-                        uvec2 wall = terrain.pages[other+FULL_HEADER+(middle.x&15)+16*(middle.y&15)];
+                        uvec3 wall = columnAt(ColumnPage(other,0,0.),middle);
                         float middleY = y+.5*delta.y;
                         float drop = columnDrop(wall);
                         bool solid = columnKind(wall)>1 && columnKind(wall)!=7
                                 && blockerTop(wall)>middleY+.03
                                 && (columnBase(wall)<middleY || drop==0.
-                                    || (drop<255. && columnGround(wall)>middleY));
+                                    || (drop<NO_FLOOR && columnGround(wall)>middleY));
                         if (solid) cosine *= columnKind(wall)==4 ? .56 : .16;
                     }
                 }
@@ -151,11 +150,11 @@ float columnAmbient(vec3 p,vec3 n) {
         ivec2 col = origin+d;
         ColumnPage page = pageAtLevel(col>>4,0);
         if (page.base<0 || page.ceiling<=y) continue;
-        uvec2 c = columnAt(page,col);
+        uvec3 c = columnAt(page,col);
         float h = blockerTop(c)-y;
         if (h<=0.) continue;
         if (columnDrop(c)>.0 && columnBase(c)>y+1.5)
-            h = columnDrop(c)>=255. ? 0. : max(0.,columnGround(c)-y);
+            h = columnDrop(c)>=NO_FLOOR ? 0. : max(0.,columnGround(c)-y);
 #ifndef SKY_BACKGROUND
         if (inEnd && islandSpans(c).w>y+1.5) continue;
 #endif
@@ -168,7 +167,7 @@ float columnAmbient(vec3 p,vec3 n) {
 
 // One shallow-water model for persistent terrain and for a bottom
 // beyond the screen and the local volume. It includes both water paths.
-vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
+vec3 columnBody(uvec3 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
     float depth = lower ? 32. : max(.5,columnTop(data)-columnGround(data));
     vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
     path = min(32.,depth/(-dir.y));
@@ -251,7 +250,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     float visibility = ridgeLight(p+.026*n,L,0.);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
-    float thickness = 1.+float((hit.data.x>>19)&15u);
+    float thickness = float(hit.data.z&65535u);
     bool overhead = hit.lower && columnDrop(hit.data)>thickness;
     float open = overhead ? .60 : leaves ? .71 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;

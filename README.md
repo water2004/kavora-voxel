@@ -1,4 +1,4 @@
-# VoxelRenderer · 0.3.0
+# VoxelRenderer · 0.3.1
 
 VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
@@ -14,7 +14,7 @@ VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端�
 
 ## 安装与确认
 
-1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.3.0+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
+1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.3.1+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
 2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
 3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
 
@@ -45,9 +45,9 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 
 主世界另行记录客户端见过的外表面方块状态和群系。按当前投影、画面分辨率和可用显存调度实际模型。望远镜和改变 FOV 的模组都能触发细化。模型取当前资源包的面、UV 和群系着色，保留台阶、树叶镂空和灯具等细节。快速转身、显存不足或尚未读到模型时，先使用逐列数据。带面材质的列和离屏体素命中使用代表面近似。最粗层级只有平均色。
 
-0.2.2 的旧列缓存可以继续使用。要看清建筑细节，需要在新版本中靠近一次，等客户端收到相应区块以写入 `surfaces-v2`。远景不存活体实体，也不能还原未采集的地下结构。地形纹理包重载后会重新解析已记录的模型。
+从 0.3.1 开始，主世界所有远景列都独立记录上层厚度和下层落差。两层之间能保留一个空隙，多层楼板和洞穴仍依赖外表面模型。旧版 `columns-v1` 没有保存完整厚度，新版保留旧文件，等客户端重新收到区块后写入新缓存。首次进入时，视距外尚未重新采集的区域会暂时缺失。重载资源包后会重新解析已记录的模型。
 
-单人和多人世界的远景缓存都位于实例目录的 `voxelrenderer/columns-v1/`，按存档路径或服务器地址等信息的哈希值和维度分开保存。磁盘占用随探索增加。退出游戏后可删除该目录清空缓存，游戏存档不受影响，重建需要重新探索。
+单人和多人世界的远景缓存都位于实例目录的 `voxelrenderer/columns-v2/`，按存档路径或服务器地址等信息的哈希值和维度分开保存。磁盘占用随探索增加。退出游戏后可删除该目录清空缓存，游戏存档不受影响，重建需要重新探索。
 
 以下开关填入启动器的 **JVM 参数**，重启生效。
 
@@ -75,7 +75,7 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ./dev.ps1 runClient
 ```
 
-安装包位于 `build/libs/voxel-renderer-0.3.0+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+安装包位于 `build/libs/voxel-renderer-0.3.1+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke

@@ -14,28 +14,15 @@ import net.minecraft.world.level.block.state.BlockState;
 record SurfaceRecord(String[] names, int[] cells, short[] ids, int weight) {
     static final SurfaceRecord EMPTY = new SurfaceRecord(new String[0], new int[0], new short[0], 96);
     private static final int MAGIC = 0x53524632; // SRF2
-    // Follow the lowest observed supporting surface, including terrain
-    // below roofs and foliage. Complete its section, irrespective of height.
-    static int floor(int[] columns) {
-        int bottom = Integer.MAX_VALUE;
-        for (int i=0; i<columns.length; i+=2) {
-            int v = columns[i], kind = DistantColumns.kind(v);
-            if (kind<=DistantColumns.EMPTY || kind==DistantColumns.WATER) continue;
-            int top = Math.ceilDiv((short)v,9), drop = DistantColumns.drop(v);
-            int support = drop==DistantColumns.VOID ? top-DistantColumns.thickness(v) : top-drop-1;
-            bottom = Math.min(bottom,support);
-        }
-        return bottom==Integer.MAX_VALUE ? Short.MIN_VALUE : (bottom>>4)<<4;
-    }
 
     static final class Builder {
         private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
         private int[] cells = new int[2048];
         private short[] ids = new short[2048];
-        private int cursor, count, bytes, low;
+        private int cursor, count, bytes;
 
         SurfaceRecord advance(DistantModels src, DistantChunk columns, long deadline) {
-            if (cursor==0) low = Math.max(src.minY(),floor(columns.words));
+            int low = columns.meshFloor;
             for (; cursor < 256; cursor++) {
                 if ((cursor & 7) == 0 && System.nanoTime() >= deadline) return null;
                 int i = cursor, x = i & 15, z = i >> 4;
