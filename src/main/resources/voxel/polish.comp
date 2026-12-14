@@ -1,5 +1,6 @@
 #include "ripple.glsl"
 #include "finish.glsl"
+#include "rain_film.glsl"
 
 // Gather radiance, not reflected colour. Neighbouring floor tiles may have
 // very different tints. Restrict the footprint to the same receiver plane.
@@ -31,10 +32,10 @@ void main() {
     vec3 ns = decodeNormal(data.xy);
     vec3 n = geometricNormal(data,id,ns);
     float film = texelFetch(opaqueLightTex,p,0).a-1.;
-    ns = visibleNormal(n,coatedNormal(eye+pos,n,ns,film),v);
+    ns = visibleNormal(n,pavingNormal(eye+pos,n,ns,film),v);
     float r = camera.a;
     vec4 integral = lobe(dot(ns,v),r);
-    vec3 gain = sharpFraction(integral,filmFresnel(mat,film),dist);
+    vec3 gain = pavingSharp(integral,filmFresnel(mat,film),dist,r,film);
     float plane = dot(n,pos);
     vec4 centre = samplePlane(p/2,n,plane);
     float width = centre.a<=0. ? .35 : centre.a;

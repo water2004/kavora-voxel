@@ -7,30 +7,7 @@
 #define PRIMARY_SURFACE
 #include "surface.glsl"
 
-// Moisture darkens the substrate. A connected film smooths it most
-// strongly on low-porosity surfaces, independently of the sky-light byte.
-float moisten(vec3 p,vec3 n,int id,inout vec3 albedo,inout DryMaterial mat) {
-    if (weather<=.001 || id==0 || id==16 || id==15 || id==7 || n.y<-.01) return 0.;
-    bool top = n.y>.65;
-    ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));
-    ivec2 rain = rainColumn(cell.xz);
-    if (rain.y!=1 || cell.y+(top ? 1 : 0)<rain.x) return 0.;
-    float present = weather*coverage(p)*(top ? 1. : .32);
-    float pore = mat.porosity;
-    albedo *= 1.-present*(.19+.41*pore)*(1.-mat.metallic);
-    float film = present*(1.-.79*pore);
-    if (top && pore<.9) {
-        vec2 world = positionTime.xz+(p-eye).xz;
-        float low = cloudNoise(vec3(world.x,14.,world.y)*.5,32768,false);
-        float fine = cloudNoise(vec3(world.x,3.,world.y)*4.,262144,false);
-        float pooling = smoothstep(.38,.8,.8*low+.2*fine);
-        film *= .74+.49*pooling;
-    }
-    film = saturate(film);
-    mat.f0 = filmFresnel(mat,film);
-    mat.roughness = mix(mat.roughness,.092+.27*pore*pore,film);
-    return film;
-}
+#include "rain_film.glsl"
 
 vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
                   int id, float vertexAo, vec4 fallback, out vec4 appearance, out float film) {
@@ -57,15 +34,15 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     }
     vec3 albedo = base*base;
     DryMaterial mat = dryMaterial(id>=32 ? 19 : id,albedo);
-    film = moisten(p,n,id,albedo,mat);
-    ns = coatedNormal(p,n,ns,film);
+    film = moisten(p,n,id,block,albedo,mat);
+    ns = pavingNormal(p,n,ns,film);
     vec3 v = normalize(eye-p);
     ns = visibleNormal(n,ns,v);
     float nv = saturate(dot(ns,v));
     float r = mat.roughness;
     Highlight h = Highlight(ns,v,mat.f0,r*r*r*r);
     Lighting field = incidentLight(block,p,n,incident,indirect,ao,proximity,leaves,false,h);
-    vec3 emission = emitted(block,albedo,proximity);
+    vec3 emission = emitted(block,base*base,proximity);
     if (id>=32) emission += veins(base,id==33);
     if (id==9 && proximity<1.) {
         uint code = lightBrick(ivec3(floor((p-.025*n)*.25)));
@@ -74,13 +51,13 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
         if (slotId!=0u && !lavaBrick(code)) {
             uint e = palette[slotId].info.z>>28;
             uvec2 source = uvec2((7u<<24)|slotId,e<<24);
-            emission += emitted(source,albedo,1.-proximity);
+            emission += emitted(source,base*base,1.-proximity);
         }
     }
 
     vec4 integral = lobe(nv,r);
     vec3 energy = reflectedFraction(integral,mat.f0);
-    vec3 sharp = sharpFraction(integral,mat.f0,length(p-eye));
+    vec3 sharp = pavingSharp(integral,mat.f0,length(p-eye),r,film);
     if (id==0 || id==16 || leaves || r>=.56) sharp = vec3(0.);
     vec3 diffuse = (1.-mat.metallic)*albedo*field.total;
     // For a mixed pixel, the dielectric part loses diffuse energy to

@@ -61,6 +61,9 @@ public final class HybridRenderer {
     private final boolean fullSky = Boolean.getBoolean("voxel.fullSky");
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime;
+    private double wetTime = Double.NaN;
+    private float moisture;
+    private final boolean dryingTest = Boolean.getBoolean("voxel.drying");
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
@@ -104,6 +107,8 @@ public final class HybridRenderer {
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
             world = null;
             level = client.level;
+            wetTime = Double.NaN;
+            moisture = 0;
             skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
@@ -231,7 +236,13 @@ public final class HybridRenderer {
             history = false;
         }
         long revision = world.editRevision();
-        world.update(level, block.getX(), block.getY(), block.getZ(), rain > 0, compute::upload);
+        // Surface water evaporates over game time. Rain streaks, sky
+        // and splashes keep tracking the current precipitation instead.
+        double nowSeconds = (state.gameTime + (double)state.worldPartialTicks) * .05;
+        if (Double.isNaN(wetTime) || nowSeconds < wetTime || (fixedTime>=0 && !dryingTest)) moisture = rain;
+        else moisture = Math.max(rain, moisture - (float)(nowSeconds-wetTime)/40f);
+        wetTime = nowSeconds;
+        world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0, compute::upload);
 
         compute.beginDistantUpdate();
         if (horizon != null) {
@@ -322,7 +333,10 @@ public final class HybridRenderer {
             double x = Math.toRadians(-90 - flash.getXAngle());
             uniforms.putFloat((float)(Math.sin(y)*Math.sin(x))).putFloat((float)Math.cos(x))
                     .putFloat((float)(Math.cos(y)*Math.sin(x))).putFloat(flash.getIntensity(state.worldPartialTicks));
-        } else uniforms.putLong(0).putLong(0);
+        } else {
+            // The Overworld has no End flash. Reuse X for residual film.
+            uniforms.putFloat(skybox == Skybox.OVERWORLD ? moisture : 0).putFloat(0).putLong(0);
+        }
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;

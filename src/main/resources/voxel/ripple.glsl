@@ -40,14 +40,4 @@ mat3 rainPatch(vec3 p,float footprint,bool motion) {
     }
     return mat3(vec3(dx.x,velocity.x,dx.y),vec3(dz.x,velocity.y,dz.y),vec3(slope.x,0.,slope.y))*(weight/16384.);
 }
-
-// Damp paving supports weaker rings than a free water surface.
-vec3 coatedNormal(vec3 p,vec3 n,vec3 ns,float film) {
-    vec3 normal = mix(ns,n,.62*film);
-    if (film>.32 && n.y>.98) {
-        float footprint = length(inverseVP[1].xyz)*2.*length(p-eye)/float(screen.y);
-        normal -= .38*smoothstep(.32,1.,film)*rainPatch(p,footprint,false)[2];
-    }
-    return normalize(normal);
-}
 #endif
