@@ -4,6 +4,8 @@ layout(std430,binding=13) buffer LightGrid {
     // Two RGB8 values. Store a signed 5:5:5 first moment in their
     // unused high bytes. Beam transmittance and lamp energy stay distinct.
     uvec2 directCells[163840];
+    // RGB8 on both sides of X/Y/Z. FILTER lends the unused alpha
+    // bytes of X+, X- and Y+ to the current frame's local shadow masks.
     uvec2 lobes[491520];
     uvec2 draft[491520];
 };
@@ -26,6 +28,23 @@ bool refreshProbe(ivec3 cell) {
     int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
     return eyeHistory.w<=0. || !inGrid(old) || phase==(originFrame.w&3);
 }
+
+// One byte per class covers the first eight exact, area-lit emitters.
+// More crowded tiles transition to the aggregate irradiance estimate.
+const int TILE_WORDS = lights.length()/2048;
+const int LAMP_LIMIT = TILE_WORDS-2;
+const int DETAIL_LIMIT = 8;
+int lightTile(vec3 p) {
+    ivec3 t = clamp(ivec3(floor(p)),ivec3(0),extent-1)>>3;
+    return TILE_WORDS*(t.x+16*(t.z+16*t.y));
+}
+
+ivec3 emitterCell(int tile, int i) {
+    uint encoded = lights[tile+2+i];
+    return ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
+}
+float emitterRadius(uint type) { return type==2u ? .46 : type==7u ? .083 : .16; }
+float emitterRise(uint type) { return type==7u ? .15 : 0.; }
 
 float gridCoverage(ivec3 q) {
     vec3 edge = min(vec3(q),vec3(gridSize-1-q));

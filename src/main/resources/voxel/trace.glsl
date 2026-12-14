@@ -100,7 +100,10 @@ int flatLayers(ivec3 p) { return brickInfo(p)&~8; }
 
 #include "sheets.glsl"
 
-Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
+// Retain the integer cell on request. Near a grazing edge the rounded
+// intersection point can already belong to the subsequent cell.
+Hit traceTo(vec3 origin,vec3 d,int limit,bool visibility,ivec3 target,out ivec3 hitCell) {
+    hitCell = ivec3(-1);
     Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,vec3(0.),0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
@@ -141,20 +144,24 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         uint k = kind(v);
         if (k == 0u) break;
         float t = min(tMax.x,min(tMax.y,tMax.z));
-        if (!visibility && isSheet(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) return h;
+        if (!visibility && isSheet(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
+            hitCell = p;
+            return h;
+        }
         bool stop = k == 2u;
         if (k == 4u) {
             float alpha = surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a;
             stop = !visibility && alpha>.48;
             h.trans *= mix(vec3(1.),vec3(.26,.43,.16),visibility ? alpha : 0.);
         }
-        if (k>=5u && (k!=7u || emission(v)>.1)) {
+        if (k>=5u && (k!=7u || (!visibility && emission(v)>.1))) {
             if (shapeHit(v,origin-vec3(p),inv,min(float(limit),t),h)) {
                 if (k == 5u) h.trans *= mix(vec3(.08),vec3(.98),pigment(v));
                 else stop = k!=7u || !visibility;
             }
         }
         if (stop) {
+            hitCell = p;
             h.data = v;
             return h;
         }
@@ -165,6 +172,11 @@ Hit traceTo(vec3 origin, vec3 d, int limit, bool visibility, ivec3 target) {
         h.t = t;
     }
     return h;
+}
+
+Hit traceTo(vec3 origin,vec3 d,int limit,bool visibility,ivec3 target) {
+    ivec3 ignored;
+    return traceTo(origin,d,limit,visibility,target,ignored);
 }
 
 Hit trace(vec3 origin,vec3 d,int limit,bool visibility) {

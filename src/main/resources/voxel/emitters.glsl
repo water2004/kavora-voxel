@@ -2,14 +2,6 @@
 #include "finish.glsl"
 // Resolve isolated emitters against the surface, moderate groups in
 // the shared grid, and unbounded aggregates through LocalLight.
-const int TILE_WORDS = lights.length()/2048;
-const int LAMP_LIMIT = TILE_WORDS-2;
-const int DETAIL_LIMIT = 8;
-int lightTile(vec3 p) {
-    ivec3 t = clamp(ivec3(floor(p)),ivec3(0),extent-1)>>3;
-    return TILE_WORDS*(t.x+16*(t.z+16*t.y));
-}
-
 float crowdCoverage(int tile,vec3 p,int budget) {
     uint mask = lights[tile+1];
     if (mask==0u) return 0.;
@@ -62,12 +54,33 @@ float apertureArea(vec4 widths,vec4 heights) {
     return area;
 }
 
-vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
+// A fully classified hull has no cutouts, water or partial geometry.
+// Find the first whole occluder without carrying general hit state.
+bool cubeRay(vec3 p,vec3 d,ivec3 target,out vec3 box) {
+    ivec3 cell = ivec3(floor(p));
+    ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
+    vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
+    ivec3 edge = max(s,ivec3(0));
+    // A 14 m light radius plus subcell offsets crosses at most 26 planes.
+    for (int i=0;i<27;i++) {
+        if (cell==target) break;
+        if (kind(voxel(cell))==2u) {
+            box = vec3(cell);
+            return true;
+        }
+        precise vec3 t = (vec3(cell+edge)-p)*inv;
+        float m = min(t.x,min(t.y,t.z));
+        cell += ivec3(lessThanEqual(t,vec3(m)))*s;
+    }
+    return false;
+}
+
+vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area,bool cubes) {
     if (!area) {
         Hit center = traceTo(p,d,26,true,cell);
         return kind(center.data)==0u ? transmission(center) : vec3(0.);
     }
-    float radius = type==2u ? .46 : type==7u ? .083 : .16;
+    float radius = emitterRadius(type);
     vec3 ad = abs(d);
     int axis = ad.x>max(ad.y,ad.z) ? 0 : ad.y>ad.z ? 1 : 2;
     vec3 sum = vec3(0.);
@@ -79,12 +92,25 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area) {
         dir[(axis+1)%3] += radius*corner.x;
         dir[(axis+2)%3] += radius*corner.y;
         dir = normalize(dir);
-        Hit probe = traceTo(p,dir,26,true,cell);
+        if (cubes) {
+            vec3 box;
+            if (cubeRay(p,dir,cell,box)) {
+                vec2 size = projectedOccluder(p,delta,box,axis,corner,radius);
+                width[j] = size.x;
+                height[j] = size.y;
+            } else {
+                sum += vec3(1.);
+                passed++;
+            }
+            continue;
+        }
+        ivec3 blocker;
+        Hit probe = traceTo(p,dir,26,true,cell,blocker);
         if (kind(probe.data)==0u) {
             sum += transmission(probe);
             passed++;
         } else if (kind(probe.data)==2u) {
-            vec3 box = floor(p+dir*probe.t-.001*probe.normal);
+            vec3 box = vec3(blocker);
             vec2 size = projectedOccluder(p,delta,box,axis,corner,radius);
             width[j] = size.x;
             height[j] = size.y;
@@ -105,13 +131,23 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
     first = vec3(0.);
     specular = vec3(0.);
     vec3 sum = vec3(0.);
+    uvec2 status = uvec2(0u);
+    uint cubeMask = 0u;
+    if (!isotropic) {
+        ivec3 q = ivec3(floor(p))-gridBase();
+        if (inGrid(q)) {
+            int b = 3*gridIndex(q);
+            status = lobes[b]>>24;
+            cubeMask = lobes[b+1].x>>24;
+        }
+    }
     int count = min(int(lights[tile]),isotropic ? LAMP_LIMIT : DETAIL_LIMIT);
     for (int i=0;i<count;i++) {
-        uint encoded = lights[tile+2+i];
-        ivec3 cell = ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
+        if ((status.y&(1u<<i))!=0u) continue;
+        ivec3 cell = emitterCell(tile,i);
         uvec2 emitter = voxel(cell);
         float e = emission(emitter);
-        vec3 shift = vec3(.5,kind(emitter)==7u ? .65 : .5,.5);
+        vec3 shift = vec3(.5,.5+emitterRise(kind(emitter)),.5);
         vec3 delta = vec3(cell)+shift-p;
         float r2 = dot(delta,delta);
         float radius = min(14.,4.+e*15.);
@@ -121,12 +157,13 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
         float factor = isotropic ? .25 : dot(n,d);
         if (factor<=.001) continue;
         float intensity = 5.8*e*e*sqrt(e)*lampGain(e)*falloff*falloff/(r2+.38);
-        vec3 trans = lampVisibility(p,delta,d,cell,kind(emitter),area);
+        vec3 trans = (status.x&(1u<<i))!=0u ? vec3(1.) :
+            lampVisibility(p,delta,d,cell,kind(emitter),area,(cubeMask&(1u<<i))!=0u);
         vec3 source = trans*pigment(emitter)*intensity;
         sum += source*factor;
         if (isotropic) first += d*(luminance(source)*factor);
         if (h.alpha2>0.) {
-            float size = kind(emitter)==2u ? .46 : kind(emitter)==7u ? .083 : .16;
+            float size = emitterRadius(kind(emitter));
             float radius2 = size*size/(r2+size*size);
             specular += source*max(0.,dot(h.normal,d))*ggx(h,d,radius2);
         }

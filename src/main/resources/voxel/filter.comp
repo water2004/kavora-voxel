@@ -1,6 +1,84 @@
 #include "sky.glsl"
 #include "trace.glsl"
 
+// Bound a beam from every point in the receiving voxel to the whole
+// source. A proof can skip the four detailed visibility rays per pixel.
+// 1 = clear, 2 = opaque at one common depth, 3 = cubes only.
+// Unknown regions and all other cases (0) retain full material queries.
+uint classifyBeam(ivec3 receiver,ivec3 target) {
+    ivec3 delta = target-receiver;
+    ivec3 ad = abs(delta);
+    int count = max(ad.x,max(ad.y,ad.z));
+    if (count<=0) return 1u;
+    int axis = ad.x==count ? 0 : ad.y==count ? 1 : 2;
+    vec2 span = vec2(axis==0 ? ad.yz : axis==1 ? ad.xz : ad.xy);
+    ivec3 stepDir = sign(delta);
+    uint type = kind(voxel(target));
+    // Inset of the source in its cell, including its offset along Y.
+    float a = .499-emitterRadius(type)-emitterRise(type);
+    float n = float(count);
+    // Reflect all axes towards positive indices. At path fraction t,
+    // each component falls between (delta+a)*t and 1+(delta-a)*t.
+    // Clip this swept box to slab [i,i+1] along its longest axis.
+    vec2 u = (span+a)/(n-a);
+    vec2 v = max(vec2(0.),span-a)/(n+a);
+    bool open = true, cubes = true;
+    for (int i=0; i<=count; i++) {
+        ivec2 lo = ivec2(floor(u*float(max(0,i-1))+.00001));
+        ivec2 hi = min(ivec2(span),ivec2(ceil(v*float(i+1)-.00001)));
+        // At the single fraction i/n every ray is inside the slab.
+        // Blocking this smaller rectangle proves a fully opaque beam.
+        float t = float(i)/n;
+        ivec2 fullLo = ivec2(floor((span+a)*t+.00001));
+        ivec2 fullHi = ivec2(ceil((span-a)*t-.00001));
+        bool blocked = i<count;
+        for (int y=lo.y;y<=hi.y;y++) {
+            for (int x=lo.x;x<=hi.x;x++) {
+                ivec3 q = axis==0 ? ivec3(i,x,y) : axis==1 ? ivec3(x,i,y) : ivec3(x,y,i);
+                if (q==ad) continue;
+                uint k = kind(voxel(receiver+q*stepDir));
+                if (k==0u) return 0u;
+                if (k!=1u && k!=7u) {
+                    open = false;
+                    if (k!=2u) cubes = false;
+                }
+                if (k!=2u && x>=fullLo.x && x<=fullHi.x && y>=fullLo.y && y<=fullHi.y) blocked = false;
+            }
+        }
+        if (blocked) return 2u;
+    }
+    return open ? 1u : cubes ? 3u : 0u;
+}
+
+uint lightMask(ivec3 cell) {
+    int tile = lightTile(vec3(cell)+.5);
+    int count = int(lights[tile]);
+    if (count==0 || count>DETAIL_LIMIT) return 0u;
+    vec3 origin = vec3(cell)+.5-eye;
+    vec4 clip = vp*vec4(origin,1.);
+    if (max(abs(clip.x),abs(clip.y))>clip.w+2.9 || dot(origin,origin)>26.*26.) return 0u;
+    // Deep air cells rarely host a surface. Omitting them, like
+    // omitting off-screen cells, always retains the exact pixel path.
+    if (dot(origin,origin)>25. && kind(voxel(cell))==1u) {
+        int i=0;
+        for (;i<6;i++) {
+            ivec3 stepDir = ivec3(0);
+            stepDir[i>>1] = (i&1)*2-1;
+            if (kind(voxel(cell+stepDir))!=1u) break;
+        }
+        if (i==6) return 0u;
+    }
+    uint bits = 0u;
+    for (int i=0;i<count;i++) {
+        ivec3 lamp = emitterCell(tile,i);
+        ivec3 r = abs(lamp-cell);
+        if (dot(vec3(r),vec3(r))>15.*15.) continue;
+        uint code = classifyBeam(cell,lamp);
+        if (code!=0u) bits |= 1u << (i+8*(int(code)-1));
+    }
+    return bits;
+}
+
 // Share the angular integration between face-connected samples in the same
 // medium. Do not cross a wall or a colored pane to find a brighter estimate.
 void main() {
@@ -35,5 +113,9 @@ void main() {
         }
         sum += w;
     }
-    for (int i=0;i<3;i++) lobes[base+i] = uvec2(packEnergy(plus[i]/sum),packEnergy(minus[i]/sum));
+    uint bits = lightMask(cell);
+    for (int i=0;i<3;i++) {
+        uvec2 extra = i==0 ? uvec2(bits,bits>>8u) : i==1 ? uvec2(bits>>16u,0u) : uvec2(0u);
+        lobes[base+i] = uvec2(packEnergy(plus[i]/sum),packEnergy(minus[i]/sum)) | (extra<<24u);
+    }
 }
