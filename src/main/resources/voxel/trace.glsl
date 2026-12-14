@@ -62,31 +62,12 @@ vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float span) {
     return blockFace(id,faceIndex(normal),local,span,unpackUnorm4x8(palette[id].info.y).rgb);
 }
 
-// Intersect the cached outline inside the DDA interval, including internal
-// stair risers. A bounding box never blocks the whole cell by construction.
-bool shapeHit(uvec2 v, vec3 o, vec3 inv, float end, inout Hit h) {
-    uint id = slot(v);
-    uint count = palette[id].info.z & 15u;
-    if (count==0u) return kind(v)!=7u || emission(v)>.1;
-    float nearest = end+.0001;
-    vec3 normal = h.normal;
-    for (uint i=0u; i<count; ++i) {
-        uint box = palette[id].boxes[i>>2u][i&3u];
-        vec3 lo = vec3((uvec3(box)>>uvec3(0,5,10))&31u)/16.;
-        vec3 hi = vec3((uvec3(box)>>uvec3(15,20,25))&31u)/16.;
-        vec3 a = (lo-o)*inv, b = (hi-o)*inv;
-        vec3 entry = min(a,b), exitT = max(a,b);
-        float near = max(entry.x,max(entry.y,entry.z));
-        float far = min(exitT.x,min(exitT.y,exitT.z));
-        if (near>=nearest || far<=max(h.t,near)+.00001) continue;
-        nearest = max(h.t,near);
-        vec3 axis = near==entry.x ? vec3(1.,0.,0.) : near==entry.y ? vec3(0.,1.,0.) : vec3(0.,0.,1.);
-        normal = -sign(inv)*axis;
-    }
-    if (nearest>end) return false;
-    h.t = nearest;
-    h.normal = normal;
-    return true;
+#include "outline.glsl"
+
+bool shapeHit(uvec2 v,vec3 o,vec3 inv,float end,inout Hit h) {
+    uint id=slot(v);
+    if ((palette[id].info.z&15u)==0u) return kind(v)!=7u || emission(v)>.1;
+    return outlineHit(id,o,inv,end,h.t,h.normal);
 }
 
 // Brick addresses use the same XZY page swizzle as the full-resolution

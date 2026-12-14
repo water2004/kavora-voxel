@@ -108,7 +108,7 @@ void main() {
     bool shells = (sizeFlags.z&8192)!=0;
     float depth = shells ? texelFetch(surfaceDepth,pixel,0).r : 0.;
     float meshT = depth>0. ? .05/(depth*dot(vec3(vp[0].w,vp[1].w,vp[2].w),ray)) : 1e9;
-    TerrainHit hit = traceColumns(eye,ray,start,min(finish,meshT),512,shells);
+    TerrainHit hit = traceTerrain(eye,ray,start,min(finish,meshT),int(ceil(2.*min(finish,meshT)))+1,shells);
     bool mesh = meshT<finish && hit.t<0.;
     uvec4 g = uvec4(0);
     if (mesh) {

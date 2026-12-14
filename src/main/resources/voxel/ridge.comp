@@ -15,9 +15,8 @@ uint higher(uint a,uint b,int stepX,float slope) {
     return score(a,stepX,slope)>score(b,stepX,slope) ? a : b;
 }
 
-// A prefix maximum of heights would shadow everything under a floating
-// island. Rasterize the two intervals into an orthographic depth row
-// instead. The nearest blocker wins and open air stays lit.
+// Project actual solid intervals from the same tree, including holes
+// between bridges and islands at every altitude.
 shared uint islandDepth[1024];
 
 void castSpan(float base,float top,float slope,int x,int scale) {
@@ -28,18 +27,6 @@ void castSpan(float base,float top,float slope,int x,int scale) {
     for (int i=max(0,lo);i<min(1024,hi);i++) atomicMax(islandDepth[i],span);
 }
 
-void castLayer(float base,float top,vec4 cuts,float slope,int x,int scale) {
-    if (cuts.x>cuts.z) cuts = cuts.zwxy;
-    for (int i=0;i<2;i++) {
-        vec2 gap = i==0 ? cuts.xy : cuts.zw;
-        if (gap.x>base && gap.y<top) {
-            castSpan(base/float(scale),gap.x/float(scale),slope,x,scale);
-            base = gap.y;
-        }
-    }
-    castSpan(base/float(scale),top/float(scale),slope,x,scale);
-}
-
 void islandRow(int lane,int row,int lod,int scale,float slope) {
     for (int i=lane;i<1024;i+=64) islandDepth[i] = 0u;
     barrier();
@@ -47,17 +34,18 @@ void islandRow(int lane,int row,int lod,int scale,float slope) {
     ivec2 column = terrain.ring.xy*16+(ivec2(x,row&1023)-512)*scale;
     for (int chunk=0;chunk<scale;chunk++) {
         ivec2 start = column+ivec2(chunk*16,0);
-        ColumnPage page = pageAtLevel(start>>4,lod);
-        if (page.base<0 || page.ceiling<0.) continue;
+        int page=terrainPage(start>>4);
+        if (page<0) continue;
+        int last=int(terrain.words[page+2]);
         for (int block=0;block<16;block+=scale) {
-            uvec3 cell = columnAt(page,start+ivec2(block,0));
-            int type = columnKind(cell);
-            if (type<=1) continue;
-            vec4 h = islandSpans(cell);
-            vec4 gaps = airCuts(cell.z);
-            int offset = x+((chunk*16+block)>>lod);
-            if (type!=3 && type!=5) castLayer(h.y,h.x,gaps,slope,offset,scale);
-            if (h.z>h.w) castLayer(h.w,h.z,gaps,slope,offset,scale);
+            int offset=x+((chunk*16+block)>>lod);
+            int y=int(terrain.words[page+3]);
+            while (y<last) {
+                Octant o=octantAt(page,ivec3(start.x+block,y,start.y),false);
+                if (o.kind>=2 && o.kind!=3 && o.kind!=5)
+                    castSpan(o.low/float(scale),o.high/float(scale),slope,offset,scale);
+                y=((y>>o.level)+1)<<o.level;
+            }
         }
     }
     barrier();
@@ -80,15 +68,15 @@ void main() {
     int x = L.x<0. ? lane*16 : 1023-lane*16;
     ivec2 column = terrain.ring.xy*16+(ivec2(x,row&1023)-512)*scale;
     float slope = ridgeSlope(L)*float(scale);
-    ColumnPage page;
+    int page;
     uint values[16];
     uint best = NO_RIDGE;
     for (int i=0;i<16;i++) {
         ivec2 point = column+ivec2(i*stepX*scale,0);
-        if (((i*scale)&15)==0) page = pageAtLevel(point>>4,lod);
+        if (((i*scale)&15)==0) page = terrainPage(point>>4);
         values[i] = best;
-        if (page.base>=0 && page.ceiling>-32768.) {
-            float h = blockerTop(columnAt(page,point));
+        if (page>=0) {
+            float h = blockerTop(skyProjection(page,point));
             if (h>-32768.) {
                 uint caster = 0x3c000000u | (uint(x+i*stepX)<<16) | (uint(int(round(9.*h)))&65535u);
                 best = higher(best,caster,stepX,slope);

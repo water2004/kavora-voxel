@@ -13,9 +13,9 @@ void main() {
         for (int x=0;x<24;x+=8) {
             ivec2 delta = ivec2(x,y);
             ivec2 chunk = terrain.ring.xy-128+p+delta-8;
-            ColumnPage page = pageAtLevel(chunk,2);
+            int page = terrainPage(chunk);
             ivec2 at = local+delta;
-            vacant[at.x+24*at.y] = page.base<0 ? 0 : 64;
+            vacant[at.x+24*at.y] = page<0 ? 0 : 64;
         }
     }
     barrier();

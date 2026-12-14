@@ -35,9 +35,9 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
 float observedWaterDepth(vec3 p) {
     if (!terrestrial || terrain.ring.z==0) return 0.;
     ivec2 col = ivec2(floor(p.xz))+originFrame.xz;
-    int slotId = fineSlot(col>>4);
+    int slotId = terrainPage(col>>4);
     if (slotId<0) return 0.;
-    uvec3 data = columnAt(ColumnPage(slotId,0,0.),col);
+    uvec3 data = skyProjection(slotId,col);
     float y = p.y+float(originFrame.y);
     if (columnKind(data)!=3 || y<columnGround(data)-.06) return 0.;
     return max(0.,columnTop(data)-y);

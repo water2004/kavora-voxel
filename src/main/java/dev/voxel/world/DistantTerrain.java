@@ -21,27 +21,24 @@ import static dev.voxel.world.DistantStore.*;
 public final class DistantTerrain implements AutoCloseable {
     public interface Sink {
         /** Contents are borrowed until this call returns. Ignore coordinates outside the GPU window. */
-        void chunk(int chunkX, int chunkZ, int[] words, int[] materials, int[] spans, int meshFloor);
+        void chunk(int chunkX, int chunkZ, DistantChunk volume, int[][] palette);
         /** A new baked model set requires recoloring resident chunks. Clear and re-request the window. */
         default void reset() {}
     }
 
-    public static final int MIN_SURFACE_BYTES = SurfaceWindow.HEADER+8+SurfaceWindow.GROUP*SurfaceWindow.INSTANCE+SurfaceModels.STRIDE;
+    public static final int MIN_SURFACE_BYTES = SurfaceWindow.minimumBytes(1);
     static final long SLICE_NANOS = Long.getLong("voxel.streamMicros",600L)*1000;
     public static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
     private static final BitSet ALL = new BitSet(256);
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;
     private final ClientLevel level;
-    final boolean islands;
     private final DistantArchive archive;
     private final SurfaceWindow surfaces;
     private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
     private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
-    private final int[] output = new int[DistantColumns.WORDS];
-    private final int[] materials = new int[256];
     private DistantModels models;
-    private DistantSurface scan;
+    private DistantChunk.Capture scan;
     private DistantChunk coloring;
     private long scanKey, colorKey;
     private boolean closed;
@@ -51,11 +48,11 @@ public final class DistantTerrain implements AutoCloseable {
     public SurfaceWindow surfaces() { return surfaces; }
 
     public DistantTerrain(ClientLevel level, boolean islands, BiConsumer<Integer,ByteBuffer> upload, int surfaceBytes) {
-        this.islands = islands;
         this.level = level;
-        boolean detail=SURFACES && !islands && surfaceBytes>=MIN_SURFACE_BYTES;
+        int sections=level.getSectionsCount();
+        boolean detail=SURFACES && !islands && surfaceBytes>=SurfaceWindow.minimumBytes(sections);
         archive = new DistantArchive(directoryFor(level),detail);
-        surfaces = detail ? new SurfaceWindow(archive,upload,surfaceBytes) : null;
+        surfaces = detail ? new SurfaceWindow(archive,upload,surfaceBytes,sections) : null;
     }
 
     private static Path directoryFor(ClientLevel level) {
@@ -80,16 +77,16 @@ public final class DistantTerrain implements AutoCloseable {
     }
 
     public void blockChanged(BlockPos pos) {
-        enqueue(key(pos.getX() >> 4, pos.getZ() >> 4), (pos.getX() & 15) | (pos.getZ() & 15) << 4);
+        enqueue(key(pos.getX() >> 4, pos.getZ() >> 4), level.getSectionIndex(pos.getY()));
     }
 
-    private void enqueue(long k, int column) {
+    private void enqueue(long k, int section) {
         if (closed) return;
-        boolean edit = column >= 0;
-        // Never combine partial rows from two packet revisions.
+        boolean edit = section >= 0;
+        // Never combine partial sections from two packet revisions.
         if (scan != null && k == scanKey) {
             scan = null;
-            column = -1;
+            section = -1;
         }
         if (coloring != null && k == colorKey) discardColor();
         var bits = pending.get(k);
@@ -101,10 +98,10 @@ public final class DistantTerrain implements AutoCloseable {
             pending.pollLastEntry();
             dropped++;
         }
-        if (column < 0) bits = ALL;
+        if (section < 0) bits = ALL;
         else {
             if (bits == null) bits = new BitSet(256);
-            bits.set(column);
+            bits.set(section);
         }
         if (edit) pending.putFirst(k, bits);
         else pending.put(k, bits);
@@ -114,7 +111,8 @@ public final class DistantTerrain implements AutoCloseable {
     public boolean request(int chunkX, int chunkZ) { return archive.request(chunkX, chunkZ, false); }
     /** Request 16x16 chunks. Region coordinates are chunk coordinates shifted right by four. */
     public boolean requestRegion(int regionX, int regionZ) { return archive.request(regionX, regionZ, true); }
-    public void cancelRequests() {
+    void cancelRequests() {
+        if (surfaces!=null && models!=null) surfaces.reset(models);
         archive.cancelRequests();
         discardColor();
     }
@@ -137,25 +135,26 @@ public final class DistantTerrain implements AutoCloseable {
 
     private boolean publish(long key, DistantChunk snapshot, Sink sink, long deadline) {
         int x = x(key), z = z(key);
-        if (!models.color(snapshot, x, z, output, materials, deadline)) {
+        int[][] palette=models.color(snapshot,x,z,deadline);
+        if (palette==null) {
             colorKey = key;
             coloring = snapshot;
             return false;
         }
         coloring = null;
-        sink.chunk(x, z, output, materials, snapshot.spans, snapshot.meshFloor);
+        sink.chunk(x,z,snapshot,palette);
         return true;
     }
 
-    /** Soft 600 microsecond budget, including sink work. Check between column batches and new models. */
+    /** Soft 600 microsecond budget, including sink work. Check between section batches and new models. */
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
         long deadline = System.nanoTime() + SLICE_NANOS;
         if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
-            models = new DistantModels(level, local.distantOptics(), islands);
-            if (surfaces != null) surfaces.reset(models);
-            int radius = Math.min(36, Minecraft.getInstance().options.getEffectiveRenderDistance() + 3);
+            models = new DistantModels(level, local.distantOptics());
+            if (surfaces != null && !reload) surfaces.reset(models);
+            int radius = Minecraft.getInstance().options.getEffectiveRenderDistance() + 3;
             bootstrapX = (cameraX >> 4) - radius;
             bootstrapZ = (cameraZ >> 4) - radius;
             diameter = 2 * radius + 1;
@@ -188,18 +187,17 @@ public final class DistantTerrain implements AutoCloseable {
             if (scan == null) {
                 var changes = pending.pollFirstEntry().getValue();
                 scanKey = k;
-                scan = new DistantSurface(changes == ALL ? null : recent.get(k), changes, islands);
+                scan = new DistantChunk.Capture(changes == ALL ? null : recent.get(k), changes);
             }
             var current = models.capture(chunk, scan, deadline);
             if (current == null) return;
-            var surface = scan.shell;
             scan = null;
             var previous = recent.put(k, current);
             recentBytes += current.weight - (previous == null ? 0 : previous.weight);
-            while (recentBytes > (4 << 20) || recent.size() > 1024) {
+            while (recentBytes > (32 << 20)) {
                 recentBytes -= recent.pollFirstEntry().getValue().weight;
             }
-            archive.observed(k, current, surface);
+            archive.observed(k, current);
             if (surfaces != null) surfaces.invalidate(x(k),z(k));
             capturedCount++;
             if (!publish(k, current, sink, deadline)) return;

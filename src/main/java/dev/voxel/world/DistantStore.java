@@ -16,7 +16,7 @@ import java.util.zip.CheckedOutputStream;
 
 /** Only the archive worker performs disk access. Regions group 16x16 observed chunks. */
 final class DistantStore implements AutoCloseable {
-    private static final int MAGIC = 0x56444331; // VDC1
+    private static final int MAGIC = 0x56545331; // VTS1
     private static final int MAX_CACHE = 24 << 20;
     private final LinkedHashMap<Long, Region> cache = new LinkedHashMap<>(64, .75f, true);
     private final Path directory;
@@ -28,7 +28,7 @@ final class DistantStore implements AutoCloseable {
     long hits, writes, opened, saved, rejected;
 
     static Path directory(Path game, String world, long seed, String dimension, int minY, int height) {
-        return game.resolve("voxelrenderer/columns-v2")
+        return game.resolve("voxelrenderer/sections-v1")
                 .resolve(digest(world + '\0' + seed))
                 .resolve(digest(dimension + '\0' + minY + '\0' + height));
     }
@@ -86,31 +86,6 @@ final class DistantStore implements AutoCloseable {
             replace(region, slot(k), null);
             return null;
         }
-    }
-
-    SurfaceRecord getSurface(long k) throws IOException {
-        Region region = load(region(k));
-        byte[] frame = region.entries[slot(k)];
-        if (frame == null) return SurfaceRecord.EMPTY;
-        try {
-            return codec.decodeSurface(frame);
-        } catch (IOException malformed) {
-            rejected++;
-            replace(region, slot(k), null);
-            return SurfaceRecord.EMPTY;
-        }
-    }
-
-    void putSurface(long k, SurfaceRecord surface) throws IOException {
-        byte[] next = null;
-        if (surface != SurfaceRecord.EMPTY) {
-            try {
-                next = codec.encodeSurface(surface);
-            } catch (IOException overBudget) {
-                rejected++;
-            }
-        }
-        update(load(region(k)), k, next);
     }
 
     void put(long k, DistantChunk chunk) throws IOException {
@@ -194,7 +169,8 @@ final class DistantStore implements AutoCloseable {
     // Big endian: magic, rx, rz, count, sorted (u8 slot, i32 length, crc32c),
     // header crc32c, then independently compressed native chunks in slot order.
     private Region read(long id) throws IOException {
-        try (var file = new BufferedInputStream(Files.newInputStream(path(id)), 32768)) {
+        Path source = path(id);
+        try (var file = new BufferedInputStream(Files.newInputStream(source), 32768)) {
             var checksum = new CRC32C();
             var in = new DataInputStream(new CheckedInputStream(file, checksum));
             if (in.readInt() != MAGIC || in.readInt() != x(id) || in.readInt() != z(id)) {
@@ -203,7 +179,7 @@ final class DistantStore implements AutoCloseable {
             int count = in.readInt();
             if (count < 0 || count > 256) throw new StreamCorruptedException("Bad chunk count");
             int[] lengths = new int[256], checksums = new int[256];
-            long remaining = Files.size(path(id))-20L-count*9L;
+            long remaining = Files.size(source)-20L-count*9L;
             int last = -1;
             for (int i = 0; i < count; i++) {
                 int slot = in.readUnsignedByte(), len = in.readInt();

@@ -79,7 +79,7 @@ final class SurfaceModels {
                         return null;
                     }
                     var m = q.materialInfo();
-                    int address = (window.bytes-SurfaceWindow.HEADER-templateBytes-STRIDE)/4;
+                    int address = (window.bytes-templateBytes-STRIDE)/4;
                     list.add(new Face(address,face==6 ? 0 : 1<<face,
                             m.isTinted() ? m.tintIndex() : -1));
                     append(q,slot | kind<<15);
@@ -103,13 +103,17 @@ final class SurfaceModels {
         return new Style(material,faces,colors);
     }
 
-    void reset() {
-        nextCell = nextStyle = 0;
+    void begin() {
+        nextStyle=0;
+    }
+
+    void startSection(int first) {
+        nextCell=first;
         instances.clear();
     }
 
-    /** Resume on a palette or block boundary, publishing the whole chunk atomically. */
-    boolean build(int cx, int cz, SurfaceRecord record, long deadline) {
+    /** Resolve the palette once, then publish complete 16³ sections independently. */
+    boolean build(int cx, int cz, SurfaceRecord record, int end, long deadline) {
         if (table.length<record.names().length) table = new Style[record.names().length];
         while (nextStyle<record.names().length) {
             String name = record.names()[nextStyle];
@@ -117,14 +121,10 @@ final class SurfaceModels {
             if (style == null) {
                 styles.put(name,style=resolve(name));
             }
-            if (style == MISSING) {
-                instances.clear();
-                return true;
-            }
             table[nextStyle++] = style;
             if (System.nanoTime()>=deadline) return false;
         }
-        while (nextCell<record.cells().length) {
+        while (nextCell<end) {
             int i = nextCell++;
             int cell = record.cells()[i], visible = cell>>>24;
             int x = cell&15, z = (cell>>4)&15, y = cell<<12>>20;
@@ -132,7 +132,11 @@ final class SurfaceModels {
             if (x==15 && window.solid(cx+1,cz,z,y)) visible &= ~32;
             if (z==0 && window.solid(cx,cz-1,48+x,y)) visible &= ~4;
             if (z==15 && window.solid(cx,cz+1,32+x,y)) visible &= ~8;
-            var style = table[Short.toUnsignedInt(record.ids()[i])];
+            var style = table[record.ids()[i]];
+            if (style==MISSING) {
+                instances.clear();
+                return true;
+            }
             var state = style.material.state();
             if (visible==0 && state.isSolidRender()) continue;
             int offset = 0x88;

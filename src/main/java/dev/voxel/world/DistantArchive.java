@@ -11,17 +11,14 @@ import static dev.voxel.world.DistantStore.*;
 
 /** Non-blocking client bridge. No disk, model access or compression while holding the queue lock. */
 final class DistantArchive implements AutoCloseable {
-    // Reserve space for the next accepted record. The owner never waits for client-side draining.
-    private static final int HIGH_WATER = (4 << 20) - DistantChunk.MAX_WEIGHT;
+    // Bound the backlog in bytes. One variable-size record can cross this mark.
+    private static final int HIGH_WATER = 4 << 20;
     // One writer including across reconnects. A slow disk cannot accumulate unbounded sessions.
     private static final Executor IO = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(2), Thread.ofPlatform().daemon().name("Voxel distant cache").factory());
 
     private final LinkedHashMap<Long, BitSet> requests = new LinkedHashMap<>();
-    private record Observation(DistantChunk columns, SurfaceRecord surface) {
-        int weight() { return columns.weight + (surface == null ? 0 : surface.weight()); }
-    }
-    private final LinkedHashMap<Long, Observation> writes = new LinkedHashMap<>();
+    private final LinkedHashMap<Long, DistantChunk> writes = new LinkedHashMap<>();
     private final LinkedHashSet<Long> detailRequests = new LinkedHashSet<>();
     private final LinkedHashMap<Long, SurfaceRecord> details = new LinkedHashMap<>();
     private final boolean surfaces;
@@ -92,7 +89,7 @@ final class DistantArchive implements AutoCloseable {
         return failure != null || (writes.size() < 256 && writeBytes < HIGH_WATER);
     }
 
-    synchronized void observed(long k, DistantChunk chunk, SurfaceRecord surface) {
+    synchronized void observed(long k, DistantChunk chunk) {
         if (closing || failure != null) return;
         // A newer observation supersedes both queued and in-flight reads.
         if (active == k) active = Long.MIN_VALUE;
@@ -107,9 +104,8 @@ final class DistantArchive implements AutoCloseable {
         detailRequests.remove(k);
         var old = details.remove(k);
         if (old != null) detailBytes -= old.weight();
-        var observation = new Observation(chunk, surface);
-        var previous = writes.put(k, observation);
-        writeBytes += observation.weight() - (previous == null ? 0 : previous.weight());
+        var previous = writes.put(k, chunk);
+        writeBytes += chunk.weight - (previous == null ? 0 : previous.weight);
         notify();
     }
 
@@ -145,21 +141,18 @@ final class DistantArchive implements AutoCloseable {
     }
 
     private void run(Path directory) {
-        try (var store = new DistantStore(directory);
-             var shells = surfaces ? new DistantStore(directory.resolve("surfaces-v2")) : null) {
+        try (var store = new DistantStore(directory)) {
             boolean preferDetail = true;
             int consecutiveWrites = 0;
             long flushAt = System.nanoTime();
             while (true) {
                 if (System.nanoTime() - flushAt >= 0) {
                     store.flushDue();
-                    if (shells != null) shells.flushDue();
-                    rejected = store.rejected + (shells == null ? 0 : shells.rejected);
+                    rejected = store.rejected;
                     flushAt = System.nanoTime() + 40_000_000L;
                 }
-                Map.Entry<Long, Observation> write = null;
+                Map.Entry<Long, DistantChunk> write = null;
                 boolean detail = false;
-                SurfaceRecord surface = null;
                 long read = Long.MIN_VALUE;
                 DistantChunk snapshot = null;
                 synchronized (this) {
@@ -167,14 +160,13 @@ final class DistantArchive implements AutoCloseable {
                     boolean focus = !detailRequests.isEmpty() && detailBytes < HIGH_WATER;
                     if (!writes.isEmpty() && ((!room && !focus) || consecutiveWrites < 8)) {
                         write = writes.pollFirstEntry();
-                        writeBytes -= write.getValue().weight();
+                        writeBytes -= write.getValue().weight;
                         consecutiveWrites++;
                     } else if (focus && (preferDetail || !room)) {
                         detail = true;
                         preferDetail = false;
                         detailRead = read = detailRequests.removeFirst();
-                        var staged = writes.get(read);
-                        surface = staged == null ? null : staged.surface();
+                        snapshot = writes.get(read);
                         consecutiveWrites = 0;
                     } else if (room) {
                         preferDetail = true;
@@ -184,8 +176,7 @@ final class DistantArchive implements AutoCloseable {
                         bits.clear(slot);
                         if (bits.isEmpty()) requests.pollFirstEntry();
                         active = read = chunk(entry.getKey(), slot);
-                        var staged = writes.get(read);
-                        snapshot = staged == null ? null : staged.columns();
+                        snapshot = writes.get(read);
                         consecutiveWrites = 0;
                     } else if (closing) {
                         break;
@@ -195,10 +186,10 @@ final class DistantArchive implements AutoCloseable {
                     }
                 }
                 if (write != null) {
-                    store.put(write.getKey(), write.getValue().columns());
-                    if (shells != null) shells.putSurface(write.getKey(),write.getValue().surface());
+                    store.put(write.getKey(),write.getValue());
                 } else if (detail) {
-                    if (surface == null) surface = shells.getSurface(read);
+                    if (snapshot == null) snapshot = store.get(read);
+                    var surface = snapshot==null ? SurfaceRecord.EMPTY : SurfaceRecord.extract(snapshot);
                     synchronized (this) {
                         if (detailRead == read) {
                             details.put(read,surface);
@@ -217,7 +208,7 @@ final class DistantArchive implements AutoCloseable {
                     }
                 }
             }
-            rejected = store.rejected + (shells == null ? 0 : shells.rejected);
+            rejected = store.rejected;
         } catch (Exception e) {
             fail(e);
             return;

@@ -13,7 +13,7 @@ void main() {
     vec3 ray = normalize(pos-eyeDisplacement());
     float start = max(24.,deltaFar.w-24.);
     float finish = z>0. ? length(pos)+2. : 3072.;
-    TerrainHit hit = distantRay(eye,ray,start,finish,384);
+    TerrainHit hit = distantRay(eye,ray,start,finish,int(ceil(2.*finish))+1);
     if (hit.t<0.) return;
     if (z>0.) {
         transition *= 1.-smoothstep(.12,2.,abs(hit.t-length(pos)));

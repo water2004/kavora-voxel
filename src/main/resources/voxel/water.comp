@@ -45,9 +45,9 @@ vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,out float travel) {
         bvec2 axis = lessThanEqual(crossing,crossing.yx);
         crossing += vec2(axis)*inv;
         col += ivec2(axis)*stepDir;
-        int at = fineSlot(col>>4);
+        int at = terrainPage(col>>4);
         if (at<0) break;
-        uvec3 next = columnAt(ColumnPage(at,0,0.),col);
+        uvec3 next = skyProjection(at,col);
         if (columnKind(next)!=3 || abs(columnTop(next)-top)>.25) {
             travel = end;
             break;
@@ -146,9 +146,9 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     vec3 sun = vec3(0.);
     if (!inside && terrain.ring.z!=0 && geometry.y>.92 && (handoff>0. || wetRay.a<.999)) {
         ivec2 col = ivec2(floor(q.xz))+originFrame.xz;
-        int at = fineSlot(col>>4);
+        int at = terrainPage(col>>4);
         if (at>=0) {
-            water = columnAt(ColumnPage(at,0,0.),col);
+            water = skyProjection(at,col);
             float h = q.y+float(originFrame.y);
             if (columnKind(water)==3 && abs(columnTop(water)-h)<.21) {
                 vec3 L = mainLight();
@@ -156,7 +156,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
                 float vis = ridgeLight(q+.026*geometry,L,0.);
                 if (L.y>.04 && vis>0.) vis *= cloudLight(positionTime.xyz+pos,L,secondsNow,weather);
                 sun = flux*vis;
-                farBody = columnBody(water,false,ray,L,.92*airDiffuse(),sun,farPath);
+                farBody = columnBody(water,ray,L,.92*airDiffuse(),sun,farPath);
                 // Lose the raster bed before the interface when looking down.
                 vec3 end = pos+dir*farPath;
                 float bedRange = max(length(end.xz),abs(end.y))/max(48.,deltaFar.w);

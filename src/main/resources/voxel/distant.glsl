@@ -12,29 +12,12 @@ vec3 unpackTerrain(uint color) {
     return vec3((color>>11)&31u,(color>>5)&63u,color&31u) / vec3(31.,63.,31.);
 }
 
-bool columnWater(TerrainHit hit) {
-#ifndef SKY_BACKGROUND
-    if (inEnd) return !hit.lower && columnKind(hit.data)==3;
-#endif
-    return hit.lower ? int(hit.data.x)<0 : columnKind(hit.data)==3;
-}
+bool columnWater(TerrainHit hit) { return columnKind(hit.data)==3; }
 
-vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray, out Lab lab) {
+vec3 terrainAlbedo(TerrainHit hit,vec3 p,vec3 ray,out Lab lab) {
     lab=unpainted(hit.n);
-    float y = p.y+float(originFrame.y);
-    float depth = columnTop(hit.data)-y;
-#ifndef SKY_BACKGROUND
-    if (!inEnd)
-#endif
-    if (!hit.lower && columnKind(hit.data)==4 && abs(bitfieldExtract(int(hit.data.x),0,16))%9!=0
-            && (hit.n.y>.5 || y>floor(columnTop(hit.data)))) {
-        vec3 snow = unpackUnorm4x8(palette[0].boxes[0].x).rgb;
-        return snow*snow;
-    }
-    bool cliff = columnDrop(hit.data)==0. && depth>1.;
-    bool floorLayer = hit.lower || cliff;
-    vec3 base = unpackTerrain(floorLayer ? hit.data.y>>16 : hit.data.y);
-    uint id = floorLayer ? hit.materials>>16 : hit.materials&65535u;
+    vec3 base=unpackTerrain(hit.data.y);
+    uint id=hit.materials;
     if (id==0u) return base*base;
     // Tint was measured on the upward-facing sprite. Preserve it for
     // the grass overlay, with the original untinted dirt showing through.
@@ -44,19 +27,12 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray, out Lab lab) {
     float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));
     vec3 uv = fract(p-hit.n*.0005);
     int face = faceIndex(hit.n);
-    if (cliff && depth<2. && (palette[hit.materials&65535u].info.z&(1u<<27u))!=0u) {
-        // The blocks below a grass top can change before the sampled
-        // subsoil. Use the dirt face of the cap for the intervening metre.
-        id = hit.materials&65535u;
-        uv = face<4 ? uv.xzy : uv.zxy;
-        face = 0;
-    }
     vec4 texel = blockFace(id,face,uv,span,tint);
     lab=faceLab(id,face,uv,hit.n,ray,span);
     float coverage = smoothstep(.04,.6,texel.a);
     // At grazing angles most canopy footprints include alpha holes.
     // Preserve the mean colour measured on covered texels.
-    if (!hit.lower && columnKind(hit.data)==4) coverage *= .48*smoothstep(.32,.8,texel.a);
+    if (columnKind(hit.data)==4) coverage *= .48*smoothstep(.32,.8,texel.a);
     vec3 color = mix(base,texel.rgb,coverage);
     return color*color;
 }
@@ -68,69 +44,47 @@ vec3 terrainEmitter(uint materials,vec3 base) {
     return unpackUnorm4x8(palette[id].info.x).rgb*(level*lampGain(level));
 }
 
-// Two by two chunks always cover a radius of eight metres. Empty groups
-// reject the entire query with two words from the small header. The tag
-// and height still have to match before any old toroidal slot is used.
-uint lightRow(int chunkZ) {
-    int row = (chunkZ&63)>>1;
-    return terrain.lightRows[row>>1][row&1];
-}
-
+// Lights below ceilings are still present. Restrict the local query to
+// intersecting chunks, then reject by distance to each emitting cube.
 vec3 distantLights(vec3 p,vec3 n) {
-    ivec2 start = (ivec2(floor(p.xz))+originFrame.xz-8)>>4;
-    uint cols = (1u<<((start.x&63)>>1)) | (1u<<(((start.x+1)&63)>>1));
-    if (((lightRow(start.y)|lightRow(start.y+1))&cols)==0u) return vec3(0.);
-    float y = p.y+float(originFrame.y);
-    vec3 sum = vec3(0.);
+    ivec2 start=(ivec2(floor(p.xz))+originFrame.xz-8)>>4;
+    vec3 sum=vec3(0.);
     for (int i=0;i<4;i++) {
-        ivec2 chunk = start+ivec2(i&1,i>>1);
-        int at = fineSlot(chunk);
-        if (at<0) continue;
-        uint mask = terrain.pages[at+1].y>>16;
-        while (mask!=0u) {
-            int k = findLSB(mask);
-            mask &= mask-1u;
-            ivec2 tile = ivec2(4*(k&3),k&12);
-            vec2 offset = vec2(chunk*16+tile-originFrame.xz)-p.xz;
-            vec2 dist = max(vec2(0.),abs(offset+2.)-1.5);
-            if (dot(dist,dist)>=64.) continue;
-            for (int j=0;j<16;j++) {
-                ivec2 d = ivec2(j&3,j>>2);
-                int index = tile.x+d.x+16*(tile.y+d.y);
-                uvec3 c = columnAtIndex(at+FULL_HEADER,256,index);
-                if (columnKind(c)!=7) continue;
-                float top = columnTop(c);
-                float floorY = columnBase(c);
-                vec3 delta = vec3(offset+vec2(d)+.5,clamp(y,floorY,top)-y).xzy;
-                float r2 = dot(delta,delta);
-                if (r2>=64.) continue;
-                float inv = inversesqrt(.75+r2);
-                float cosine = .53+.47*max(0.,(dot(n,delta)+.5)*inv);
-                // Reject light crossing solid walls. Use the midpoint
-                // of the finite segment, omitting the emitting column.
-                if (r2>2.) {
-                    ivec2 middle = ivec2(floor(p.xz+.5*delta.xz))+originFrame.xz;
-                    int other = fineSlot(middle>>4);
-                    if (other>=0) {
-                        uvec3 wall = columnAt(ColumnPage(other,0,0.),middle);
-                        float middleY = y+.5*delta.y;
-                        float drop = columnDrop(wall);
-                        bool solid = columnKind(wall)>1 && columnKind(wall)!=7
-                                && blockerTop(wall)>middleY+.03
-                                && (columnBase(wall)<middleY || drop==0.
-                                    || (drop<NO_FLOOR && columnGround(wall)>middleY));
-                        if (solid) cosine *= columnKind(wall)==4 ? .56 : .16;
-                    }
+        ivec2 chunk=start+ivec2(i&1,i>>1);
+        int base=terrainPage(chunk);
+        if (base<0) continue;
+        int count=int(terrain.words[base+5]);
+        if (count==0) continue;
+        int list=base+int(terrain.words[base+6]);
+        for (int j=0;j<count;j++) {
+            int at=list+2*j;
+            int key=int(terrain.words[at]);
+            int side=1<<(key>>20);
+            ivec3 cell=ivec3(chunk.x*16+(key&15),bitfieldExtract(key,8,12),chunk.y*16+((key>>4)&15));
+            vec3 c=vec3(cell-originFrame.xyz);
+            vec3 delta=clamp(p,c+.5,c+float(side)-.5)-p;
+            float r2=dot(delta,delta);
+            if (r2>=64.) continue;
+            float inv=inversesqrt(.75+r2);
+            float cosine=.53+.47*max(0.,(dot(n,delta)+.5)*inv);
+            if (r2>2.) {
+                vec3 middle=p+.5*delta;
+                ivec3 point=ivec3(floor(middle))+originFrame.xyz;
+                int other=terrainPage(point.xz>>4);
+                if (other>=0) {
+                    Octant wall=octantAt(other,point,false);
+                    float y=middle.y+float(originFrame.y);
+                    if (wall.kind>1 && wall.kind!=7 && wall.kind!=3 && wall.low<=y && wall.high>y+.03)
+                        cosine*=wall.kind==4 ? .56 : .16;
                 }
-                float span = min(max(1.,top-floorY),2.25/inv);
-                float w = (1.-r2/64.)*inv;
-                vec3 flux = terrainEmitter(terrain.pages[at+FULL_MATERIALS+(index>>1)][index&1],unpackTerrain(c.y));
-                sum += (w*w*span)*cosine*flux;
             }
+            uint paint=terrain.words[at+1];
+            float w=(1.-r2/64.)*inv;
+            vec3 flux=terrainEmitter(paint>>16,unpackTerrain(paint));
+            sum+=(w*w*min(float(side),2.25/inv))*cosine*flux;
         }
     }
-    float peak = max(sum.r,max(sum.g,sum.b));
-    // Saturate dense cascades, including their hidden interior columns.
+    float peak=max(sum.r,max(sum.g,sum.b));
     return .68*sum/(1.+.37*peak);
 }
 
@@ -148,16 +102,12 @@ float columnAmbient(vec3 p,vec3 n) {
         float cosine = dot(vec2(d),n.xz);
         if (cosine<0.) continue;
         ivec2 col = origin+d;
-        ColumnPage page = pageAtLevel(col>>4,0);
-        if (page.base<0 || page.ceiling<=y) continue;
-        uvec3 c = columnAt(page,col);
-        float h = blockerTop(c)-y;
+        int page=terrainPage(col>>4);
+        if (page<0 || float(int(terrain.words[page+2]))<=y) continue;
+        Octant wall=octantAt(page,ivec3(col.x,int(floor(y)),col.y),false);
+        if (wall.kind<2 || wall.kind==3 || wall.kind==5 || wall.low>y+1.5) continue;
+        float h=wall.high-y;
         if (h<=0.) continue;
-        if (columnDrop(c)>.0 && columnBase(c)>y+1.5)
-            h = columnDrop(c)>=NO_FLOOR ? 0. : max(0.,columnGround(c)-y);
-#ifndef SKY_BACKGROUND
-        if (inEnd && islandSpans(c).w>y+1.5) continue;
-#endif
         float edge = .5+dot(.5-f,vec2(d));
         float w = h/(h+.23+2.1*edge);
         occlusion += w*(top ? .36 : .32+.23*cosine);
@@ -167,8 +117,8 @@ float columnAmbient(vec3 p,vec3 n) {
 
 // One shallow-water model for persistent terrain and for a bottom
 // beyond the screen and the local volume. It includes both water paths.
-vec3 columnBody(uvec3 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
-    float depth = lower ? 32. : max(.5,columnTop(data)-columnGround(data));
+vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
+    float depth = max(.5,columnTop(data)-columnGround(data));
     vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
     path = min(32.,depth/(-dir.y));
     vec3 bent = refractedSun(L);
@@ -211,13 +161,12 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 sun = directLight()*shadow;
     if (columnWater(hit)) {
         float path;
-        vec3 body = columnBody(hit.data,false,ray,light,ambient,sun,path);
+        vec3 body = columnBody(hit.data,ray,light,ambient,sun,path);
         return mix(body,environment(reflect(ray,n)).rgb,waterFresnel(saturate(dot(-ray,n))));
     }
     Lab lab;
     vec3 albedo = terrainAlbedo(hit,p,ray,lab);
-    vec4 span = islandSpans(hit.data);
-    if (hit.lower && span.y>span.z) ambient *= .78;
+    if (hit.overhead) ambient *= .78;
     if (hit.lod==0) ambient *= columnAmbient(p,n);
     if (lab.maps!=0u) {
         ambient*=lab.ao;
@@ -225,8 +174,8 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
         if (hasSpec(lab)) return distantFinish(lab,albedo,n,ray,light,ambient,sun,1.);
     }
     vec3 lit = albedo*(ambient+sun*cosine+.00038);
-    uint material = hit.lower ? hit.materials>>16 : hit.materials&32767u;
-    if (!hit.lower && columnKind(hit.data)==7)
+    uint material = hit.materials;
+    if (columnKind(hit.data)==7)
         lit += (vec3(.22)+3.*albedo)*terrainEmitter(material,sqrt(albedo));
     if (material!=0u && veinType(material,n)==3u) lit += veins(sqrt(albedo),true);
     return lit;
@@ -241,7 +190,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
 #endif
     vec3 L = mainLight();
     vec3 n = hit.n;
-    int type = hit.lower ? 2 : columnKind(hit.data);
+    int type = columnKind(hit.data);
     bool leaves = type==4;
     bool water = columnWater(hit);
     float cosine = max(dot(n,L),0.);
@@ -250,13 +199,11 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     float visibility = ridgeLight(p+.026*n,L,0.);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
-    float thickness = float(hit.data.z&65535u);
-    bool overhead = hit.lower && columnDrop(hit.data)>thickness;
-    float open = overhead ? .60 : leaves ? .71 : 1.;
+    float open = hit.overhead ? .60 : leaves ? .71 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
     if (water) {
         float path;
-        return columnBody(hit.data,hit.lower,ray,L,ambient,sun,path);
+        return columnBody(hit.data,ray,L,ambient,sun,path);
     }
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     if (hit.lod==0 && type!=7) ambient += distantLights(p,n);
@@ -329,7 +276,9 @@ float terrainFade(vec3 p, vec3 ray, float meters) {
     float horizontal = length(ray.xz);
     vec2 heading = ray.xz/max(horizontal,.0001);
     float valid = knownBeyond(p.xz,heading);
-    float fade = (1.-valid)*smoothstep(.1,.6,horizontal);
+    // Coverage is horizontal world distance. Scaling it by view angle
+    // exposes a straight chunk edge when looking down from high altitude.
+    float fade = 1.-valid;
     return max(fade,smoothstep(1550.,1920.,meters*horizontal));
 }
 

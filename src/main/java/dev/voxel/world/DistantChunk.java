@@ -1,172 +1,112 @@
 package dev.voxel.world;
 
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.io.*;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
-import java.util.zip.DataFormatException;
-import java.util.zip.Deflater;
-import java.util.zip.Inflater;
+import java.util.zip.*;
+import net.minecraft.world.level.chunk.LevelChunk;
 
-/** Immutable after publication. Only strings and primitive data ever reach the storage thread. */
+/** The disk, mesh and ray paths share exactly one snapshot, without atlas indices. */
 final class DistantChunk {
-    static final int MAX_RAW = 256 * 1024;
-    // Upper bound for a decoded record, including up to 512 material names.
-    static final int MAX_WEIGHT = 3240 + 2 * MAX_RAW + 72 * 512;
-    final int[] words;          // Same geometry as DistantColumns, Y = two 16-bit dictionary indices.
-    final String[] materials;   // Entry zero means no surface. No transient model IDs or atlas colors.
-    final int[] spans;         // Overworld thickness/drop or the End island air cuts.
-    final int meshFloor;
+    final int minSection;
+    final TerrainSection[] sections;
     final int weight;
-
-    private DistantChunk(int[] words, String[] materials, int[] spans, int meshFloor) {
-        this.meshFloor = meshFloor;
-        this.spans = spans;
-        this.words = words;
-        this.materials = materials;
-        int size = 3240;
-        for (int i = 1; i < materials.length; i++) size += 72 + 2 * materials[i].length();
-        weight = size;
+    DistantChunk(int minSection,TerrainSection[] sections) {
+        this.minSection=minSection;
+        this.sections=sections;
+        int bytes=56+8*sections.length;
+        for (var s : sections) if (s!=null) bytes+=s.weight;
+        weight=bytes;
     }
 
-    static final class Builder {
-        private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
-        private final int[] words = new int[DistantColumns.WORDS];
-        private final int[] spans = new int[256];
+    static final class Capture {
+        private final DistantChunk previous;
+        private final BitSet edits;
+        private final LinkedHashMap<String,Integer> dictionary=new LinkedHashMap<>();
+        private final TerrainSection.Builder builder=new TerrainSection.Builder();
+        private TerrainSection[] sections;
+        private int cursor, cell;
 
-        private int id(String name) {
-            if (name == null) return 0;
-            var found = dictionary.get(name);
-            if (found != null) return found;
-            int next = dictionary.size() + 1;
-            dictionary.put(name, next);
-            return next;
+        Capture(DistantChunk previous, BitSet edits) {
+            this.previous=previous;
+            this.edits=edits;
         }
 
-        void set(int index, int shape, int span, String top, String lower) {
-            spans[index] = span;
-            words[2 * index] = shape;
-            words[2 * index + 1] = id(top) | id(lower) << 16;
-        }
-
-        void copy(int index, DistantChunk old) {
-            int pair = old.words[2 * index + 1];
-            set(index, old.words[2 * index], old.spans[index], old.materials[pair & 65535], old.materials[pair >>> 16]);
-        }
-
-        DistantChunk finish(int meshFloor) {
-            String[] names = new String[dictionary.size() + 1];
-            dictionary.forEach((name, i) -> names[i] = name);
-            return new DistantChunk(words, names, spans, meshFloor);
+        // Resume at a horizontal slice boundary. The caller invalidates a
+        // partial capture if another packet modifies the same chunk.
+        DistantChunk advance(LevelChunk chunk,DistantModels models,long deadline) {
+            int base=chunk.getMinY()>>4;
+            if (sections==null) sections=new TerrainSection[chunk.getSections().length];
+            for (; cursor<sections.length; cursor++) {
+                if (previous!=null && !edits.get(cursor)) {
+                    sections[cursor]=previous.sections[cursor];
+                    continue;
+                }
+                var source=chunk.getSection(cursor);
+                if (source.hasOnlyAir()) continue;
+                for (; cell<4096; cell++) {
+                    if ((cell&255)==0 && System.nanoTime()>=deadline) return null;
+                    int x=cell&15, z=(cell>>4)&15, y=cell>>8;
+                    var state=source.getBlockState(x,y,z);
+                    if (state.isAir()) {
+                        builder.cells[cell]=0;
+                        continue;
+                    }
+                    String name=models.surfaceName(state,x,(base+cursor)*16+y,z);
+                    Integer id=dictionary.get(name);
+                    if (id==null) {
+                        id=dictionary.size()+1;
+                        builder.flags[id]=models.flags(state);
+                        dictionary.put(name,id);
+                    }
+                    builder.cells[cell]=id;
+                }
+                if (!dictionary.isEmpty()) {
+                    String[] names=new String[dictionary.size()+1];
+                    dictionary.forEach((name,i)->names[i]=name);
+                    sections[cursor]=builder.build(names);
+                }
+                cell=0;
+                dictionary.clear();
+            }
+            return new DistantChunk(base,sections);
         }
     }
 
-    /** One bounded codec per archive owner. The zlib frame covers exactly one chunk. */
     static final class Codec implements AutoCloseable {
-        static final int MAX_COMPRESSED = 64 * 1024;
-        private final ByteBuffer raw = ByteBuffer.allocate(MAX_RAW);
-        private final byte[] compressed = new byte[MAX_COMPRESSED];
-        private final Deflater compressor = new Deflater(Deflater.BEST_SPEED);
-        private final Inflater decoder = new Inflater();
+        private final Deflater compressor=new Deflater(Deflater.BEST_SPEED);
+        private final Inflater decoder=new Inflater();
 
         byte[] encode(DistantChunk chunk) throws IOException {
-            raw.clear().putInt(chunk.meshFloor).putShort((short) (chunk.materials.length - 1));
-            for (int i = 1; i < chunk.materials.length; i++) {
-                byte[] name = chunk.materials[i].getBytes(StandardCharsets.UTF_8);
-                if (name.length > 1024 || name.length + 2 + (DistantColumns.WORDS + chunk.spans.length) * 4 > raw.remaining()) {
-                    throw new IOException("Material dictionary exceeds record budget");
+            compressor.reset();
+            var bytes=new ByteArrayOutputStream();
+            try (var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes,compressor)))) {
+                out.writeInt(chunk.minSection);
+                out.writeShort(chunk.sections.length);
+                for (var s : chunk.sections) {
+                    out.writeBoolean(s!=null);
+                    if (s!=null) s.write(out);
                 }
-                raw.putShort((short) name.length).put(name);
             }
-            // Planar layout lets flat terrain compress without interleaved palette noise.
-            for (int j = 0; j <= 1; j++) {
-                for (int i = j; i < chunk.words.length; i += 2) raw.putInt(chunk.words[i]);
-            }
-            for (int span : chunk.spans) raw.putInt(span);
-            return compress();
-        }
-
-        // Surface payloads depend on exposed geometry, unlike the fixed
-        // column layout. Stream them without imposing column record limits.
-        byte[] encodeSurface(SurfaceRecord surface) throws IOException {
-            compressor.reset();
-            var encoded = new java.io.ByteArrayOutputStream();
-            try (var out = new java.io.DataOutputStream(new java.util.zip.DeflaterOutputStream(encoded, compressor))) {
-                surface.write(out);
-            }
-            return encoded.toByteArray();
-        }
-
-        private byte[] compress() throws IOException {
-            compressor.reset();
-            compressor.setInput(raw.array(), 0, raw.position());
-            compressor.finish();
-            int size = compressor.deflate(compressed);
-            if (!compressor.finished()) throw new IOException("Compressed column record exceeds 64 KiB");
-            return Arrays.copyOf(compressed, size);
-        }
-
-        private ByteBuffer inflate(byte[] frame) throws IOException {
-            decoder.reset();
-            decoder.setInput(frame);
-            int len;
-            try {
-                len = decoder.inflate(raw.array());
-            } catch (DataFormatException e) {
-                throw new IOException("Invalid terrain frame", e);
-            }
-            if (!decoder.finished() || decoder.getRemaining() != 0) {
-                throw new IOException("Invalid terrain frame size");
-            }
-            return raw.clear().limit(len);
-        }
-
-        SurfaceRecord decodeSurface(byte[] frame) throws IOException {
-            decoder.reset();
-            try (var in = new java.io.DataInputStream(new java.io.BufferedInputStream(
-                    new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(frame),decoder)))) {
-                SurfaceRecord result = SurfaceRecord.read(in);
-                if (in.read() != -1 || decoder.getBytesRead() != frame.length)
-                    throw new IOException("Trailing surface data");
-                return result;
-            }
+            return bytes.toByteArray();
         }
 
         DistantChunk decode(byte[] frame) throws IOException {
-            if (inflate(frame).remaining() < 6 + 4 * DistantColumns.WORDS)
-                throw new IOException("Truncated terrain record");
-            int meshFloor = raw.getInt();
-            int count = Short.toUnsignedInt(raw.getShort());
-            if (count > 512) throw new IOException("Invalid material count");
-            String[] names = new String[count + 1];
-            for (int i = 1; i <= count; i++) {
-                if (raw.remaining() < 2) throw new IOException("Truncated material table");
-                int size = Short.toUnsignedInt(raw.getShort());
-                if (size == 0 || size > 1024 || size > raw.remaining()) throw new IOException("Bad material name");
-                names[i] = new String(raw.array(), raw.position(), size, StandardCharsets.UTF_8);
-                raw.position(raw.position() + size);
+            decoder.reset();
+            var bytes=new ByteArrayInputStream(frame);
+            try (var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(bytes,decoder)))) {
+                int base=in.readInt(), n=in.readUnsignedShort();
+                // Minecraft's packed BlockPos has 12 signed Y bits.
+                if (base< -128 || base>=128 || n==0 || n>128-base) throw new IOException("Bad section range");
+                var sections=new TerrainSection[n];
+                for (int i=0; i<n; i++) if (in.readBoolean()) sections[i]=TerrainSection.read(in);
+                if (in.read()!=-1 || !decoder.finished() || decoder.getBytesRead()!=frame.length)
+                    throw new IOException("Invalid terrain frame length");
+                return new DistantChunk(base,sections);
             }
-            int tail = raw.remaining() - DistantColumns.WORDS * 4;
-            if (tail != 256 * Integer.BYTES) throw new IOException("Invalid column count");
-            int[] words = new int[DistantColumns.WORDS];
-            for (int i = 0; i < words.length; i += 2) words[i] = raw.getInt();
-            for (int i = 0; i < words.length; i += 2) {
-                int pair = raw.getInt();
-                int kind = DistantColumns.kind(words[i]);
-                if (kind == DistantColumns.UNKNOWN || (pair & 65535) > count || (pair >>> 16) > count
-                        || (kind == DistantColumns.EMPTY ? pair != 0 : (pair & 65535) == 0)) {
-                    throw new IOException("Invalid column references");
-                }
-                words[i + 1] = pair;
-            }
-            int[] spans = new int[256];
-            for (int i = 0; i < spans.length; i++) spans[i] = raw.getInt();
-            return new DistantChunk(words, names, spans, meshFloor);
         }
 
-        @Override
-        public void close() {
+        @Override public void close() {
             compressor.end();
             decoder.end();
         }

@@ -25,7 +25,6 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 
@@ -33,10 +32,10 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 
-import static dev.voxel.world.DistantColumns.*;
+import static dev.voxel.world.TerrainSection.*;
 
 /** One baked-model epoch. Stored block properties and biome names survive atlas repacks. */
-final class DistantModels implements DistantSurface.Source {
+final class DistantModels {
     private record Style(int fixed, int slot, int abgr, BlockState state, Biome biome, BlockTintSource tint) {
         static Style constant(int color, int slot) { return new Style(color, slot, 0, null, null, null); }
     }
@@ -46,72 +45,39 @@ final class DistantModels implements DistantSurface.Source {
     private final Long2ObjectLinkedOpenHashMap<String> names = new Long2ObjectLinkedOpenHashMap<>();
     private final LinkedHashMap<String, Style> styles = new LinkedHashMap<>(256, .75f, true);
     private final TintView view = new TintView();
-    private final Style[] table = new Style[513];
-    private final int[] colors = new int[513];
-    private int nextStyle = 1;
-    private final int[] slots = new int[513];
+    private int nextSection, nextStyle=1;
+    private int[][] resolved=new int[0][];
     final BlockOptics optics;
     private final OpticalPalette palette;
     private LevelChunk chunk;
-    private final boolean islands;
 
-    DistantModels(ClientLevel level, BlockOptics optics, boolean islands) {
-        this.islands = islands;
+    DistantModels(ClientLevel level, BlockOptics optics) {
         this.optics = optics;
         this.palette = optics.palette;
         biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
     }
 
-    DistantChunk capture(LevelChunk chunk, DistantSurface task, long deadline) {
-        this.chunk = chunk;
+    DistantChunk capture(LevelChunk chunk, DistantChunk.Capture task, long deadline) {
+        this.chunk=chunk;
         try {
-            if (task.columns == null) task.columns = task.advance(this, deadline);
-            if (task.columns != null && !islands && DistantTerrain.SURFACES) {
-                if (task.builder == null) task.builder = new SurfaceRecord.Builder();
-                task.shell = task.builder.advance(this,task.columns,deadline);
-                if (task.shell == null) return null;
-            }
-            return task.columns;
+            return task.advance(chunk,this,deadline);
         } finally {
-            this.chunk = null;
+            this.chunk=null;
         }
     }
 
-    public int minY() { return chunk.getMinY(); }
-
-    public int top(int x, int z) {
-        // 26.3 transmits WORLD_SURFACE. OCEAN_FLOOR is not sent to clients.
-        return chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-    }
-
-    BlockState state(int x, int y, int z) {
-        var section = chunk.getSection(chunk.getSectionIndex(y));
-        return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x, y & 15, z);
-    }
-
-    public boolean solid(int x, int y, int z) {
-        BlockState s = state(x, y, z);
-        return s.isSolidRender() || (!s.isAir() && shapes.computeIfAbsent(s, this::code) >> 4 == SOLID);
-    }
-
-    public int sample(int x, int y, int z) {
-        BlockState s = state(x, y, z);
-        if (s.isAir()) return 0;
-        return shapes.computeIfAbsent(s, this::code);
-    }
-
-    private int code(BlockState state) {
-        int type = classify(state);
-        return islands && type != 0 ? type | (Block.getId(state) << 8) : type;
+    int flags(BlockState state) {
+        return shapes.computeIfAbsent(state, s -> classify(s) | (s.isSolidRender() ? OPAQUE : 0)
+                | (s.is(Blocks.WATER) || s.is(Blocks.LAVA) ? FLUID : 0));
     }
 
     private static int classify(BlockState state) {
         int kind = BlockOptics.describe(state) >>> 24;
         if (kind == WATER || state.is(Blocks.LAVA)) {
-            return (kind == WATER ? WATER : DistantSurface.LAVA) << 4
+            return (kind == WATER ? WATER : EMISSIVE) << 4
                     | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
         }
-        if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return DistantSurface.SNOW << 4 | 9;
+        if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return SOLID << 4 | 9;
         if (state.getLightEmission() >= 8) return EMISSIVE << 4 | 9;
         if (kind == BlockOptics.AIR) return 0;
         if (state.is(Blocks.SNOW) || kind >= 8) kind = PARTIAL;
@@ -121,13 +87,7 @@ final class DistantModels implements DistantSurface.Source {
             var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             if (!shape.isEmpty()) height = Math.clamp(Math.round(shape.max(Direction.Axis.Y) * 9), 1, 9);
         }
-        return (state.is(Blocks.SNOW) ? DistantSurface.SNOW : kind) << 4 | height;
-    }
-
-    public String material(int x, int y, int z) {
-        BlockState state = state(x, y, z);
-        if ((sample(x, y, z) >> 4 & 15) == WATER) state = Blocks.WATER.defaultBlockState();
-        return surfaceName(state,x,y,z);
+        return kind << 4 | height;
     }
 
     String surfaceName(BlockState state, int x, int y, int z) {
@@ -142,38 +102,32 @@ final class DistantModels implements DistantSurface.Source {
         return key;
     }
 
-    void discard() { nextStyle = 1; }
+    void discard() { nextStyle=1; nextSection=0; }
 
-    /** Defer remaining model work on high-diversity chunks until the next frame. */
-    boolean color(DistantChunk snapshot, int cx, int cz, int[] dst, int[] materials, long deadline) {
-        while (nextStyle < snapshot.materials.length) {
-            int i = nextStyle++;
-            String name = snapshot.materials[i];
-            Style style = styles.get(name);
-            table[i] = style == null ? remember(name, resolve(name)) : style;
-            colors[i] = table[i].fixed;
-            slots[i] = table[i].slot;
-            if (style == null && System.nanoTime() - deadline >= 0) return false;
+    // The persistent states include biomes, never baked atlas addresses.
+    // Resolve the section palette once for all levels of its tree.
+    int[][] color(DistantChunk snapshot,int cx,int cz,long deadline) {
+        if (resolved.length<snapshot.sections.length) resolved=new int[snapshot.sections.length][];
+        for (; nextSection<snapshot.sections.length; nextSection++) {
+            var section=snapshot.sections[nextSection];
+            if (section==null) continue;
+            int[] entries=resolved[nextSection];
+            if (entries==null || entries.length<section.names.length)
+                entries=resolved[nextSection]=new int[section.names.length];
+            while (nextStyle<section.names.length) {
+                int i=nextStyle++;
+                String name=section.names[i];
+                Style style=styles.get(name);
+                if (style==null) style=remember(name,resolve(name));
+                int y=(snapshot.minSection+nextSection)*16+8;
+                int rgb=style.fixed>=0 ? style.fixed : rgb565(style,cx*16+8,y,cz*16+8);
+                entries[i]=rgb | style.slot<<16;
+                if (System.nanoTime()>=deadline) return null;
+            }
+            nextStyle=1;
         }
         discard();
-        for (int i = 0; i < WORDS; i += 2) {
-            int geometry = snapshot.words[i], pair = snapshot.words[i + 1];
-            int top = colors[pair & 65535], lower = colors[pair >>> 16];
-            if ((top | lower) < 0) {
-                int x = 16 * cx + (i >> 1 & 15), z = 16 * cz + (i >> 5);
-                int height = ninths(geometry, islands);
-                int y = Math.ceilDiv(height, 9) - 1;
-                int drop = drop(snapshot.spans[i >> 1]);
-                int lowerY = islands ? islandLower(geometry) : y - (drop == 0 ? 2 : drop);
-                int surfaceY = kind(geometry) == LEAVES && height % 9 != 0 ? y - 1 : y;
-                if (top < 0) top = rgb565(table[pair & 65535], x, surfaceY, z);
-                if (lower < 0) lower = rgb565(table[pair >>> 16], x, lowerY, z);
-            }
-            dst[i] = geometry;
-            dst[i + 1] = top | lower << 16;
-            materials[i>>1] = slots[pair & 65535] | slots[pair >>> 16] << 16;
-        }
-        return true;
+        return resolved;
     }
 
     record Material(BlockState state, Biome biome) {}
@@ -255,7 +209,7 @@ final class DistantModels implements DistantSurface.Source {
 
     private int rgb565(Style s, int x, int y, int z) {
         int tint = 0xffffff;
-        if (s.state == Blocks.WATER.defaultBlockState()) {
+        if (s.state.is(Blocks.WATER)) {
             tint = s.biome.getWaterColor();
         } else if (s.tint != null) {
             view.biome = s.biome;

@@ -65,23 +65,23 @@ public final class HybridCompute implements AutoCloseable {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
     }
 
-    public HybridCompute(GpuDevice gpu, int localBytes, int distantBytes, boolean horizon) throws IOException {
+    public HybridCompute(GpuDevice gpu, int localBytes, boolean horizon) throws IOException {
         device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
         encoder = device.createCommandEncoder();
         this.localBytes = localBytes;
         this.horizon = horizon;
-        surfaceOffset = localBytes + distantBytes;
-        // Budget independent of sprite resolution and quad counts.
-        // Default to the existing combined world allocation.
         try (var stack = MemoryStack.stackPush()) {
             var props = VkPhysicalDeviceProperties.calloc(stack);
             vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(),props);
             long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
-            long budget = Long.getLong("voxel.surfaceMiB",(long)Math.ceilDiv(surfaceOffset,1<<20));
-            long requested = Math.min(Math.max(0,budget),Math.ceilDiv(range,1L<<20))<<20;
             long allocation = device.getDeviceInfo().limits().maxMemoryAllocationSize();
-            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES)-surfaceOffset;
-            long capacity = Math.min(requested,Math.min(range,space)) & ~255L;
+            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES)-localBytes;
+            long terrain = Long.getLong("voxel.terrainMiB",128L);
+            long pages = horizon ? Math.clamp(terrain,2L,Math.ceilDiv(range,1L<<20))<<20 : 256L;
+            surfaceOffset = localBytes+(int)(Math.min(pages,Math.min(range,space-256)) & ~255L);
+            long budget = Long.getLong("voxel.surfaceMiB",Math.ceilDiv(localBytes+(surfaceOffset-localBytes)/2L,1L<<20));
+            long requested = Math.min(Math.max(0,budget),Math.ceilDiv(range,1L<<20))<<20;
+            long capacity = Math.min(requested,Math.min(range,space-(surfaceOffset-localBytes))) & ~255L;
             // Keep a legal descriptor even when no page can be placed.
             worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES && capacity>=DistantTerrain.MIN_SURFACE_BYTES
                     ? (int)capacity : 256);
@@ -169,6 +169,7 @@ public final class HybridCompute implements AutoCloseable {
         distantDirty = true;
     }
 
+    public int distantBytes() { return surfaceOffset-localBytes; }
     public int surfaceBytes() { return worldBytes-surfaceOffset; }
 
     public void uploadSurface(int offset, ByteBuffer data) {
@@ -188,7 +189,7 @@ public final class HybridCompute implements AutoCloseable {
             // streaming slice. A template can also reclaim a high group.
             // Order only intersecting transfer writes, leaving disjoint
             // copies free to execute concurrently.
-            if (upload.offset>=surfaceOffset) {
+            if (upload.offset>=localBytes) {
                 int end=upload.offset+upload.size;
                 var prior=surfaceWrites.lowerEntry(end);
                 if (prior!=null && prior.getValue()>upload.offset) {

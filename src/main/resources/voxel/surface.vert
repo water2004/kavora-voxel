@@ -14,8 +14,6 @@ layout(std140,binding=3) uniform Camera {
     ivec4 sizeFlags;
 };
 layout(std430,binding=84) readonly buffer Surface {
-    uint floors[32768];
-    uint peaks[2048];
     uint words[];
 
 };
@@ -26,7 +24,7 @@ layout(location=3) flat out vec4 bounds;
 layout(location=2) out vec3 relative;
 
 void main() {
-    int base = (gl_InstanceIndex>>8)*2;
+    int base = int(words[0])+(gl_InstanceIndex>>8)*2;
     uint batch = words[base+1];
     int i = gl_InstanceIndex&255;
     if (i>int(batch>>24)) {

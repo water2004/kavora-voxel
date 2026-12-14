@@ -1,6 +1,6 @@
 #ifndef VOXEL_RIDGE
 #define VOXEL_RIDGE
-#include "columns.glsl"
+#include "terrain_tree.glsl"
 
 // The 26.3 directional light moves in XY. The cache stores the upper
 // blocker defining the shadow at the lit X edge of each 1, 2 or 4 m cell.
@@ -13,10 +13,7 @@ ivec2 marginAt(ivec2 c) {
 float blockerTop(uvec3 data) {
     int material = columnKind(data);
     if (material<=1) return -32768.;
-    if (material==3 || material==5) {
-        float drop = columnDrop(data);
-        return drop>=NO_FLOOR ? -32768. : columnGround(data);
-    }
+    if (material==3 || material==5) return columnGround(data);
     return columnTop(data);
 }
 

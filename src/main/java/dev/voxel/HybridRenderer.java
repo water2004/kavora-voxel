@@ -122,7 +122,7 @@ public final class HybridRenderer {
                 return;
             }
             try {
-                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.BYTES, DistantWindow.ENABLED);
+                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.ENABLED);
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
                 LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
@@ -230,7 +230,7 @@ public final class HybridRenderer {
                 if (DistantWindow.ENABLED) DistantWindow.invalidate(compute::uploadDistant);
             } else if (distant == null && DistantWindow.ENABLED) {
                 distant = new DistantTerrain(level, islands, compute::uploadSurface,compute.surfaceBytes());
-                horizon = new DistantWindow(distant, compute::uploadDistant);
+                horizon = new DistantWindow(distant, compute::uploadDistant, compute.distantBytes());
                 archiveWarning = false;
             }
             world = new VoxelWorld(distant);
@@ -251,7 +251,7 @@ public final class HybridRenderer {
         int surfaceInstances = 0;
         compute.beginDistantUpdate();
         if (horizon != null) {
-            horizon.update(world, block.getX(), block.getY(), block.getZ(), current);
+            horizon.update(world, block.getX(), block.getY(), block.getZ(), target.height, current);
             var surfaces = distant.surfaces();
             if (surfaces != null) {
                 surfaces.update(block.getX(),block.getY(),block.getZ(),target.height,terrainRadius,current);
