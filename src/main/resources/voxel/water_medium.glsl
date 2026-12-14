@@ -22,4 +22,19 @@ float waterBeam(vec3 light,vec3 below) {
     return max(0.,light.y)*(1.-waterFresnel(light.y))/below.y;
 }
 
+// Flat-interface limit of the bent beam, also used for distant beds.
+vec3 waterBeamThrough(vec3 air,vec3 bent,float path) {
+    return exp(-WATER_EXTINCTION*path)*waterBeam(air,bent);
+}
+
+// Integrate in-scatter along the view path. The illuminating path also
+// grows with depth. The same source function applies to raster and LOD.
+vec3 waterScatter(vec3 dir,float reach,vec3 dome,vec3 local,vec3 sun,vec3 air) {
+    vec3 bent = refractedSun(air);
+    float cosine = clamp(dot(bent,dir),-1.,1.);
+    float phase = .84*pow(1.16-.8*cosine,-1.5);
+    float ratio = 1.+max(-dir.y,0.)*1.24;
+    vec3 integral = (1.-exp(-WATER_EXTINCTION*reach*ratio))/(ratio*WATER_EXTINCTION);
+    return WATER_SCATTERING*integral*(.23*dome+.33*local+sun*(.25*phase*waterBeam(air,bent)));
+}
 #endif

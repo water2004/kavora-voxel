@@ -167,12 +167,14 @@ float columnAmbient(vec3 p,vec3 n) {
 // beyond the screen and the local volume. It includes both water paths.
 vec3 columnBody(uvec2 data,bool lower,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
     float depth = lower ? 32. : max(.5,columnTop(data)-columnGround(data));
-    path = min(32.,depth*inversesqrt(1.-WATER_ETA*WATER_ETA*(1.-ray.y*ray.y)));
-    vec3 trans = exp(-WATER_EXTINCTION*path);
-    vec3 incident = exp(-WATER_EXTINCTION*(depth*1.24));
-    vec3 scatter = (ambient+.5*sun*L.y)*vec3(.004,.02,.018);
+    vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
+    path = min(32.,depth/(-dir.y));
+    vec3 bent = refractedSun(L);
+    vec3 incident = ambient*exp(-WATER_EXTINCTION*(depth*1.24));
+    incident += sun*bent.y*waterBeamThrough(L,bent,depth/bent.y);
     vec3 bottom = unpackTerrain(data.y>>16);
-    return mix(scatter,incident*bottom*bottom*(ambient+sun*L.y),trans);
+    return bottom*bottom*incident*exp(-WATER_EXTINCTION*path)
+        + waterScatter(dir,path,ambient,vec3(0.),sun,L);
 }
 
 #ifndef SKY_BACKGROUND

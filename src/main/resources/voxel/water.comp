@@ -8,28 +8,71 @@
 #include "reflection.glsl"
 #include "glass.glsl"
 
-// Single scattering inside the water, separate from camera-path air.
-// Scattering is nearly neutral. Colour develops over the light and view
-// paths. An extra exponent accounts for the incident path to the surface.
-vec3 waterSource(vec3 at,vec3 dir,float reach,float open) {
+// Keep both attenuated radiance and in-scattering on the same path.
+// Blending depths before Beer's law makes an unstable intermediate bed.
+vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open) {
     ivec3 cell = ivec3(floor(at+vec3(0.,.4,0.)));
     ivec3 q = cell-gridBase();
-    vec3 n = vec3(0.,1.,0.);
     vec3 sunlight = mainLight();
-    vec3 sunInWater = refractedSun(sunlight);
-    float cosine = clamp(dot(sunInWater,dir),-1.,1.);
-    // Henyey-Greenstein g = 0.4, omitting 1/(4 pi).
-    float phase = .84*pow(1.16-.8*cosine,-1.5);
     vec3 visibility = vec3(open*open);
-    if (inGrid(q)) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,gridCoverage(q));
-    vec3 beam = directLight();
-    // Refractive compression of solid angle and loss at grazing incidence.
-    vec3 sun = beam*visibility*(.25*phase*waterBeam(sunlight,sunInWater));
-    vec3 dome = irradianceAt(cell,n,open)*.23;
-    vec3 local = lampEstimate(cell,voxel(cell))*.33;
-    float ratio = 1.+max(-dir.y,0.)*1.24;
-    vec3 integral = (1.-exp(-WATER_EXTINCTION*reach*ratio))/(ratio*WATER_EXTINCTION);
-    return WATER_SCATTERING*integral*(dome+local+sun);
+    float grid = gridCoverage(q);
+    if (grid<1. && terrestrial) {
+        visibility *= ridgeLight(at+.026*vec3(0,1,0),sunlight,0.);
+        if (sunlight.y>.04) visibility *= cloudLight(positionTime.xyz+at-eye,sunlight,secondsNow,weather);
+    }
+    if (grid>0.) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,grid);
+    vec3 dome = irradianceAt(cell,vec3(0.,1.,0.),open);
+    vec3 local = lampEstimate(cell,voxel(cell))*coverage(at);
+    return bottom*exp(-WATER_EXTINCTION*reach)
+        + waterScatter(dir,reach,dome,local,directLight()*visibility,sunlight);
+}
+
+// Lookup by the refracted footprint, not the block under the entry point.
+// Walk the height field only for unresolved rays. A tilted interface
+// still has at most ceil(32*sqrt(2))+1 cells on a 32 m path.
+vec3 columnRefraction(vec3 q,vec3 dir,uvec2 data,vec3 sun,out float travel) {
+    ivec2 col = ivec2(floor(q.xz))+originFrame.xz;
+    ivec2 stepDir = mix(ivec2(-1),ivec2(1),greaterThanEqual(dir.xz,vec2(0.)));
+    vec2 inv = 1./max(abs(dir.xz),vec2(1e-7));
+    vec2 crossing = mix(fract(q.xz),1.-fract(q.xz),greaterThanEqual(dir.xz,vec2(0.)))*inv;
+    float top = q.y+float(originFrame.y), enter = 0.;
+    travel = 32.;
+    for (int i=0;i<47;i++) {
+        float end = min(crossing.x,crossing.y);
+        float depth = max(.05,top-columnGround(data));
+        travel = clamp(depth/max(.01,-dir.y),enter,32.);
+        if (travel<=end) break;
+        bvec2 axis = lessThanEqual(crossing,crossing.yx);
+        crossing += vec2(axis)*inv;
+        col += ivec2(axis)*stepDir;
+        int at = fineSlot(col>>4);
+        if (at<0) break;
+        uvec2 next = columnAt(ColumnPage(at,0,0.),col);
+        if (columnKind(next)!=3 || abs(columnTop(next)-top)>.25) {
+            travel = end;
+            break;
+        }
+        enter = end;
+        data = next;
+    }
+    float depth = -dir.y*travel;
+    vec3 light = mainLight();
+    vec3 bent = refractedSun(light);
+    vec3 incident = .92*airDiffuse()*exp(-WATER_EXTINCTION*(1.24*depth));
+    incident += sun*bent.y*waterBeamThrough(light,bent,depth/bent.y);
+    vec3 base = unpackTerrain(data.y>>16);
+    return base*base*incident;
+}
+
+vec3 registeredBed(vec3 bottom,vec3 at) {
+    vec4 pt = vp*vec4(at,1.);
+    vec2 uv = .5+.5*pt.xy/pt.w;
+    if (pt.w>.01 && all(lessThan(abs(uv-.5),vec2(.499)))) {
+        vec3 surface = reconstruct(uv,textureLod(solidDepth,uv,0.).r);
+        float match = 1.-smoothstep(.06,.42,length(surface-at));
+        bottom = mix(bottom,textureLod(opaqueLightTex,uv,0.).rgb,match);
+    }
+    return bottom;
 }
 
 vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float parallax) {
@@ -76,23 +119,34 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
     }
     if (debugView==3) return tir ? vec3(0.) : source;
     if (debugView==4) return airRadiance;
+    vec3 q = eye+pos;
+    float local = coverage(q);
+    float range = max(length(pos.xz),abs(pos.y))/max(48.,deltaFar.w);
+    float handoff = smoothstep(.68,.98,range);
+    float screenPath;
+    vec4 wetRay = screenRay(pos-.012*geometry,dir,true,screenPath);
     float edge = 0.;
     vec3 farBody = vec3(0.);
     float farPath = 0.;
-    vec3 q = eye+pos;
-    if (!inside && terrain.ring.z!=0 && geometry.y>.92 && coverage(q)<1.) {
+    uvec2 water = uvec2(0);
+    vec3 sun = vec3(0.);
+    if (!inside && terrain.ring.z!=0 && geometry.y>.92 && (handoff>0. || wetRay.a<.999)) {
         ivec2 col = ivec2(floor(q.xz))+originFrame.xz;
         int at = fineSlot(col>>4);
         if (at>=0) {
-            uvec2 water = columnAt(ColumnPage(at,0,0.),col);
+            water = columnAt(ColumnPage(at,0,0.),col);
             float h = q.y+float(originFrame.y);
             if (columnKind(water)==3 && abs(columnTop(water)-h)<.21) {
                 vec3 L = mainLight();
                 vec3 flux = directLight();
                 float vis = ridgeLight(q+.026*geometry,L,0.);
                 if (L.y>.04 && vis>0.) vis *= cloudLight(positionTime.xyz+pos,L,secondsNow,weather);
-                farBody = columnBody(water,false,ray,L,.92*airDiffuse(),flux*vis,farPath);
-                edge = overlapWeight(pos)*(1.-coverage(q));
+                sun = flux*vis;
+                farBody = columnBody(water,false,ray,L,.92*airDiffuse(),sun,farPath);
+                // Lose the raster bed before the interface when looking down.
+                vec3 end = pos+dir*farPath;
+                float bedRange = max(length(end.xz),abs(end.y))/max(48.,deltaFar.w);
+                edge = max(handoff,smoothstep(.74,.99,bedRange));
             }
         }
     }
@@ -102,41 +156,42 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out floa
         parallax = luminance(b)>luminance(a) ? 1.+.99*dist/(dist+farPath) : .99*airRatio;
         return a+b;
     }
-    float distanceInWater;
-    vec4 wetRay = screenRay(pos-.012*geometry,dir,true,distanceInWater);
-    vec3 bottom = wetRay.rgb;
+    float distanceInWater = screenPath;
+    vec3 body = vec3(0.);
+    if (wetRay.a>0.) body = transmittedBed(wetRay.rgb,q,dir,screenPath,open);
     if (wetRay.a<.999) {
-        vec3 from = eye+pos-.01*geometry;
-        Hit h = trace(from,dir,20,false);
-        vec3 coarse = vec3(0.);
-        float travel = 32.;
-        if (kind(h.data)!=0u) {
-            travel = h.t;
-            h.wet = 0.; // apply the camera-side path once, after SSR blending
-            coarse = secondary(h,from,dir);
-            vec3 at = pos+dir*travel;
-            vec4 pt = vp*vec4(at,1.);
-            vec2 ar = .5+.5*pt.xy/pt.w;
-            if (pt.w>.01 && all(lessThan(abs(ar-.5),vec2(.499)))) {
-                vec3 surface = reconstruct(ar,textureLod(solidDepth,ar,0.).r);
-                float match = 1.-smoothstep(.06,.42,length(surface-at));
-                coarse = mix(coarse,textureLod(opaqueLightTex,ar,0.).rgb,match);
+        // The entry, the hit and the length budget all bound the local
+        // path. Fade *before* the walk can fall off any one of them.
+        vec3 from = q-.01*geometry;
+        vec3 fallback = vec3(0.);
+        float travel = 0., support = 0.;
+        if (local>0. || farPath<=0.) {
+            Hit h = trace(from,dir,20,false);
+            if (kind(h.data)!=0u) {
+                travel = h.t;
+                support = min(local,coverage(from+dir*h.t))*(1.-smoothstep(15.,20.,h.t));
+                if (farPath<=0.) support = 1.;
+                if (support>0.) {
+                    h.wet = 0.;
+                    vec3 bottom = registeredBed(secondary(h,from,dir),pos+dir*h.t);
+                    fallback = transmittedBed(bottom,q,dir,h.t,open);
+                }
             }
         }
-        if (kind(h.data)==0u && farPath>0.) {
-            // farBody already includes the water. Blend the complete
-            // refracted paths once, not the bottom and its radiance.
-            edge = 1.-(1.-edge)*wetRay.a;
-        } else {
-            bottom = mix(coarse,bottom,wetRay.a);
-            distanceInWater = mix(travel,distanceInWater,wetRay.a);
+        if (support<1.) {
+            float depth = 32.;
+            vec3 bottom = vec3(0.);
+            if (farPath>0.) {
+                bottom = columnRefraction(q,dir,water,sun,depth);
+                bottom = registeredBed(bottom,pos+dir*depth);
+            }
+            fallback = mix(transmittedBed(bottom,q,dir,depth,open),fallback,support);
+            travel = mix(depth,travel,support);
         }
+        body = mix(fallback,body,wetRay.a);
+        distanceInWater = mix(travel,screenPath,wetRay.a);
     }
-    vec3 beer = exp(-WATER_EXTINCTION*distanceInWater);
-    vec3 scatter = waterSource(eye+pos,dir,distanceInWater,open);
-    // The temporal solver follows the dominant lobe. Store a bounded
-    // distance ratio, zero for the sky and one at the interface.
-    vec3 bed = (1.-airWeight)*mix(bottom*beer+scatter,farBody,edge);
+    vec3 bed = (1.-airWeight)*mix(body,farBody,edge);
     distanceInWater = mix(distanceInWater,farPath,edge);
     vec3 airSide = airWeight*airRadiance;
     bool below = luminance(bed)>luminance(airSide);
@@ -263,7 +318,8 @@ void main() {
         }
         if (water) {
             uvec2 above = atPoint(q+vec3(0,.4,0));
-            hdr = waterSurface(pos,ray,dist,kind(above)==0u ? 1. : skyAccess(above),n,parallax);
+            float support = kind(above)==0u ? 0. : coverage(q);
+            hdr = waterSurface(pos,ray,dist,mix(1.,skyAccess(above),support),n,parallax);
         } else if (!throughPane) {
             // Composite one thin transmitting surface over the lit opaque background.
             vec3 background = texelFetch(solidColor,p,0).rgb;

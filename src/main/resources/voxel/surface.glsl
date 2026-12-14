@@ -30,6 +30,19 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
     return light/max(.001,sum);
 }
 
+// A missing voxel says nothing about which medium the receiver is in.
+// Only extrapolate the observed water interval, never a cave below it.
+float observedWaterDepth(vec3 p) {
+    if (!terrestrial || terrain.ring.z==0) return 0.;
+    ivec2 col = ivec2(floor(p.xz))+originFrame.xz;
+    int slotId = fineSlot(col>>4);
+    if (slotId<0) return 0.;
+    uvec2 data = columnAt(ColumnPage(slotId,0,0.),col);
+    float y = p.y+float(originFrame.y);
+    if (columnKind(data)!=3 || y<columnGround(data)-.06) return 0.;
+    return max(0.,columnTop(data)-y);
+}
+
 // For an opaque camera surface, separate view-independent illumination
 // from the specular response to this particular eye. The same visibility
 // queries apply to diffuse and glossy light from each finite emitter.
@@ -45,36 +58,55 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     float open = light.a;
     vec3 air = mainLight();
     vec3 r = p+n*.025;
-    bool submerged = proximity>0. && kind(atPoint(r))==3u;
-    vec3 lightDir = submerged ? refractedSun(air) : air;
-    float cosine = max(0.,dot(n,lightDir));
-    if (leaves) cosine = .23+.63*abs(dot(n,lightDir));
+    float depth = proximity<1. ? observedWaterDepth(r) : 0.;
+    bool localWater = proximity>0. && kind(atPoint(r))==3u;
+    float wet = mix(float(depth>0.),float(localWater),proximity);
+    float cosine = leaves ? .23+.63*abs(dot(n,air)) : max(0.,dot(n,air));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
-    if (!inNether && cosine>0. && submerged) {
-        float path;
-        vec3 tr = waterSunlight(r,air,lightDir,!secondaryRay,path);
-#ifdef PRIMARY_SURFACE
-        tr *= causticGain(r,air,lightDir,path);
-#endif
-        direct = directLight()*tr*cosine;
-    } else if (!inNether && cosine>0. && open>0.) {
-        vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,lightDir,0.)) : vec3(1.);
+    if (!inNether && cosine>0. && wet<1. && open>0.) {
+        vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,air,0.)) : vec3(1.);
         if (proximity>0.) {
-            vec3 visible = secondaryRay ? columnVisibility(p+n*.034,lightDir)
-                : filteredShadow(p+n*.015,n,lightDir);
+            vec3 visible = secondaryRay ? columnVisibility(p+n*.034,air)
+                : filteredShadow(p+n*.015,n,air);
             trans = mix(trans,visible,proximity);
         }
-        if (lightDir.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),lightDir,secondsNow,weather);
-        vec3 flux = directLight()*trans*smoothstep(.0,.64,open);
-        float shading = max(0.,dot(h.normal,lightDir));
+        if (air.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),air,secondsNow,weather);
+        vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
+        float shading = max(0.,dot(h.normal,air));
         if (!leaves && h.alpha2>0.) cosine = min(shading,cosine*2.);
         direct = flux*cosine;
-        // The End's light is distributed over a wide apparent disk.
         float radius2 = inEnd ? .096 : SUN_RADIUS*SUN_RADIUS;
-        if (h.alpha2>0.) specular = flux*shading*ggx(h,lightDir,radius2);
+        if (h.alpha2>0.) specular = flux*shading*ggx(h,air,radius2);
     }
-    vec3 ambient = mix(exteriorSky(n,open),indirect,proximity)*ao;
+    vec3 sky = exteriorSky(n,open);
+    if (wet>0. && !inNether) {
+        vec3 bent = refractedSun(air);
+        float path = depth/bent.y;
+        vec3 tr = vec3(0.);
+        if (depth>0.) {
+            vec3 entry = r+bent*path;
+            float vis = ridgeLight(entry,air,0.);
+            if (air.y>.04) vis *= cloudLight(positionTime.xyz+entry-eye,air,secondsNow,weather);
+            tr = vis*waterBeamThrough(air,bent,path);
+            sky = exteriorSky(n,1.)*exp(-WATER_EXTINCTION*(1.24*depth));
+        }
+        if (localWater) {
+            float traced;
+            vec3 detail = waterSunlight(r,air,bent,!secondaryRay,traced);
+            float confidence = depth>0. ? proximity : 1.;
+            if (traced>0. && depth>0.) confidence = min(confidence,coverage(r+bent*traced));
+            tr = mix(tr,detail,confidence);
+            if (traced>0.) path = mix(path,traced,confidence);
+        }
+#ifdef PRIMARY_SURFACE
+        float footprint = length(p-eye)*2.*length(inverseVP[1].xyz)/float(screen.y);
+        tr *= mix(1.,causticGain(r,air,bent,path),1.-smoothstep(.08,.35,footprint));
+#endif
+        cosine = leaves ? .23+.63*abs(dot(n,bent)) : max(0.,dot(n,bent));
+        direct += directLight()*tr*(wet*cosine);
+    }
+    vec3 ambient = mix(sky,indirect,proximity)*ao;
     vec3 localSpec = vec3(0.);
     vec3 local = secondaryRay ? light.rgb : localRadiance(p,n,light.rgb,proximity,true,h,localSpec);
     if (inNether) {
