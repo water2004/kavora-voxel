@@ -247,6 +247,9 @@ public final class HybridCompute implements AutoCloseable {
                     case ENVIRONMENT -> {
                         if (skyStride != 0) kernels.run(cmd, pass, sets, 512, 160 / skyStride);
                     }
+                    case STARLIGHT -> {
+                        if (skybox == Skybox.END && skyStride != 0) kernels.run(cmd, pass, sets, 8, 8);
+                    }
                     case WIND_ROWS, WIND_COLUMNS -> kernels.run(cmd, pass, sets, 128 * 8, 2 * 8);
                     case CAUSTIC_CLEAR, CAUSTIC_FILTER -> kernels.run(cmd, pass, sets, 128, 128, 8);
                     case CAUSTIC_TRACE -> kernels.run(cmd, pass, sets, 256, 256);

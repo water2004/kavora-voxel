@@ -103,7 +103,13 @@ vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
 }
 
 vec3 exteriorSky(vec3 n,float open) {
-    if (inEnd) return diffuseSky();
+    if (inEnd) {
+        // Interpolate signed cosine lobes as for the local probe grid.
+        vec3 dome = n.x*n.x*airLight(int(n.x<0.))
+                  + n.y*n.y*airLight(2+int(n.y<0.))
+                  + n.z*n.z*airLight(4+int(n.z<0.));
+        return dome+flashLight();
+    }
     return diffuseSky()*(.59+.33*n.y)*open*open;
 }
 vec3 irradianceAt(ivec3 local,vec3 n,float open) {
@@ -125,6 +131,7 @@ vec3 irradianceAt(ivec3 local,vec3 n,float open) {
 vec3 scatteredAt(ivec3 local,vec3 ray,float open,float g) {
     ivec3 q = local-gridBase();
     vec3 background = diffuseSky()*.63*open;
+    if (inEnd) background = max(vec3(0.),diffuseSky()+g*(endGradient()*ray));
     if (!inGrid(q)) return background;
     int id = 3*gridIndex(q);
     vec3 mean = vec3(0.), first = vec3(0.);

@@ -1,3 +1,4 @@
+#include "lattice.glsl"
 #include "water_medium.glsl"
 #include "sky.glsl"
 #include "trace.glsl"
@@ -6,7 +7,7 @@
 // A continuous sky boundary plus diffuse transport from the first visible
 // face. This is radiance sampled over solid angle, with no inverse-square
 // attenuation on a ray. Sun and direct lamps remain separate terms.
-vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
+vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sampleDir) {
     ivec3 p = cell;
     ivec3 offset = ivec3(sign(d));
     vec3 stride = 1./max(abs(d),vec3(1e-5));
@@ -42,11 +43,12 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         float open = skyAccess(outside);
         // Only higher bounces cross a frame boundary. Reuse the previous
         // incident hemisphere at this exact world cell, never its camera image.
-        vec3 ambient = sky*open*open*(.65+.35*n.y);
+        int face = axis.x!=0 ? 0 : axis.y!=0 ? 1 : 2;
+        int side = int(n[face]<0.);
+        vec3 ambient = inEnd ? airLight(2*face+side)+flashLight() : sky*open*open*(.65+.35*n.y);
         ivec3 old = adjacent-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
         if (eyeHistory.w>.0 && inGrid(old)) {
-            int face = axis.x!=0 ? 0 : axis.y!=0 ? 1 : 2;
-            vec3 previous = energy(lobes[3*gridIndex(old)+face][int(n[face]<0.)]);
+            vec3 previous = energy(lobes[3*gridIndex(old)+face][side]);
             ambient = mix(ambient,previous,gridCoverage(old));
         }
         vec3 flux = ambient+lampIrradiance(adjacent,outside,n);
@@ -66,7 +68,9 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir) {
         return throughput*min(vec3(3.),outgoing);
     }
     float open = skyAccess(voxel(p));
-    vec3 horizon = inEnd || d.y>.0 ? sky : sky*.23+direct*min(.16,lightDir.y*.16);
+    // Opposite rays use opposite signs of the same cached sky gradient.
+    vec3 horizon = inEnd ? sky+(sampleDir<0 ? -1. : 1.)*airLight(abs(sampleDir))
+        : d.y>.0 ? sky : sky*.23+direct*min(.16,lightDir.y*.16);
     if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
     return throughput*horizon*open*open;
 }
@@ -93,11 +97,10 @@ void main() {
     ivec3 world = cell+originFrame.xyz;
     int layer = (world.x + 3*world.y + 5*world.z)&7;
     for (int i=0;i<12;i++) {
-        float height = (float(i/4)+.32+.36*float(layer&1))/3.;
-        float phi = .28 + float(layer)*.589049 + float(i/4)*2.40 + float(i%4)*1.5707963;
-        vec3 d = vec3(cos(phi)*sqrt(1.-height*height),height,sin(phi)*sqrt(1.-height*height));
-        vec3 a = gatherRay(cell,d,sky,direct,lightDir);
-        vec3 b = gatherRay(cell,-d,sky,direct,lightDir);
+        vec3 d = probeDirection(layer,i);
+        int shift = 8+layer*12+i;
+        vec3 a = gatherRay(cell,d,sky,direct,lightDir,shift);
+        vec3 b = gatherRay(cell,-d,sky,direct,lightDir,-shift);
         vec3 pos = max(vec3(0.),d);
         vec3 neg = max(vec3(0.),-d);
         plus += outerProduct(a,pos)+outerProduct(b,neg);

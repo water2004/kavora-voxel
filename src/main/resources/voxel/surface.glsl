@@ -88,7 +88,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     }
     vec3 irradiance = ambient+local+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
-    return Lighting(irradiance+vec3(.0035),ambient,localSpec,specular);
+    return Lighting(irradiance+vec3(inEnd ? .00038 : .0035),ambient,localSpec,specular);
 }
 
 vec3 emitted(uvec2 block,vec3 albedo,float proximity) {
