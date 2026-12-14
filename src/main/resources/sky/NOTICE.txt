@@ -1,0 +1,22 @@
+Deep Star Maps 2020
+https://svs.gsfc.nasa.gov/4851/
+
+Visualization by Ernie Wright
+NASA/Goddard Space Flight Center Scientific Visualization Studio
+Gaia DR2: ESA/Gaia/DPAC
+Foreground star catalogues include Hipparcos-2 and Tycho-2.
+
+VoxelRenderer uses two catalogue visualizations in galactic coordinates.
+Both source images are 8192 x 4096 linear OpenEXR. No constellation artwork is used.
+
+https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_8k_gal.exr
+galaxy.rg8 retains the central 45 degrees of galactic latitude at native
+spacing, with intensity and colour encoded separately and six mip levels.
+
+https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/hiptyc_2020_8k_gal.exr
+stars.rgba8 contains a sparse selection of local peaks, with subpixel
+position, brightness and colour on the six faces of a cube.
+
+Use tools/PackSky.java to verify the original SHA-256 hashes and rebuild
+both files. The orientation, brightness and colour grading in game are artistic.
+NASA SVS usage guidance is available at https://svs.gsfc.nasa.gov/help/
