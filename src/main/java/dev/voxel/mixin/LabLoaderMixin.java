@@ -22,7 +22,7 @@ abstract class LabLoaderMixin {
     @Inject(method="stitch",at=@At("HEAD"))
     private void voxel$identify(List<SpriteContents> sprites, int level, Executor executor,
                                 CallbackInfoReturnable<SpriteLoader.Preparations> result) {
-        if (!TextureAtlas.LOCATION_BLOCKS.equals(location)) return;
+        if (!LabMipmaps.ENABLED || !TextureAtlas.LOCATION_BLOCKS.equals(location)) return;
         var byName = new HashMap<Identifier, SpriteContents>();
         for (var s : sprites) byName.put(s.name(),s);
         for (var id : byName.keySet()) {

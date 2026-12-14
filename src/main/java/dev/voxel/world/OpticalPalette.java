@@ -1,6 +1,11 @@
 package dev.voxel.world;
 
 import dev.voxel.mixin.SpriteAccess;
+import dev.voxel.mixin.BlockAtlasAccess;
+import dev.voxel.terrain.LabMipmaps;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
+import java.util.Map;
 import dev.voxel.terrain.Surface;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
@@ -36,8 +41,16 @@ final class OpticalPalette {
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IdentityHashMap<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
     private int uploaded, count = 1;
+    private final Map<Identifier,TextureAtlasSprite> sprites;
+    final boolean hasSpecular;
+    private record Flux(double r, double g, double b) {}
+    private static final Flux ABSENT = new Flux(0,0,0);
+    private final IdentityHashMap<TextureAtlasSprite,Flux> lights = new IdentityHashMap<>();
 
     OpticalPalette() {
+        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        sprites = ((BlockAtlasAccess)atlas).voxel$sprites();
+        hasSpecular = LabMipmaps.ENABLED && sprites.keySet().stream().anyMatch(id -> id.getPath().endsWith("_s"));
         data.putInt(0, 0x808080);
         data.putInt(12, 0x808080);
         // Slot zero has no shape. Share the pack's snow colour with
@@ -53,7 +66,38 @@ final class OpticalPalette {
         uploaded = count;
     }
 
-    boolean hasDistantSpace() { return count < CAPACITY/4; }
+    int emission(int material, BlockState state) {
+        int slot = material & 0x7fff;
+        return slot==0 ? state.getLightEmission() : data.getInt(slot*STRIDE+8)>>>28;
+    }
+
+    // A steady area average for the world light field. Rasterization still
+    // sees the current animation frame and the complete emissive mask.
+    private Flux flux(TextureAtlasSprite sprite) {
+        var s = sprites.get(sprite.contents().name().withSuffix("_s"));
+        if (s==null) return ABSENT;
+        var chain = ((SpriteAccess)s.contents()).voxel$mips();
+        var spec = chain[chain.length-1];
+        int w = Math.max(1,s.contents().width()>>(chain.length-1));
+        int h = Math.max(1,s.contents().height()>>(chain.length-1));
+        var base = sprite.contents();
+        var image = ((SpriteAccess)base).voxel$originalImage();
+        double red=0, green=0, blue=0;
+        for (int y=0; y<spec.getHeight(); y++) for (int x=0; x<spec.getWidth(); x++) {
+            int a = spec.getPixel(x,y)>>>24;
+            if (a==0 || a==255) continue;
+            int u = (int)((x%w+.5)*base.width()/w);
+            int v = (int)((y%h+.5)*base.height()/h);
+            int c = image.getPixel(u,v);
+            double weight = (c>>>24)/255. * (a/254.);
+            int r=c>>16&255, g=c>>8&255, b=c&255;
+            red+=r*r*weight;
+            green+=g*g*weight;
+            blue+=b*b*weight;
+        }
+        double area = 255.*255.*spec.getWidth()*spec.getHeight();
+        return new Flux(red/area,green/area,blue/area);
+    }
 
     int filter(int material) {
         return data.getInt((material & 0x7fff) * STRIDE) & 0xffffff;
@@ -92,6 +136,8 @@ final class OpticalPalette {
         }
         int tint = 0xffffff, tinted = 0, glow = 0, flags = boxes(start, state, kind);
         int r = 0, g = 0, b = 0;
+        double red=0, green=0, blue=0;
+        int mapped=0;
         for (int f = 0; f < 6; f++) {
             var quad = faces[f];
             var sprite = quad == null ? fallback : quad.materialInfo().sprite();
@@ -109,6 +155,15 @@ final class OpticalPalette {
             if (quad != null) flags |= orientation(quad, f) << (4 + 3 * f);
             data.putInt(start + 16 + f * 8, uv(sprite.getU0(), sprite.getV0()));
             data.putInt(start + 20 + f * 8, uv(sprite.getU1(), sprite.getV1()));
+            if (hasSpecular) {
+                Flux flux=lights.computeIfAbsent(sprite,this::flux);
+                if (flux!=ABSENT) {
+                    mapped++;
+                    red+=flux.r*(factor&255)/255.;
+                    green+=flux.g*(factor>>8&255)/255.;
+                    blue+=flux.b*(factor>>16&255)/255.;
+                }
+            }
             int rgb = averageFor(sprite);
             if (f == 1) upGrey = ((rgb & 255) + 2*(rgb >> 8 & 255) + (rgb >> 16 & 255)) >> 2;
             r += (rgb & 255) * (factor & 255);
@@ -128,9 +183,21 @@ final class OpticalPalette {
         if (kind == BlockOptics.WATER && state.getFluidState().isSource()) flags |= 1 << 25;
         int planes = sheets == null ? 0 : sheets.write(data, start);
         flags |= planes << 22;
+        int level = state.getLightEmission();
+        if (mapped>0) {
+            // The local field stores squared intensity in four light bits
+            // and a separate linear colour. Unmapped faces retain game light.
+            double peak = Math.max(red,Math.max(green,blue));
+            int authored = (int)Math.round(15*Math.sqrt(peak/6.));
+            if (mapped==6 || authored>level) {
+                level=authored;
+                if (peak>0) optical=(int)Math.round(255*red/peak) |
+                        (int)Math.round(255*green/peak)<<8 | (int)Math.round(255*blue/peak)<<16;
+            }
+        }
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
-        data.putInt(start + 8, flags | state.getLightEmission() << 28);
+        data.putInt(start + 8, flags | level << 28);
         data.putInt(start + 12, r / 1530 | (g / 1530) << 8 | (b / 1530) << 16 | glow << 24);
         return (kind << 24) | (planes > 0 ? BlockOptics.SHEETS : 0) | id;
     }

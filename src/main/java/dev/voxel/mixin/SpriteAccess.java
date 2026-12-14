@@ -9,4 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface SpriteAccess {
     @Accessor("originalImage")
     NativeImage voxel$originalImage();
+
+    @Accessor("byMipLevel")
+    NativeImage[] voxel$mips();
 }

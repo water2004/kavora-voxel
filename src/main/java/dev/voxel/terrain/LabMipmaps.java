@@ -8,6 +8,8 @@ import java.util.Arrays;
 public enum LabMipmaps {
     NORMAL, SPECULAR;
 
+    public static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("voxel.labPbr","true"));
+
     public interface Tag {
         void voxel$material(LabMipmaps role);
     }

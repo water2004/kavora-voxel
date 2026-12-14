@@ -194,7 +194,7 @@ final class LightBricks {
         }
         LevelChunkSection section = chunk.getSection(index);
         boolean volcanic = level.dimension() == Level.NETHER;
-        boolean luminous = !section.hasOnlyAir() && section.maybeHas(s -> s.getLightEmission() > 0);
+        boolean luminous = !section.hasOnlyAir() && section.maybeHas(s -> optics.emission(s) > 0);
         if (!volcanic && !luminous) {
             clear(p);
             return;
@@ -203,7 +203,7 @@ final class LightBricks {
         if (luminous) {
             for (int j=0;j<4096;j++) {
                 var state = section.getBlockState(j & 15,j >> 8,j >> 4 & 15);
-                int intensity = state.getLightEmission();
+                int intensity = optics.emission(state);
                 if (intensity == 0) continue;
                 source(j,intensity,optics.distantSlot(state),state.is(Blocks.LAVA));
             }

@@ -22,6 +22,7 @@ final class LabAtlas implements AutoCloseable {
     GpuTextureView index;
 
     void prepare() {
+        if (!LabMipmaps.ENABLED) return;
         var blocks = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
         if (blocks.getTextureView()!=atlas) {
             close();

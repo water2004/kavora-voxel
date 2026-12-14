@@ -274,7 +274,7 @@ public final class VoxelWorld {
                 var state = empty ? null : section.getBlockState(x, y, z);
                 int material = empty ? BlockOptics.AIR << 24 : optics.material(state);
                 material |= climate[(x >> 2) | (z & 12) | (y & 12) << 2];
-                int emission = empty ? 0 : state.getLightEmission();
+                int emission = empty ? 0 : optics.palette.emission(material,state);
                 if (emission != 0) bricks.source(j,emission,material & 32767,(material & BlockOptics.AREA) != 0);
                 packed = skyValue << 28 | emission << 24 | (reset ? 0 : current & 0xffffff);
                 if (reset || material != cells[2 * i] || (current >>> 24 & 15) != emission) {
