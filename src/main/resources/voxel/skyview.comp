@@ -65,6 +65,10 @@ vec3 beamAt(float h, float mu, float rain) {
     return beam*((hi-lo)/(2.*halfY*8.))*(1.-.93*rain);
 }
 
+#define BAKE_CIRRUS
+#include "cirrus.glsl"
+#undef BAKE_CIRRUS
+
 // Reuse the spare border for illumination independent of viewing direction.
 // No reads from concurrent writes to this image, no per-fragment quadrature.
 shared vec4 samplesSky[64];
@@ -107,6 +111,7 @@ void prepareLight(float h, float sy, float rain) {
         vec3 flux = moon ? FLUX_M*smoothstep(.07,.14,-sy) : FLUX_S;
         imageStore(skyViewOut,ivec2(i,0),vec4(beamAt(z,moon ? -sy : sy,rain)*flux,1.));
     }
+    iceBeams(i,sy,rain);
     if (i==5u) {
         vec3 iso = FLUX_S*multipleSource(h,sy,rain)+FLUX_M*multipleSource(h,-sy,rain);
         imageStore(skyViewOut,ivec2(5,0),vec4(iso*(1.-.46*rain),1.));
@@ -121,7 +126,7 @@ void main() {
     if (all(equal(gl_WorkGroupID.xy,uvec2(0)))) prepareLight(h,sy,weather);
     if (any(greaterThanEqual(p,res))) return;
     if (p.y==0) {
-        if (p.x>=9) imageStore(skyViewOut,p,vec4(0.));
+        if (p.x>=13) imageStore(skyViewOut,p,vec4(0.));
         return;
     }
 

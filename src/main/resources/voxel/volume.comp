@@ -1,4 +1,5 @@
 #include "sky.glsl"
+#include "cirrus.glsl"
 
 // Shade the lower atmosphere in gaps beyond the observed chart. Project
 // the same weather field along the light so the cloud banks cast broad
@@ -52,11 +53,8 @@ void main() {
         return;
     }
     vec3 ray = normalize(reconstruct(uv,1.));
-    float distanceMeters;
-    vec4 clouds = cloudySky(ray,solar,positionTime.xyz,secondsNow,weather,false,distanceMeters);
-    // Pointing at a clear patch leaves the endpoint at infinity. Weight
-    // parallax by foreground opacity when two depth layers overlap.
-    float invDepth = distanceMeters>0. ? (1.-clouds.a)/max(.1,distanceMeters) : 0.;
+    float invDepth;
+    vec4 clouds = layeredSky(ray,false,invDepth);
     imageStore(volumeImage,p,clouds);
     vec2 low = lowerAir(ray,clouds.a,invDepth);
     imageStore(lightImage,p,vec4(1.,4096.*invDepth,low));

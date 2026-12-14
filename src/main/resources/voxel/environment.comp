@@ -1,4 +1,5 @@
 #include "sky.glsl"
+#include "cirrus.glsl"
 
 #include "void.glsl"
 
@@ -19,5 +20,6 @@ void main() {
     }
     float theta = uv.y*(.4+.6*uv.y)*1.5707963;
     vec3 d = vec3(cos(phi)*cos(theta),sin(theta),sin(phi)*cos(theta));
-    imageStore(environmentImage,p,cloudySky(d,solar,positionTime.xyz,secondsNow,weather,true));
+    float invDepth;
+    imageStore(environmentImage,p,layeredSky(d,true,invDepth));
 }
