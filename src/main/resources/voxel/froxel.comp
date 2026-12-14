@@ -45,19 +45,31 @@ vec3 lampScatter(vec3 p,uvec2 data,vec3 ray,float g) {
 float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
     float h = world.y-64.;
     float exposure = mix(.14,1.,smoothstep(.0,.46,open));
-    float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.26-.26*smoothstep(.07,.30,solar.y));
+    float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.37-.37*smoothstep(.19,.55,solar.y));
     morning *= smoothstep(-.19,.04,solar.y);
     float wet = max(morning,.82*weather);
     float humidity = mix(.43,float((v.x>>16)&254u)/254.,nearby);
     float mist = 0.;
     if (wet>.01) {
-        vec2 p = world.xz-vec2(.31,.13)*secondsNow;
+        vec2 p = world.xz-vec2(.3125,.125)*secondsNow;
         float fogbank = cloudNoise(vec3(p.x,0,p.y)/128.,512,false);
         float curl = cloudNoise(vec3(p.x,h*1.4,p.y)/32.,2048,true);
         float mask = smoothstep(.12,.86,mix(fogbank,curl,.27));
         float height = exp(-abs(h)/(h>0. ? 18. : 8.));
         float woodland = smoothstep(.46,.68,humidity)*smoothstep(2.,11.,h);
-        mist = .025*wet*humidity*height*(.17+.92*mask)*(1.+1.65*woodland);
+        mist = .021*wet*humidity*height*(.16+.89*mask)*(1.+2.05*woodland);
+        // A shallow temperature inversion gathers above water level and
+        // dissolves into smaller filaments of mist among the tree trunks.
+        if (h<52. && h> -7.) {
+            vec3 phase = vec3(p/128.,h/31.);
+            vec4 low = textureLod(cloudBodyTex,phase,0.);
+            float strand = smoothstep(.43,.78,dot(low.xyz,vec3(.56,.32,.12)));
+            float layer = h-1.8-(low.g-.5)*3.-(fogbank-.5)*6.;
+            float bank = exp(-.50*layer*layer)*(.085+strand);
+            float wisps = (strand*strand+.068)*exp(-.045*abs(h-12.));
+            wisps *= smoothstep(-7.,3.,h)*(1.-smoothstep(36.,52.,h));
+            mist += wet*humidity*(.040*bank+.056*wisps*(.14+woodland));
+        }
     }
     float profile = exp(-max(0.,h)/132.);
     return (.00072 + exposure*.0035*weather)*profile+exposure*mist;
@@ -176,7 +188,13 @@ void main() {
         float coarse = inGrid(q) ? gridCoverage(q)*(1.-smoothstep(.55,.8,mu)) : 0.;
         if (nearby<1. && coarse<.999) trans *= ridgeLight(p,lightDir,0.);
         if (nearby>0. && coarse<.999) {
-            vec3 incident = columnVisibility(p,lightDir);
+            // In the bright forward cone, filter the projected slice along the
+            // camera ray before compositing. Both taps share the cloud shadow.
+            vec3 incident;
+            if (mu>.64 && a>1.) {
+                vec3 stepRay = ray*((b-a)*.272);
+                incident = .5*(columnVisibility(p-stepRay,lightDir)+columnVisibility(p+stepRay,lightDir));
+            } else incident = columnVisibility(p,lightDir);
             trans = mix(trans,incident,nearby);
         }
         if (lightDir.y>.04 && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)
@@ -185,8 +203,10 @@ void main() {
     } else trans = vec3(0.);
     vec3 beam = directLight();
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
-    float beamPath = exp(-max(0.,extinction-.001)*12./max(.075,lightDir.y));
-    vec3 radiance = (lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : vec3(1.));
+    float lowSun = inEnd ? 0. : (1.-smoothstep(.2,.78,solar.y))*smoothstep(.02,.18,solar.y)*(1.-weather);
+    lobe = mix(lobe,mix(hg(mu,.51),hg(mu,.75),.35),lowSun);
+    float beamPath = exp(-max(0.,extinction-.001)*mix(12.,5.2,lowSun)/max(.075,lightDir.y));
+    vec3 radiance = (lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
     radiance += scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
     imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*(b-a)));
 }
