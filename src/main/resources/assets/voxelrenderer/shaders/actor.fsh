@@ -1,5 +1,23 @@
 #version 460 core
 uniform sampler2D Sampler0;
+#ifdef LAB_TARGET
+layout(location=2) out vec4 details;
+#endif
+#ifdef LAB_PBR
+#define LAB_ATLAS Sampler0
+#ifndef LAB_SINGLE
+uniform sampler2D u_LabIndex;
+#endif
+#ifdef LAB_HAS_N
+uniform sampler2D u_LabNormal;
+#define LAB_NORMAL u_LabNormal
+#endif
+#ifdef LAB_HAS_S
+uniform sampler2D u_LabSpecular;
+#define LAB_SPECULAR u_LabSpecular
+#endif
+#include "lab_sample.glsl"
+#endif
 layout(location=0) in vec3 cameraRelative;
 layout(location=1) in vec4 tint;
 layout(location=2) in vec2 uv;
@@ -27,13 +45,19 @@ vec2 encodeOct(vec3 n) {
 }
 
 void main() {
-#ifdef ACTOR_DATA
+#if defined(ACTOR_DATA) || defined(LAB_PBR)
     vec3 n = normal;
     vec3 face = cross(dFdx(cameraRelative), dFdy(cameraRelative));
     if (dot(n,n) < .0001) n = face;
     if (dot(n,cameraRelative) > 0.) n = -n;
 #endif
-    vec4 texel = texture(Sampler0, uv);
+#ifdef LAB_PBR
+    vec2 coord=uv, du=dFdx(uv), dv=dFdy(uv);
+    LabSample lab=sampleLab(coord,du,dv,normalize(n),cameraRelative,dFdx(cameraRelative),dFdy(cameraRelative));
+    vec4 texel=textureGrad(Sampler0,coord,du,dv);
+#else
+    vec4 texel=texture(Sampler0,uv);
+#endif
 #ifdef ALPHA_CUTOUT
 #ifdef BLOCK_INPUT
     if (texel.a * tint.a < ALPHA_CUTOUT) discard;
@@ -42,6 +66,16 @@ void main() {
 #endif
 #endif
 #ifdef ACTOR_DATA
+#ifdef LAB_TARGET
+#ifdef LAB_PBR
+    uint spec=packUnorm4x8(lab.spec);
+    uint ao=uint(round(lab.ao*255.)) | (lab.flags<<8);
+    uint ns=packUnorm4x8(vec4(encodeOct(lab.normal),0.,0.));
+    details=vec4(spec&65535u,spec>>16,ao,ns)/65535.;
+#else
+    details=vec4(0.);
+#endif
+#endif
     motion = vec4(0.);
 #ifdef MOTION_READ
     if (displacement.w>.999) motion = packMotion(displacement.xyz);

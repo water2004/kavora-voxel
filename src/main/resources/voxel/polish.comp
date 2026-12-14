@@ -26,7 +26,7 @@ void main() {
     float dist = length(pos);
     vec3 v = -normalize(pos-eyeDisplacement());
     vec4 data = texelFetch(solidMaterial,p,0);
-    int id = solidSurfaceId(data);
+    int id = texelFetch(opaqueLightTex,p,0).a==.5 ? 16 : solidSurfaceId(data);
     vec3 base = texelFetch(solidColor,p,0).rgb;
     DryMaterial mat = dryMaterial(id,base*base);
     vec3 ns = decodeNormal(data.xy);
@@ -34,7 +34,7 @@ void main() {
     Lab lab = readLab(p,ns,false);
     ns = lab.normal;
     mat = labFinish(lab,base*base,mat);
-    float film = texelFetch(opaqueLightTex,p,0).a-1.;
+    float film = max(0.,texelFetch(opaqueLightTex,p,0).a-1.);
     ns = visibleNormal(n,pavingNormal(eye+pos,n,ns,film),v);
     float r = camera.a;
     vec4 integral = lobe(dot(ns,v),r);

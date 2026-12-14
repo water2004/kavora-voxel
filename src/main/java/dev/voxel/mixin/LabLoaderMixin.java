@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,14 +14,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SpriteLoader.class)
 abstract class LabLoaderMixin {
-    @Shadow @Final private Identifier location;
-
     // Identify pairs before the asynchronous mip tasks. Never classify
     // an unrelated sprite by suffix alone.
     @Inject(method="stitch",at=@At("HEAD"))
     private void voxel$identify(List<SpriteContents> sprites, int level, Executor executor,
                                 CallbackInfoReturnable<SpriteLoader.Preparations> result) {
-        if (!LabMipmaps.ENABLED || !TextureAtlas.LOCATION_BLOCKS.equals(location)) return;
+        if (!LabMipmaps.ENABLED) return;
         var byName = new HashMap<Identifier, SpriteContents>();
         for (var s : sprites) byName.put(s.name(),s);
         for (var id : byName.keySet()) {

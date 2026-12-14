@@ -60,7 +60,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec4 integral = lobe(nv,r);
     vec3 energy = reflectedFraction(integral,mat.f0);
     vec3 sharp = pavingSharp(integral,mat.f0,length(p-eye),r,film);
-    if (id==0 || id==16 || (leaves && !hasSpec(lab)) || r>=.56) sharp = vec3(0.);
+    if (id==0 || ((id==16 || leaves) && !hasSpec(lab)) || r>=.56) sharp = vec3(0.);
     vec3 diffuse = (1.-mat.metallic)*albedo*field.total;
     // For a mixed pixel, the dielectric part loses diffuse energy to
     // its own interface only. The conductor shares no diffuse lobe.
@@ -91,7 +91,7 @@ void main() {
     int id = actor ? 16 : hasMaterials && alpha<=240 ? solidSurfaceId(data) : 0;
     vec3 ns = id != 0 ? decodeNormal(data.xy) : surfaceNormal(solidDepth,p,pos);
     vec3 n = geometricNormal(data,id,ns);
-    Lab lab = actor || id==0 ? unpainted(ns) : readLab(p,ns,false);
+    Lab lab = id==0 ? unpainted(ns) : readLab(p,ns,false);
     ns = lab.normal;
     vec3 q = eye+pos;
     float blockLight = actor ? vertexOcclusion(data) : min(1.,base.a*255./240.);

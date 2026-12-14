@@ -9,21 +9,18 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import net.caffeinemc.mods.sodium.api.texture.SpriteUtil;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.data.AtlasIds;
 import org.lwjgl.system.MemoryUtil;
 
 /** A spatial index over live block sprites. No pixel copies or assumptions
  *  about pack resolution, namespaces, frame sizes or relative placement. */
 final class LabAtlas implements AutoCloseable {
-    private GpuTextureView atlas;
+    GpuTextureView atlas;
     private final List<TextureAtlasSprite> animated = new ArrayList<>();
     GpuTextureView index;
 
-    void prepare() {
-        if (!LabMipmaps.ENABLED) return;
-        var blocks = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+    void prepare(TextureAtlas blocks) {
         if (blocks.getTextureView()!=atlas) {
             close();
             atlas = blocks.getTextureView();
@@ -41,6 +38,14 @@ final class LabAtlas implements AutoCloseable {
             });
             if (!maps.isEmpty()) build(maps);
         }
+        animate();
+    }
+
+    void emptyIndex() {
+        if (index==null) build(List.of());
+    }
+
+    void animate() {
         for (var sprite : animated) SpriteUtil.INSTANCE.markSpriteActive(sprite);
     }
 
@@ -58,7 +63,7 @@ final class LabAtlas implements AutoCloseable {
 
     private void build(List<Pair> maps) {
         int w = atlas.texture().getWidth(0), h = atlas.texture().getHeight(0);
-        int step = Math.max(1,(int)Math.sqrt((double)w*h/maps.size()));
+        int step = maps.isEmpty() ? Math.max(w,h) : Math.max(1,(int)Math.sqrt((double)w*h/maps.size()));
         int cols = Math.ceilDiv(w,step), rows = Math.ceilDiv(h,step);
         var tiles = new ArrayList<List<Pair>>(cols*rows);
         for (int i=0; i<cols*rows; ++i) tiles.add(new ArrayList<>());
@@ -72,7 +77,10 @@ final class LabAtlas implements AutoCloseable {
                 texels+=3;
             }
         }
-        int width = (int)Math.ceil(Math.sqrt(texels)), height = Math.ceilDiv(texels,width);
+        // RenderPearl stages writeToTexture at 4-byte alignment. Four
+        // neighbouring R32 texels preserve each rectangle's full precision
+        // without assuming RGBA32's stricter 16-byte copy alignment.
+        int width = (int)Math.ceil(Math.sqrt(texels*.25)), height = Math.ceilDiv(texels,width);
         var bytes = MemoryUtil.memCalloc(Math.multiplyExact(width*height,16));
         try {
             FloatBuffer table = bytes.asFloatBuffer();
@@ -89,11 +97,11 @@ final class LabAtlas implements AutoCloseable {
             }
             var device = RenderSystem.getDevice();
             var image = device.createTexture("LabPBR sprite index",GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                    GpuFormat.RGBA32_FLOAT,width,height,1,1);
+                    GpuFormat.R32_FLOAT,4*width,height,1,1);
             try {
-                device.createCommandEncoder().writeToTexture(image,bytes,0,0,0,0,width,height);
+                device.createCommandEncoder().writeToTexture(image,bytes,0,0,0,0,4*width,height);
                 index = device.createTextureView(image);
-                com.mojang.logging.LogUtils.getLogger().info("LabPBR: {} block materials on {}x{} atlas, {} animation(s), {} index bytes",
+                com.mojang.logging.LogUtils.getLogger().info("LabPBR: {} materials on {}x{} atlas, {} animation(s), {} index bytes",
                         maps.size(),w,h,animated.size(),bytes.capacity());
             } catch (Throwable t) {
                 image.close();

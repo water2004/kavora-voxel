@@ -284,7 +284,7 @@ void main() {
     }
     if (labDebug()) {
         Lab lab=readLab(p,decodeNormal(data.xy),translucent);
-        imageStore(lightImage,p,vec4(id==0 || id==16 ? vec3(0.) : labChannels(lab),1.));
+        imageStore(lightImage,p,vec4(id==0 ? vec3(0.) : labChannels(lab),1.));
         return;
     }
     if (debugView==11) {

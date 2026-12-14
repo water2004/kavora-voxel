@@ -24,9 +24,10 @@ void main() {
     vec3 v = -normalize(pos-eyeDisplacement());
     vec4 data = texelFetch(solidMaterial,p,0);
     vec3 ns = decodeNormal(data.xy);
-    vec3 n = geometricNormal(data,solidSurfaceId(data),ns);
+    bool actor=texelFetch(opaqueLightTex,p,0).a==.5;
+    vec3 n = actor ? ns : geometricNormal(data,solidSurfaceId(data),ns);
     ns = readLab(p,ns,false).normal;
-    float film = texelFetch(opaqueLightTex,p,0).a-1.;
+    float film = max(0.,texelFetch(opaqueLightTex,p,0).a-1.);
     ns = visibleNormal(n,pavingNormal(eye+pos,n,ns,film),v);
     vec3 d = reflect(-v,ns);
     if (dot(n,d)<.001) d = normalize(d+n*(.001-dot(n,d)));
@@ -38,7 +39,7 @@ void main() {
     if (ssr.w<.999) {
         vec3 origin = eye+pos+n*.036;
         uvec2 voxelData = atPoint(origin);
-        float open = kind(voxelData)==0u ? solidSky(data) : skyAccess(voxelData);
+        float open = kind(voxelData)==0u ? (actor ? data.w : solidSky(data)) : skyAccess(voxelData);
         vec3 label;
         vec3 fallback = offscreen(origin,d,open,-1.,48,reach,label);
         width = mix(reach<0. ? 1. : reach/(dist+reach),width,ssr.w);

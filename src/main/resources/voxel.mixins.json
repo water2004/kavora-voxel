@@ -2,7 +2,7 @@
   "required": true,
   "package": "dev.voxel.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "ParticleLightMixin", "WaterFluidMixin", "ActorDrawMixin",
+  "client": ["TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "ParticleLightMixin", "WaterFluidMixin", "ActorDrawMixin",
     "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
     "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin",
     "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],

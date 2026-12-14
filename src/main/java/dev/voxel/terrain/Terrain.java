@@ -24,6 +24,7 @@ public final class Terrain implements AutoCloseable {
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> LAB = new IdentityHashMap<>();
     private static boolean drawing, withLab;
     private final LabAtlas materials = new LabAtlas();
+    private final ActorMaterials actors = new ActorMaterials();
     private TextureTarget solidLab, translucentLab;
     private TextureTarget opaque, transparent;
     private boolean captured, hasVelocity;
@@ -75,7 +76,7 @@ public final class Terrain implements AutoCloseable {
     public void recordActors(GpuTextureView depth) {
         // The actor pass writes motion into the not-yet-used translucency
         // attachment. A glass or water fragment replaces it at its own pixel.
-        hasVelocity = ActorPass.INSTANCE.writeData(solidData(), depth, translucentData());
+        hasVelocity = ActorPass.INSTANCE.writeData(solidData(), depth, translucentData(),solidLab());
     }
 
     public void draw(RenderTarget target, ChunkSectionsToRender chunks, GpuSampler sampler, GpuTextureView atlas,
@@ -89,7 +90,13 @@ public final class Terrain implements AutoCloseable {
             transparent.resize(target.width, target.height);
         }
         boolean solid = group == ChunkSectionLayerGroup.OPAQUE;
-        if (solid || !captured) materials.prepare();
+        if (LabMipmaps.ENABLED && (solid || !captured)) {
+            var blocks = net.minecraft.client.Minecraft.getInstance().getAtlasManager()
+                    .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
+            if (blocks.getTextureView()!=materials.atlas) actors.close();
+            materials.prepare(blocks);
+            actors.prepare(materials);
+        }
         if (materials.index==null) releaseLab();
         else if (solidLab==null) {
             solidLab = new TextureTarget("Opaque LabPBR",target.width,target.height,GpuFormat.RGBA16_UNORM,null);
@@ -117,6 +124,10 @@ public final class Terrain implements AutoCloseable {
         }
     }
 
+    ActorMaterials.Inputs actorMaterial(net.minecraft.client.renderer.rendertype.PreparedRenderType type) {
+        return actors.select(type,materials);
+    }
+
     private void releaseLab() {
         if (solidLab!=null) solidLab.destroyBuffers();
         if (translucentLab!=null) translucentLab.destroyBuffers();
@@ -125,6 +136,7 @@ public final class Terrain implements AutoCloseable {
 
     @Override
     public void close() {
+        actors.close();
         materials.close();
         releaseLab();
         LAB.clear();
