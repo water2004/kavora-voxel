@@ -1,3 +1,4 @@
+#include "satellite.glsl"
 #include "lens.glsl"
 layout(binding=81) uniform sampler2D orbitTex;
 
@@ -24,13 +25,13 @@ vec3 nebula(vec3 d) {
     float gas = dot(a,vec4(.47,.29,.17,.07));
     float filaments = dot(b,vec4(.54,.26,.13,.07));
     float plane = dot(p,vec3(.54,.64,-.54))+.23*(a.y-.5);
-    float band = .19+.81*exp(-5.*plane*plane);
+    float band = .23+.77*exp(-5.*plane*plane);
     float dust = smoothstep(.12,.71,filaments*.4+.6*gas);
     float density = band*dust*dust*smoothstep(.12,.56,gas);
-    vec3 hue = mix(vec3(.30,.14,1.),vec3(.93,.27,.81),smoothstep(.19,.72,a.x));
+    vec3 hue = mix(vec3(.35,.19,.98),vec3(.82,.325,.77),smoothstep(.19,.72,a.x));
     float haze = exp(-7.*abs(plane+.18));
-    return vec3(.0004,.00024,.0013)+.026*density*hue+
-        vec3(.0018,.00064,.0046)*haze*(.34+1.5*filaments);
+    return vec3(.00115,.00056,.0023)+.028*density*hue+
+        vec3(.0036,.00168,.0092)*haze*(.34+1.5*filaments);
 }
 
 // Thin luminous disk with the zero-torque inner edge at r = 3. A
@@ -49,13 +50,13 @@ vec4 stream(float u,vec3 radial,float moment,float footprint) {
     float arms = cloudNoise(2.*q,64,true);
     float lanes = cloudNoise(vec3(band+arms,0.,6.*arms),256,false);
     float grain = cloudNoise(radial*7.+r*14.,256,true);
-    float signal = mix(.22+1.49*lanes,.98,smoothstep(.003,.015,footprint));
+    float signal = mix(.065+1.78*lanes,.98,smoothstep(.003,.015,footprint));
     float temp = shift*sqrt(sqrt(max(0.,flux)));
     vec3 metal = mix(vec3(1.,.123,.022),vec3(1.,.73,.52),smoothstep(.31,.86,temp));
-    metal = mix(metal,vec3(.52,.68,1.),smoothstep(.81,1.17,temp));
+    metal = mix(metal,vec3(.69,.78,1.),smoothstep(.81,1.17,temp));
     float weight = flux*signal*pow(shift,2.6);
-    float opacity = fade*smoothstep(.04,.44,grain*.48+.8*flux);
-    return vec4(metal*(1.86*weight+.005)*opacity,opacity);
+    float opacity = fade*smoothstep(.045,.74,grain*.65+.72*flux);
+    return vec4(metal*(1.46*weight+.005)*opacity,opacity);
 }
 
 vec3 voidSky(vec3 ray,float footprint,bool detail) {
@@ -92,9 +93,9 @@ vec3 voidSky(vec3 ray,float footprint,bool detail) {
         float radius = gap/spread;
         color += vec3(.62,.73,1.4)*(.0012/spread)*exp(-.5*radius*radius);
         float halo = dot(side,up);
-        float glow = exp(-26.*abs(gap))+.21*exp(-8.*abs(gap))+
-                     .068*exp(-76.*(gap-.22)*(gap-.22))*(.58+.42*halo);
-        color += vec3(.096,.081,.161)*glow*(1.-smoothstep(.37,.91,alpha));
+        float glow = exp(-26.*abs(gap))+.245*exp(-6.*abs(gap))+
+                     .094*exp(-52.*(gap-.22)*(gap-.22))*(.58+.42*halo);
+        color += vec3(.16,.147,.231)*glow*(1.-smoothstep(.37,.91,alpha));
     }
-    return color;
+    return satellite(ray,axis,footprint,color);
 }

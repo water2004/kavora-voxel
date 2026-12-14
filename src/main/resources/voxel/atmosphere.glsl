@@ -11,12 +11,12 @@ vec3 airLight(int index) {
 // horizon. Only the single shadowed beam fades out during handoff.
 vec3 directLight() {
     if (inNether) return vec3(0.);
-    if (inEnd) return vec3(.123,.097,.093);
+    if (inEnd) return vec3(.126,.098,.131);
     return airLight(int(keyBeam.z))*(keyBeam.w/AIR_PI);
 }
 vec3 airDiffuse() {
     if (inNether) return vec3(0.);
-    if (inEnd) return vec3(.009,.005,.017)+endFlash.w*vec3(.044,.038,.087);
+    if (inEnd) return vec3(.0087,.0049,.018)+endFlash.w*vec3(.044,.038,.087);
     return airLight(6);
 }
 vec3 moonTint() { return airLight(1)/vec3(.157,.244,.322); }
