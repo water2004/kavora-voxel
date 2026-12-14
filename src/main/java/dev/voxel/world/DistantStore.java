@@ -165,7 +165,7 @@ final class DistantStore implements AutoCloseable {
     }
 
     private void trim() throws IOException {
-        while (cache.size() > 768 || bytes > MAX_CACHE) {
+        while (cache.size() > 768 || (cache.size()>1 && bytes > MAX_CACHE)) {
             var victim = cache.firstEntry();
             if (victim.getValue().dirtyAt != 0) flush(victim.getKey(), victim.getValue(), false);
             cache.pollFirstEntry();
@@ -203,12 +203,14 @@ final class DistantStore implements AutoCloseable {
             int count = in.readInt();
             if (count < 0 || count > 256) throw new StreamCorruptedException("Bad chunk count");
             int[] lengths = new int[256], checksums = new int[256];
+            long remaining = Files.size(path(id))-20L-count*9L;
             int last = -1;
             for (int i = 0; i < count; i++) {
                 int slot = in.readUnsignedByte(), len = in.readInt();
-                if (slot <= last || len < 1 || len > DistantChunk.Codec.MAX_COMPRESSED) {
+                if (slot <= last || len < 1 || len > remaining) {
                     throw new StreamCorruptedException("Bad terrain index");
                 }
+                remaining -= len;
                 lengths[slot] = len;
                 checksums[slot] = in.readInt();
                 last = slot;

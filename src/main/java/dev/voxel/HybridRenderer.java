@@ -229,7 +229,7 @@ public final class HybridRenderer {
                 // emitter bits before any reflection reads the shared buffer.
                 if (DistantWindow.ENABLED) DistantWindow.invalidate(compute::uploadDistant);
             } else if (distant == null && DistantWindow.ENABLED) {
-                distant = new DistantTerrain(level, islands, compute::uploadSurface);
+                distant = new DistantTerrain(level, islands, compute::uploadSurface,compute.surfaceBytes());
                 horizon = new DistantWindow(distant, compute::uploadDistant);
                 archiveWarning = false;
             }

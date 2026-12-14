@@ -10,7 +10,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.voxel.mixin.DeviceAccess;
-import dev.voxel.world.SurfaceWindow;
+import dev.voxel.world.DistantTerrain;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -68,10 +68,19 @@ public final class HybridCompute implements AutoCloseable {
         this.localBytes = localBytes;
         this.horizon = horizon;
         surfaceOffset = localBytes + distantBytes;
-        worldBytes = surfaceOffset + SurfaceWindow.BYTES;
+        // Budget independent of sprite resolution and quad counts.
+        // Default to the existing combined world allocation.
+        try (var stack = MemoryStack.stackPush()) {
+            var props = VkPhysicalDeviceProperties.calloc(stack);
+            vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(),props);
+            long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
+            long requested = Long.getLong("voxel.surfaceMiB",(long)Math.ceilDiv(surfaceOffset,1<<20)) << 20;
+            long capacity = Math.min(requested,Math.min(range,Integer.MAX_VALUE-surfaceOffset)) & ~255L;
+            worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES ? (int)Math.max(1<<20,capacity) : 256);
+        }
         kernels = new ComputeKernels(device.vkDevice());
         try (MemoryStack s = MemoryStack.stackPush()) {
-            if (SurfaceWindow.BYTES>256) surfaces = new SurfaceRaster(device.vkDevice());
+            if (surfaceBytes()>256) surfaces = new SurfaceRaster(device.vkDevice());
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
             mipmapped = new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
@@ -151,6 +160,8 @@ public final class HybridCompute implements AutoCloseable {
         upload(localBytes + offset, data);
         distantDirty = true;
     }
+
+    public int surfaceBytes() { return worldBytes-surfaceOffset; }
 
     public void uploadSurface(int offset, ByteBuffer data) {
         upload(surfaceOffset+offset,data);
@@ -335,7 +346,7 @@ public final class HybridCompute implements AutoCloseable {
         sets.get(46).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(worldBuffer).offset(localBytes).range(surfaceOffset-localBytes));
         sets.get(84).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1,s)
-            .buffer(worldBuffer).offset(surfaceOffset).range(SurfaceWindow.BYTES));
+            .buffer(worldBuffer).offset(surfaceOffset).range(surfaceBytes()));
         image(s,sets.get(85),surfaceData.view(),point);
         image(s,sets.get(86),surfaceDepth.view(),point);
         sets.get(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)

@@ -26,7 +26,8 @@ public final class DistantTerrain implements AutoCloseable {
         default void reset() {}
     }
 
-    static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
+    static final long SLICE_NANOS = Long.getLong("voxel.streamMicros",600L)*1000;
+    public static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
     private static final BitSet ALL = new BitSet(256);
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;
@@ -48,11 +49,11 @@ public final class DistantTerrain implements AutoCloseable {
 
     public SurfaceWindow surfaces() { return surfaces; }
 
-    public DistantTerrain(ClientLevel level, boolean islands, BiConsumer<Integer,ByteBuffer> upload) {
+    public DistantTerrain(ClientLevel level, boolean islands, BiConsumer<Integer,ByteBuffer> upload, int surfaceBytes) {
         this.islands = islands;
         this.level = level;
         archive = new DistantArchive(directoryFor(level), SURFACES && !islands);
-        surfaces = SURFACES && !islands ? new SurfaceWindow(archive,upload) : null;
+        surfaces = SURFACES && !islands ? new SurfaceWindow(archive,upload,surfaceBytes) : null;
     }
 
     private static Path directoryFor(ClientLevel level) {
@@ -147,7 +148,7 @@ public final class DistantTerrain implements AutoCloseable {
     /** Soft 600 microsecond budget, including sink work. Check between column batches and new models. */
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
-        long deadline = System.nanoTime() + 600_000;
+        long deadline = System.nanoTime() + SLICE_NANOS;
         if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
             models = new DistantModels(level, local.distantOptics(), islands);

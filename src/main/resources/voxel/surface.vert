@@ -10,41 +10,46 @@ layout(std140,binding=3) uniform Camera {
     vec4 solarRain;
     vec4 keyBeam;
     vec4 deltaFar;
+    vec4 positionTime;
+    ivec4 sizeFlags;
 };
-struct Quad { uvec4 position; uvec4 uv; uvec4 info; };
 layout(std430,binding=84) readonly buffer Surface {
-    uint mask[2048];
+    uint floors[32768];
     uint peaks[2048];
-    uvec2 batches[16384];
-    Quad quads[65536];
-    uvec2 instances[];
+    uint words[];
+
 };
 
 layout(location=0) out vec2 uv;
-layout(location=1) flat out uvec4 material;
+layout(location=1) flat out uvec2 material;
+layout(location=3) flat out vec4 bounds;
 layout(location=2) out vec3 relative;
 
 void main() {
-    uvec2 batch = batches[gl_InstanceIndex>>8];
+    int base = (gl_InstanceIndex>>8)*2;
+    uint batch = words[base+1];
     int i = gl_InstanceIndex&255;
-    if (i>=int(batch.x>>16)) {
+    if (i>int(batch>>24)) {
         gl_Position = vec4(0.,0.,-1.,1.);
         return;
     }
-    uvec2 data = instances[(batch.x&65535u)*256u+i];
+    uint address = words[base]+3u*i;
+    uvec3 data = uvec3(words[address],words[address+1],words[address+2]);
     // Unwrap signed chunk deltas before conversion to floating point.
-    ivec2 delta = ivec2(batch.y,batch.y>>16) - (originFrame.xz>>4);
-    ivec2 corner = ((delta<<16)>>16)*16 - (originFrame.xz&15);
+    ivec2 delta = ivec2(batch,batch>>12) - (originFrame.xz>>4);
+    ivec2 corner = ((delta<<20)>>20)*16 - (originFrame.xz&15);
     ivec2 xz = corner+ivec2(data.x&15u,(data.x>>4)&15u);
     int y = bitfieldExtract(int(data.x),8,12)-originFrame.y;
     vec2 offset = (vec2((data.x>>24)&15u,data.x>>28)-8.)/24.;
     vec3 block = vec3(vec2(xz)+offset,float(y)).xzy;
-    Quad q = quads[data.y&65535u];
-    int vertex = gl_VertexIndex^(gl_VertexIndex>>1); // perimeter -> strip
-    uvec3 coord = (uvec3(q.position[vertex])>>uvec3(0,10,20))&1023u;
-    vec3 local = vec3(coord)*(1./256.)-1.;
-    uv = unpackUnorm2x16(q.uv[vertex]);
-    material = uvec4(q.info.xyz,(data.y>>16) | ((data.x>>4)&0xf0000u));
+    int vertex = gl_VertexIndex^(gl_VertexIndex>>1);
+    uint a = data.y+5*vertex;
+    vec3 local = uintBitsToFloat(uvec3(words[a],words[a+1],words[a+2]));
+    uv = uintBitsToFloat(uvec2(words[a+3],words[a+4]));
+    uint b = data.y+20;
+    bounds = uintBitsToFloat(uvec4(words[b],words[b+1],words[b+2],words[b+3]));
+    material = uvec2(words[b+4] | (uint(sizeFlags.z&16384)<<17),
+                     data.z | (((data.x>>20)&15u)*17u<<24));
     vec3 r = block+local-eyeHistory.xyz;
     relative = r/max(24.,deltaFar.w-24.);
     // Same jitter, rotation and bob translation as Sodium. Infinite

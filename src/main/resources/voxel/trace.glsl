@@ -56,10 +56,10 @@ vec3 transmission(Hit h) {
 #include "atlas.glsl"
 #include "glow.glsl"
 
-vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float lod) {
+vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float span) {
     uint id = slot(v);
     if (id==0u) return vec4(.5,.5,.5,1.);
-    return blockFace(id,faceIndex(normal),local,lod,unpackUnorm4x8(palette[id].info.y).rgb);
+    return blockFace(id,faceIndex(normal),local,span,unpackUnorm4x8(palette[id].info.y).rgb);
 }
 
 // Intersect the cached outline inside the DDA interval, including internal

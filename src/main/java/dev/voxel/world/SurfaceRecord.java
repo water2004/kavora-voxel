@@ -1,7 +1,8 @@
 package dev.voxel.world;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -12,26 +13,37 @@ import net.minecraft.world.level.block.state.BlockState;
 /** A bounded exterior shell. No vertex buffers, atlas addresses or live game objects on disk. */
 record SurfaceRecord(String[] names, int[] cells, short[] ids, int weight) {
     static final SurfaceRecord EMPTY = new SurfaceRecord(new String[0], new int[0], new short[0], 96);
-    private static final int DEPTH = 24, MAX_CELLS = 256 * (DEPTH + 4), MAX_NAMES = 1024;
-    private static final int MAGIC = 0x53524631; // SRF1
+    private static final int MAGIC = 0x53524632; // SRF2
+    // Follow the lowest observed supporting surface, including terrain
+    // below roofs and foliage. Complete its section, irrespective of height.
+    static int floor(int[] columns) {
+        int bottom = Integer.MAX_VALUE;
+        for (int i=0; i<columns.length; i+=2) {
+            int v = columns[i], kind = DistantColumns.kind(v);
+            if (kind<=DistantColumns.EMPTY || kind==DistantColumns.WATER) continue;
+            int top = Math.ceilDiv((short)v,9), drop = DistantColumns.drop(v);
+            int support = drop==DistantColumns.VOID ? top-DistantColumns.thickness(v) : top-drop-1;
+            bottom = Math.min(bottom,support);
+        }
+        return bottom==Integer.MAX_VALUE ? Short.MIN_VALUE : (bottom>>4)<<4;
+    }
 
     static final class Builder {
         private final LinkedHashMap<String, Integer> dictionary = new LinkedHashMap<>();
         private int[] cells = new int[2048];
         private short[] ids = new short[2048];
-        private int cursor, count, bytes;
+        private int cursor, count, bytes, low;
 
         SurfaceRecord advance(DistantModels src, DistantChunk columns, long deadline) {
+            if (cursor==0) low = Math.max(src.minY(),floor(columns.words));
             for (; cursor < 256; cursor++) {
                 if ((cursor & 7) == 0 && System.nanoTime() >= deadline) return null;
                 int i = cursor, x = i & 15, z = i >> 4;
                 int surface = columns.words[2*i];
                 if (DistantColumns.kind(surface) == DistantColumns.WATER) continue;
                 int top = src.top(x,z);
-                int cap = DistantColumns.kind(surface) == DistantColumns.EMPTY ? top
-                        : Math.ceilDiv((short)surface,9)-1;
-                int low = Math.max(src.minY(),cap-DEPTH+1);
-                if (top > 2047 || low < -2048 || top > cap+4) return EMPTY;
+                // Signed 12-bit block Y matches Minecraft's packed position.
+                if (top > 2047 || low < -2048) return EMPTY;
                 int sky = 15;
                 for (int y = top; y >= low; --y) {
                     BlockState s = src.state(x,y,z);
@@ -55,7 +67,7 @@ record SurfaceRecord(String[] names, int[] cells, short[] ids, int weight) {
                         if (id == null) {
                             id = dictionary.size();
                             bytes += 80 + 2*name.length();
-                            if (id >= MAX_NAMES || bytes > 128*1024) return EMPTY;
+                            if (id > 0xffff) return EMPTY; // unsigned short record index
                             dictionary.put(name,id);
                         }
                         if (count == cells.length) {
@@ -79,38 +91,41 @@ record SurfaceRecord(String[] names, int[] cells, short[] ids, int weight) {
         }
     }
 
-    void write(ByteBuffer raw) throws IOException {
-        raw.putInt(MAGIC).putShort((short)names.length).putShort((short)cells.length);
+    void write(DataOutputStream out) throws IOException {
+        out.writeInt(MAGIC);
+        out.writeInt(names.length);
+        out.writeInt(cells.length);
         for (String name : names) {
             byte[] utf = name.getBytes(StandardCharsets.UTF_8);
-            if (utf.length > 1024 || raw.remaining() < 2 + utf.length + cells.length*6)
-                throw new IOException("Over-budget surface palette");
-            raw.putShort((short)utf.length).put(utf);
+            if (utf.length > 0xffff) throw new IOException("Surface name exceeds u16 length");
+            out.writeShort(utf.length);
+            out.write(utf);
         }
-        for (int word : cells) raw.putInt(word);
-        for (short id : ids) raw.putShort(id);
+        for (int word : cells) out.writeInt(word);
+        for (short id : ids) out.writeShort(id);
     }
 
-    static SurfaceRecord read(ByteBuffer raw) throws IOException {
-        if (raw.remaining() < 8 || raw.getInt() != MAGIC) throw new IOException("Invalid surface frame");
-        int size = Short.toUnsignedInt(raw.getShort()), count = Short.toUnsignedInt(raw.getShort());
-        if (size > MAX_NAMES || count > MAX_CELLS) throw new IOException("Oversized surface frame");
+    static SurfaceRecord read(DataInputStream in) throws IOException {
+        if (in.readInt() != MAGIC) throw new IOException("Invalid surface frame");
+        int size = in.readInt(), count = in.readInt();
+        // A chunk has 16x16 columns and a signed 12-bit Y.
+        if (size<0 || size>count || size>0x10000 || count>16*16*4096)
+            throw new IOException("Invalid surface frame lengths");
         String[] names = new String[size];
         int bytes = 96+count*6;
         for (int i = 0; i < size; i++) {
-            if (raw.remaining() < 2) throw new IOException("Truncated surface palette");
-            int len = Short.toUnsignedInt(raw.getShort());
-            if (len == 0 || len > 1024 || raw.remaining() < len) throw new IOException("Bad surface name");
-            names[i] = new String(raw.array(),raw.position(),len,StandardCharsets.UTF_8);
+            int len = in.readUnsignedShort();
+            if (len == 0) throw new IOException("Bad surface name");
+            byte[] utf = new byte[len];
+            in.readFully(utf);
+            names[i] = new String(utf,StandardCharsets.UTF_8);
             bytes += 80+2*names[i].length();
-            raw.position(raw.position()+len);
         }
-        if (raw.remaining() != 6*count || bytes > 192*1024) throw new IOException("Invalid surface cells");
         int[] cells = new int[count];
         short[] ids = new short[count];
-        for (int i = 0; i < count; ++i) cells[i] = raw.getInt();
+        for (int i = 0; i < count; ++i) cells[i] = in.readInt();
         for (int i = 0; i < count; ++i) {
-            ids[i] = raw.getShort();
+            ids[i] = in.readShort();
             if (Short.toUnsignedInt(ids[i]) >= size) throw new IOException("Bad surface id");
         }
         return new SurfaceRecord(names,cells,ids,bytes);

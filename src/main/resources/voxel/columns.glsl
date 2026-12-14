@@ -229,14 +229,14 @@ bool columnHit(uvec2 cell, vec3 normal, float y0, float invY, float t, float end
 #ifdef SKY_BACKGROUND
 // A bit denotes a complete, submitted mesh in this frame, never just a
 // resident or requested page. Coordinates are bounded by terrain.ring.
-layout(std430,binding=84) readonly buffer SurfaceCoverage { uint drawn[2048]; uint remainder[2048]; };
+layout(std430,binding=84) readonly buffer SurfaceCoverage { uint floors[32768]; uint remainder[2048]; };
 float remainingHeight(ivec2 chunk) {
     int i = ((chunk.x>>2)&63)+((chunk.y&252)<<4);
     return float(bitfieldExtract(int(remainder[i>>1]),(i&1)*16,16));
 }
-bool hasShell(ivec2 chunk) {
+float shellFloor(ivec2 chunk) {
     int i = (chunk.x&255)+256*(chunk.y&255);
-    return (drawn[i>>5] & (1u<<(i&31)))!=0u;
+    return float(bitfieldExtract(int(floors[i>>1]),(i&1)*16,16));
 }
 #endif
 
@@ -328,8 +328,7 @@ TerrainHit traceColumns(vec3 origin, vec3 d, float first, float last, int budget
                             }
                             if (hit<end) return TerrainHit(hit,n,data,page.lod,lower,slots);
 #else
-                            bool replace = shells && hasShell(chunk)
-                                && startY+hit*dy>ceil(columnTop(data))-23.;
+                            bool replace = shells && startY+hit*dy>shellFloor(chunk);
                             bool fluid = lower ? int(data.x)<0 : columnKind(data)==3;
                             uint ids = columnMaterials(page,col);
                             bool lava = columnKind(data)==7 && (palette[ids&65535u].info.z&(1u<<26u))!=0u;

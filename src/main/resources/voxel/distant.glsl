@@ -39,7 +39,6 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 tint = clamp(base/max(.04,grey),vec3(0.),vec3(1.));
     float pitch = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));
-    float lod = clamp(log2(max(1.,16.*span)),0.,4.);
     vec3 uv = fract(p-hit.n*.0005);
     int face = faceIndex(hit.n);
     if (cliff && depth<2. && (palette[hit.materials&65535u].info.z&(1u<<27u))!=0u) {
@@ -49,7 +48,7 @@ vec3 terrainAlbedo(TerrainHit hit, vec3 p, vec3 ray) {
         uv = face<4 ? uv.xzy : uv.zxy;
         face = 0;
     }
-    vec4 texel = blockFace(id,face,uv,lod,tint);
+    vec4 texel = blockFace(id,face,uv,span,tint);
     float coverage = smoothstep(.04,.6,texel.a);
     // At grazing angles most canopy footprints include alpha holes.
     // Preserve the mean colour measured on covered texels.

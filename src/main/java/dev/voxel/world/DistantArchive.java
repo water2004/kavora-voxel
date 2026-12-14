@@ -68,7 +68,7 @@ final class DistantArchive implements AutoCloseable {
     }
 
     synchronized boolean requestSurface(long k) {
-        if (closing || failure != null || !surfaces || detailRequests.size() >= 64) return false;
+        if (closing || failure != null || !surfaces || detailRequests.size() >= 256) return false;
         if (detailRead != k && !details.containsKey(k)) detailRequests.add(k);
         notify();
         return true;
@@ -146,7 +146,7 @@ final class DistantArchive implements AutoCloseable {
 
     private void run(Path directory) {
         try (var store = new DistantStore(directory);
-             var shells = surfaces ? new DistantStore(directory.resolve("surfaces-v1")) : null) {
+             var shells = surfaces ? new DistantStore(directory.resolve("surfaces-v2")) : null) {
             boolean preferDetail = true;
             int consecutiveWrites = 0;
             long flushAt = System.nanoTime();
@@ -164,7 +164,7 @@ final class DistantArchive implements AutoCloseable {
                 DistantChunk snapshot = null;
                 synchronized (this) {
                     boolean room = !requests.isEmpty() && ready.size() < 256 && readyBytes < HIGH_WATER;
-                    boolean focus = !detailRequests.isEmpty() && details.size() < 64 && detailBytes < HIGH_WATER;
+                    boolean focus = !detailRequests.isEmpty() && detailBytes < HIGH_WATER;
                     if (!writes.isEmpty() && ((!room && !focus) || consecutiveWrites < 8)) {
                         write = writes.pollFirstEntry();
                         writeBytes -= write.getValue().weight();

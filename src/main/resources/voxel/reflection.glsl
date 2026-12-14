@@ -1,11 +1,11 @@
 // Evaluate a secondary hit without screen color, view fog, or any recursive specular term.
 vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec3 point = p + dir*hit.t;
-    float lod = clamp(log2(max(1.,length(point-eye)*32./(float(screen.y)*viewMagnification()))),0.,3.);
+    float span = pixelSpan(length(point-eye))*inversesqrt(max(.001,abs(dot(hit.normal,dir))));
     bool thin = isSheet(hit.data);
     vec3 albedo = hit.sheet;
     if (!thin) {
-        vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,lod);
+        vec4 texel = surfaceTexel(hit.data,fract(point-.001*hit.normal),hit.normal,span);
         albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
     }
     if ((hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);

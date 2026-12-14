@@ -95,9 +95,15 @@ final class DistantChunk {
             return compress();
         }
 
+        // Surface payloads depend on exposed geometry, unlike the fixed
+        // column layout. Stream them without imposing column record limits.
         byte[] encodeSurface(SurfaceRecord surface) throws IOException {
-            surface.write(raw.clear());
-            return compress();
+            compressor.reset();
+            var encoded = new java.io.ByteArrayOutputStream();
+            try (var out = new java.io.DataOutputStream(new java.util.zip.DeflaterOutputStream(encoded, compressor))) {
+                surface.write(out);
+            }
+            return encoded.toByteArray();
         }
 
         private byte[] compress() throws IOException {
@@ -125,7 +131,14 @@ final class DistantChunk {
         }
 
         SurfaceRecord decodeSurface(byte[] frame) throws IOException {
-            return SurfaceRecord.read(inflate(frame));
+            decoder.reset();
+            try (var in = new java.io.DataInputStream(new java.io.BufferedInputStream(
+                    new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(frame),decoder)))) {
+                SurfaceRecord result = SurfaceRecord.read(in);
+                if (in.read() != -1 || decoder.getBytesRead() != frame.length)
+                    throw new IOException("Trailing surface data");
+                return result;
+            }
         }
 
         DistantChunk decode(byte[] frame) throws IOException {

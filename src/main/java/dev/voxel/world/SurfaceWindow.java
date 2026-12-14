@@ -11,18 +11,19 @@ import static dev.voxel.world.DistantStore.*;
 
 /** Projection-driven exterior mesh residency. Only drawn chunks replace column intersections. */
 public final class SurfaceWindow {
-    private static final int GROUP = 256, GROUPS = 16384, DRAW_LIMIT = 8192;
-    private static final int MASK_BYTES = 8192;
-    private static final int HEADER = MASK_BYTES + 4096*2;
-    static final int QUADS = HEADER + GROUPS*8;
-    private static final int INSTANCES = QUADS + SurfaceModels.BYTES;
-    public static final int BYTES = DistantWindow.ENABLED && DistantTerrain.SURFACES
-            ? INSTANCES + GROUPS*GROUP*8 : 256;
+    // The draw stream grows up, shared model templates grow down. They
+    // compete only for bytes in the device's storage buffer allocation.
+    static final int GROUP = 256, INSTANCE = 12;
+    private static final int FLOOR_BYTES = 256*256*Short.BYTES;
+    static final int HEADER = FLOOR_BYTES + 64*64*Short.BYTES;
+    private static final float PIXELS = Float.parseFloat(System.getProperty("voxel.surfacePixels","2"));
+    private final int groups, instancesAt;
+    final int bytes;
     private static final int UNKNOWN = 0, REQUESTED = 1, ABSENT = 2, READY = 3;
     private static final class Page {
         final int x, z;
         final short[] edge = new short[64];
-        int bottom, top, fallback, state, count, stamp;
+        int bottom, top, floor, fallback, state, count, stamp, priority;
         int[] groups;
         Page(int x, int z) { this.x = x; this.z = z; }
     }
@@ -33,8 +34,8 @@ public final class SurfaceWindow {
     private final short[] peaks = new short[4096];
     private final BitSet touched = new BitSet(4096);
     private final LinkedHashSet<Page> resident = new LinkedHashSet<>();
-    private final BitSet allocated = new BitSet(GROUPS);
-    private final ByteBuffer header = SurfaceModels.direct(QUADS);
+    private final BitSet allocated = new BitSet();
+    private final ByteBuffer header;
     private final BiConsumer<Integer,ByteBuffer> upload;
     private SurfaceModels models;
     private SurfaceRecord work;
@@ -44,10 +45,18 @@ public final class SurfaceWindow {
     private final org.joml.Matrix4f rankedView = new org.joml.Matrix4f();
     private int lastX, lastY, lastZ, lastHeight, lastRadius;
 
-    SurfaceWindow(DistantArchive archive, BiConsumer<Integer,ByteBuffer> upload) {
+    SurfaceWindow(DistantArchive archive, BiConsumer<Integer,ByteBuffer> upload, int bytes) {
+        this.bytes = bytes;
+        groups = (bytes-HEADER)/(GROUP*INSTANCE+8);
+        instancesAt = HEADER+groups*8;
+        header = SurfaceModels.direct(instancesAt);
         this.archive = archive;
         this.upload = upload;
     }
+
+    int available() { return bytes-instancesAt; }
+
+    private int capacity() { return (available()-models.templateBytes())/(GROUP*INSTANCE); }
 
     void reset(DistantModels source) {
         archive.cancelSurfaces();
@@ -126,8 +135,10 @@ public final class SurfaceWindow {
             if ((sides&8)!=0) invalidate(x,z+1);
         }
         int group = tile(x,z);
-        if (touched.get(group) && (p.top!=top || p.fallback!=Math.max(top-23,fallback))) changed = true;
-        p.fallback = Math.max(top-23,fallback);
+        int floor = SurfaceRecord.floor(words);
+        if (touched.get(group) && (p.top!=top || p.floor!=floor || p.fallback!=Math.max(floor,fallback))) changed = true;
+        p.floor = floor;
+        p.fallback = Math.max(floor,fallback);
         if (top>peaks[group]) {
             peaks[group] = (short)top;
             changed = true;
@@ -145,8 +156,11 @@ public final class SurfaceWindow {
     // A small guard band allows turning while the next pages are in flight.
     private int rank(int x, int y, int z, int radius, int height, Matrix4fc m, int cx, int cz) {
         float focal = length(m.m01(),m.m11(),m.m21());
-        float range = Math.min(1880, height*.5f*focal/3.2f);
+        // One face spanning two samples meets the Nyquist criterion.
+        // Zero requests all known geometry within the actual frustum.
+        float range = PIXELS>0 ? height*.5f*focal/PIXELS : Float.POSITIVE_INFINITY;
         float pad = 11, guard = 1.12f;
+        // 256 chunks is the extent of the shared backing column ring.
         int side = Math.min(128, (int)Math.ceil((range+pad)/16));
         int count = 0;
         for (int iz = Math.max(cz-128,(z>>4)-side); iz <= Math.min(cz+127,(z>>4)+side); ++iz) {
@@ -155,7 +169,8 @@ public final class SurfaceWindow {
                 var p = pages[i];
                 if (p == null || p.x!=ix || p.z!=iz || p.top<=-32768 || p.state==ABSENT) continue;
                 float dx = ix*16+8-x, dz = iz*16+8-z;
-                float dy = .5f*(p.top+p.bottom)-y-10, hy = .5f*(p.top-p.bottom)+18;
+                int floor = p.floor==Short.MIN_VALUE ? p.bottom : p.floor;
+                float dy = .5f*(p.top+floor)-y, hy = .5f*(p.top-floor)+2;
                 float horizontal = (float)Math.sqrt(dx*dx+dz*dz);
                 if (Math.max(horizontal+12,Math.abs(dy)+hy)<radius-24) continue;
                 float d = length(dx,Math.max(0,Math.abs(dy)-hy),dz);
@@ -180,18 +195,22 @@ public final class SurfaceWindow {
     // A page may consist of non-contiguous groups, so cycling a slot never
     // requires moving or re-uploading its neighbours.
     private void publish(Page p) {
+        retireOverlaps();
         var data = models.instances.flip();
-        p.count = data.remaining()/8;
+        p.count = data.remaining()/INSTANCE;
         int n = Math.ceilDiv(p.count,GROUP);
-        if (n == 0) {
+        if (n == 0 || n>capacity()) {
             p.state = ABSENT;
             return;
         }
-        while (used+n>GROUPS) {
+        while (used+n>capacity()) {
             Page victim = resident.getFirst();
             if (victim.stamp==stamp) {
-                p.state = UNKNOWN;
-                return;
+                for (var q : resident) if (q.priority>victim.priority) victim = q;
+                if (victim.priority<=p.priority) {
+                    p.state = UNKNOWN;
+                    return;
+                }
             }
             discard(victim);
         }
@@ -200,10 +219,10 @@ public final class SurfaceWindow {
         for (int i=0; i<n;) {
             int start = allocated.nextClearBit(cursor);
             int next = allocated.nextSetBit(start);
-            int end = Math.min(next<0 ? GROUPS : next,start+n-i);
+            int end = Math.min(next<0 ? capacity() : next,start+n-i);
             allocated.set(start,end);
-            int bytes = Math.min((end-start)*GROUP*8,data.limit()-i*GROUP*8);
-            upload.accept(INSTANCES+start*GROUP*8,data.slice(i*GROUP*8,bytes));
+            int bytes = Math.min((end-start)*GROUP*INSTANCE,data.limit()-i*GROUP*INSTANCE);
+            upload.accept(instancesAt+start*GROUP*INSTANCE,data.slice(i*GROUP*INSTANCE,bytes));
             for (int g=start; g<end; ++g) p.groups[i++] = g;
             cursor = end;
         }
@@ -214,8 +233,8 @@ public final class SurfaceWindow {
     }
 
     private void stream() {
-        long deadline = System.nanoTime()+480_000;
-        for (int i=0; i<64 && System.nanoTime()<deadline; i++) {
+        long deadline = System.nanoTime()+DistantTerrain.SLICE_NANOS;
+        do {
             if (building==null) {
                 var next = archive.pollSurface();
                 if (next==null) break;
@@ -234,7 +253,7 @@ public final class SurfaceWindow {
             publish(building);
             building = null;
             work = null;
-        }
+        } while (System.nanoTime()<deadline);
     }
 
     public boolean ready() { return !waiting && building==null; }
@@ -247,7 +266,21 @@ public final class SurfaceWindow {
             return;
         }
         stream();
+        retireOverlaps();
         models.flush(upload);
+        select(x,y,z,height,radius,vp);
+    }
+
+    private void retireOverlaps() {
+        // Template growth may reclaim high-numbered groups. Retire
+        // their complete pages before advertising the new draw list.
+        if (allocated.length()>capacity()) {
+            for (var page : resident.toArray(Page[]::new))
+                if (page.groups[page.groups.length-1]>=capacity()) discard(page);
+        }
+    }
+
+    private void select(int x, int y, int z, int height, int radius, Matrix4fc vp) {
         // Static cameras (including temporal jitter) can reuse both the
         // selection and the draw list. Guard planes absorb subpixel motion.
         if (!dirty && !changed && !waiting && x==lastX && y==lastY && z==lastZ
@@ -258,19 +291,21 @@ public final class SurfaceWindow {
         int cx = ((x+128)>>8)<<4, cz = ((z+128)>>8)<<4;
         candidates = rank(x,y,z,radius,height,vp,cx,cz);
         stamp++;
-        int total = 0, issued = 0;
+        int total = 0;
+        boolean room = true;
         waiting = false;
         for (int j=0; j<candidates; ++j) {
             var p = pages[(int)order[j]&65535];
+            p.priority = j;
+            if (total+Math.ceilDiv(p.count,GROUP)>capacity()) break;
             if (p.state!=READY) {
                 waiting = true;
-                if (p.state==UNKNOWN && issued<32) {
-                    if (archive.requestSurface(key(p.x,p.z))) p.state = REQUESTED;
-                    issued++;
+                if (p.state==UNKNOWN && room) {
+                    room = archive.requestSurface(key(p.x,p.z));
+                    if (room) p.state = REQUESTED;
                 }
                 continue;
             }
-            if (total+p.groups.length>DRAW_LIMIT) break;
             if (p.stamp!=stamp-1) changed = true;
             p.stamp = stamp;
             total += p.groups.length;
@@ -280,8 +315,8 @@ public final class SurfaceWindow {
         changed = false;
         drawGroups = total;
         if (total==0) return;
-        for (int i=0; i<MASK_BYTES; i+=8) header.putLong(i,0);
-        header.clear().position(MASK_BYTES);
+        header.clear();
+        for (int i=0; i<FLOOR_BYTES; i+=8) header.putLong(0x7fff7fff7fff7fffL);
         header.asShortBuffer().put(peaks);
         header.position(HEADER);
         touched.clear();
@@ -298,14 +333,14 @@ public final class SurfaceWindow {
                     var q = pages[index((p.x&~3)+(k&3),(p.z&~3)+(k>>2))];
                     if (q!=null) ceiling = Math.max(ceiling,q.stamp==stamp ? q.fallback : q.top);
                 }
-                header.putShort(MASK_BYTES+group*2,(short)ceiling);
+                header.putShort(FLOOR_BYTES+group*2,(short)ceiling);
                 touched.set(group);
             }
-            int word = (i>>>5)*4;
-            header.putInt(word,header.getInt(word) | (1<<(i&31)));
+            header.putShort(i*2,(short)p.floor);
             int remaining = p.count;
             for (int g : p.groups) {
-                header.putInt(g | Math.min(GROUP,remaining)<<16).putInt((p.x&65535) | p.z<<16);
+                int base = (instancesAt-HEADER)/4+g*GROUP*(INSTANCE/4);
+                header.putInt(base).putInt((p.x&4095) | ((p.z&4095)<<12) | (Math.min(GROUP,remaining)-1)<<24);
                 remaining -= GROUP;
             }
         }
