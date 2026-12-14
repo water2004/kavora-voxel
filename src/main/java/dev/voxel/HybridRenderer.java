@@ -272,8 +272,11 @@ public final class HybridRenderer {
         uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
                 .putFloat((float)(seconds % 65536));
         float advance = (float)(seconds - prevTime);
+        // The full-sphere End map has no camera translation. Rebuild both
+        // reflected radiance and its integral on the same simulation beat.
+        boolean endUpdate = !continuous || Math.floor(seconds*16) != Math.floor(prevTime*16);
         int skyStride = skybox == Skybox.OVERWORLD ? skyStride(continuous, eye, a, rain, advance)
-                : skybox == Skybox.END && !continuous ? 1 : 0;
+                : skybox == Skybox.END && endUpdate ? 1 : 0;
         var precip = state.weatherRenderState;
         // A mod may extend vanilla's 3..10 block range. In that case let
         // the original renderer draw its complete weather instead.
