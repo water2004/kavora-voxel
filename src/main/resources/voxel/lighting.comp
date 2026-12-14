@@ -87,6 +87,7 @@ void main() {
     vec4 base = texelFetch(solidColor,p,0);
     vec4 data = texelFetch(solidMaterial,p,0);
     int alpha = int(round(base.a*255.));
+    // Banner patterns blend RGB only. Untagged opaque draws can also have a zero material nibble.
     bool actor = hasMaterials && alpha==242 && surfaceId(data)==0;
     int id = actor ? 16 : hasMaterials && alpha<=240 ? solidSurfaceId(data) : 0;
     vec3 ns = id != 0 ? decodeNormal(data.xy) : surfaceNormal(solidDepth,p,pos);

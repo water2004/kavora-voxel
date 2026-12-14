@@ -83,6 +83,12 @@ void main() {
     // Low nibble zero distinguishes actors from all Sodium materials 1..15.
     result = vec4(encodeOct(n), round(level.x * 15.) * (16. / 255.), level.y);
 #else
-    result = vec4(mix(overlay.rgb, texel.rgb * tint.rgb, overlay.a), 242. / 255.);
+    vec3 shaded = mix(overlay.rgb, texel.rgb * tint.rgb, overlay.a);
+#ifdef ACTOR_BLEND
+    // Blended actor layers keep the sprite coverage so they composite over the base.
+    result = vec4(shaded, texel.a * tint.a);
+#else
+    result = vec4(shaded, 242. / 255.);
+#endif
 #endif
 }

@@ -44,15 +44,25 @@ public final class ActorPass {
                 || source == RenderPipelines.ENTITY_CUTOUT || source == RenderPipelines.ENTITY_CUTOUT_CULL
                 || source == RenderPipelines.ENTITY_CUTOUT_Z_OFFSET || source == RenderPipelines.ARMOR_CUTOUT_NO_CULL
                 || source == RenderPipelines.ITEM_CUTOUT || source == RenderPipelines.SOLID_BLOCK
-                || source == RenderPipelines.CUTOUT_BLOCK;
+                || source == RenderPipelines.CUTOUT_BLOCK || source == RenderPipelines.BANNER_PATTERN;
+    }
+
+    static boolean blended(RenderPipeline source) {
+        return source.getColorTargetStates().getFirst().blendFunction().isPresent();
     }
 
     private static RenderPipeline variant(RenderPipeline source, boolean data, boolean moving, ActorMaterials.Inputs lab) {
         var input = source.getVertexFormatBinding(0);
         var name = SOURCE.withSuffix("/" + lab.mode().name().toLowerCase(java.util.Locale.ROOT) + "/" + source.getLocation().getPath() + (moving ? "_moving" : data ? "_data" : "_color"));
+        var target = data ? ColorTargetState.DEFAULT : source.getColorTargetStates().getFirst();
+        if (target.blendFunction().isPresent()) {
+            // Use source alpha for coverage, but keep the base actor's tag in destination alpha.
+            target = new ColorTargetState(target.blendFunction(), target.format(),
+                    target.writeMask() & ColorTargetState.WRITE_COLOR);
+        }
         var b = RenderPipeline.builder().withLocation(name).withVertexShader(SOURCE).withFragmentShader(SOURCE)
                 .withVertexBinding(0, input).withPrimitiveTopology(source.getPrimitiveTopology())
-                .withCull(source.isCull()).withColorTargetState(ColorTargetState.DEFAULT)
+                .withCull(source.isCull()).withColorTargetState(target)
                 .withDepthStencilState(data ? new DepthStencilState(CompareOp.EQUAL, false) : source.getDepthStencilState());
         for (var group : source.getBindGroupLayouts()) b.withBindGroupLayout(group);
         String cutoff = source.getShaderDefines().values().get("ALPHA_CUTOUT");
@@ -60,6 +70,7 @@ public final class ActorPass {
         if (source.getShaderDefines().flags().contains("NO_OVERLAY")) b.withShaderDefine("NO_OVERLAY");
         if (input == DefaultVertexFormat.BLOCK) b.withShaderDefine("BLOCK_INPUT");
         if (data) b.withShaderDefine("ACTOR_DATA").withColorTargetState(1, ColorTargetState.DEFAULT);
+        else if (target.blendFunction().isPresent()) b.withShaderDefine("ACTOR_BLEND");
         if (data && lab.mode()!=Mode.DISABLED) b.withShaderDefine("LAB_TARGET").withColorTargetState(2,
                 new ColorTargetState(Optional.empty(),GpuFormat.RGBA16_UNORM,ColorTargetState.WRITE_ALL));
         if (!lab.uniforms().isEmpty()) {
@@ -98,9 +109,14 @@ public final class ActorPass {
         if (recording != pass || !eligible(type.pipeline()) || type.scissorState().enabled()) return type;
         var lab=dev.voxel.HybridRenderer.INSTANCE.terrain.actorMaterial(type);
         var cache=pipelines.computeIfAbsent(lab.mode(),k -> new IdentityHashMap<>());
-        var pair = cache.computeIfAbsent(type.pipeline(), p -> new Variant(
-                variant(p,false,false,lab),variant(p,true,false,lab),
-                p.getVertexFormatBinding(0) == DefaultVertexFormat.ENTITY ? variant(p,true,true,lab) : null));
+        var pair = cache.computeIfAbsent(type.pipeline(), p -> {
+            var color = variant(p,false,false,lab);
+            if (blended(p)) return new Variant(color, null, null);
+            return new Variant(color, variant(p,true,false,lab),
+                    p.getVertexFormatBinding(0) == DefaultVertexFormat.ENTITY ? variant(p,true,true,lab) : null);
+        });
+        // The opaque base owns the shared geometry's material, motion and shadow.
+        if (pair.data() == null) return withPipeline(type,pair.color(),lab);
         GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
         sun.queue(type, info);
         replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
