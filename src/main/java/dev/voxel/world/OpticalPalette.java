@@ -71,32 +71,42 @@ final class OpticalPalette {
         return slot==0 ? state.getLightEmission() : data.getInt(slot*STRIDE+8)>>>28;
     }
 
-    // A steady area average for the world light field. Rasterization still
-    // sees the current animation frame and the complete emissive mask.
+    // Integrate colour and the LabPBR mask together, once per sprite.
+    // A mip of the mask paired with a single albedo texel can sample the
+    // wick instead of the flame. Match frame UVs even for unequal pack
+    // resolutions. The world field uses a steady mean over the sheets.
     private Flux flux(TextureAtlasSprite sprite) {
-        var s = sprites.get(sprite.contents().name().withSuffix("_s"));
-        if (s==null) return ABSENT;
-        var chain = ((SpriteAccess)s.contents()).voxel$mips();
-        var spec = chain[chain.length-1];
-        int w = Math.max(1,s.contents().width()>>(chain.length-1));
-        int h = Math.max(1,s.contents().height()>>(chain.length-1));
         var base = sprite.contents();
+        var companion = sprites.get(base.name().withSuffix("_s"));
+        if (companion == null) return ABSENT;
+        var mask = companion.contents();
+        var spec = ((SpriteAccess)mask).voxel$originalImage();
         var image = ((SpriteAccess)base).voxel$originalImage();
-        double red=0, green=0, blue=0;
-        for (int y=0; y<spec.getHeight(); y++) for (int x=0; x<spec.getWidth(); x++) {
-            int a = spec.getPixel(x,y)>>>24;
-            if (a==0 || a==255) continue;
-            int u = (int)((x%w+.5)*base.width()/w);
-            int v = (int)((y%h+.5)*base.height()/h);
-            int c = image.getPixel(u,v);
-            double weight = (c>>>24)/255. * (a/254.);
-            int r=c>>16&255, g=c>>8&255, b=c&255;
-            red+=r*r*weight;
-            green+=g*g*weight;
-            blue+=b*b*weight;
+        int sw = mask.width(), sh = mask.height(), bw = base.width(), bh = base.height();
+        int sx = spec.getWidth() / sw, bx = image.getWidth() / bw;
+        int sc = sx * (spec.getHeight() / sh), bc = bx * (image.getHeight() / bh);
+        int width = Math.max(sw, bw), height = Math.max(sh, bh), frames = Math.max(sc, bc);
+        double red = 0, green = 0, blue = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            int su = frame % sx * sw, sv = frame % sc / sx * sh;
+            int bu = frame % bx * bw, bv = frame % bc / bx * bh;
+            for (int y = 0; y < height; y++) {
+                int sy = sv + (int)((y + .5) * sh / height);
+                int by = bv + (int)((y + .5) * bh / height);
+                for (int x = 0; x < width; x++) {
+                    int a = spec.getPixel(su + (int)((x + .5) * sw / width), sy) >>> 24;
+                    if (a == 0 || a == 255) continue;
+                    int c = image.getPixel(bu + (int)((x + .5) * bw / width), by);
+                    double weight = (c >>> 24) / 255. * (a / 254.);
+                    int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                    red += r * r * weight;
+                    green += g * g * weight;
+                    blue += b * b * weight;
+                }
+            }
         }
-        double area = 255.*255.*spec.getWidth()*spec.getHeight();
-        return new Flux(red/area,green/area,blue/area);
+        double area = 255. * 255. * width * height * frames;
+        return new Flux(red / area, green / area, blue / area);
     }
 
     int filter(int material) {

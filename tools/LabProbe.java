@@ -41,6 +41,16 @@ public final class LabProbe {
                 if(anim) Files.writeString(path.resolve(file+".mcmeta"),"{\"animation\":{\"frametime\":20}}");
             }
         }
+        // DARK / TORCH / REMOVED. A small flame on a transparent sprite
+        // must still illuminate the room. Test both flame tints with a
+        // half-strength mask at a different resolution from the base.
+        var flame = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y=0; y<64; y++) for (int x=0; x<64; x++) {
+            int alpha = x/4>=7 && x/4<9 && y/4>=6 && y/4<8 ? 127 : 255;
+            flame.setRGB(x,y,alpha<<24 | 10<<8);
+        }
+        for (String name : new String[]{"torch","soul_torch"})
+            ImageIO.write(flame, "PNG", path.resolve(name+"_s.png").toFile());
         for (String suffix : new String[]{"_n.png","_s.png"}) {
             for (String name : new String[]{"cow/cow_cold","cow/cow_temperate","cow/cow_warm","chest/normal","chest/christmas"}) {
                 Path dest=path.resolveSibling("entity").resolve(name+suffix);
