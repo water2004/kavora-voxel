@@ -1,35 +1,64 @@
-# VoxelRenderer · 0.1.0
+# VoxelRenderer · 0.2.0
 
-Minecraft Java Edition 26.3 的 Fabric 客户端渲染实验。项目名仍是代号。`main` 保留原有光栅画面和后端诊断，`codex/visual-experiments` 提供混合渲染。两者使用同一个模组 ID，安装时只放一个 JAR。
+VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
-## 安装与启动
+[实机画面、测试条件与性能记录](RESULTS.md) · [本机离线画册](evidence/0.2.0/index.html) · [50 秒实机短片](evidence/0.2.0/film/showreel.mp4) · [逐帧性能](evidence/0.2.0/profile.html)
 
-1. 准备独立的 26.3 实例，使用 Java 25。实测组合为 Fabric Loader 0.20.1、Fabric API 0.165.0+26.3、Sodium 0.9.2+mc26.3。把 Fabric API、Sodium 和 `build/libs/voxel-renderer-0.1.0+26.3.jar` 放入该实例的 `mods`。客户端模组无需部署到服务器。
-2. 在视频设置中选择 Vulkan 并重启，关闭“改进的透明度”（Improved Transparency）。也可使用游戏参数 `--graphicsBackend vulkan`。选择主世界、相机在空气中的场景。当前只验证了默认资源和上述模组组合。
-3. 进入世界后在 `logs/latest.log` 查找 `Hybrid Vulkan lighting initialized` 和设备名。该行表示计算管线已建立。OpenGL、改进的透明度、其他维度、水下、全景及线框模式沿用游戏原有路径。JVM 参数 `-Dvoxel.disabled=true` 可关闭实验渲染。
+`main` 保留可启动的最小框架。渲染实验和下列构建命令对应 `codex/visual-experiments`。本机画册随本次交付保存，不进入源码压缩包。
 
-## 本地开发
+## 安装与确认
 
-PowerShell 使用 `./dev.ps1`，优先查找项目内可选的 `.dev/jdk-25`，也支持设置 JAVA_HOME 指向 JDK 25。脚本将缓存和临时目录放到项目的 `.dev`。其他系统可用 Gradle Wrapper，并自行指定 GRADLE_USER_HOME。首次构建需要获取公开依赖和游戏资源。
+1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.2.0+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
+2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
+3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
+
+开发机配有 GeForce RTX 5060 Laptop GPU 和 Intel Arc 140T。最低配置尚未确定。完整地形材质路径依赖上述 Sodium 版本的内部顶点格式。其他版本、资源包和渲染模组组合未经充分验证。请沿用原版材质并关闭其他渲染替换模组进行首轮验证。
+
+## 画面与限制
+
+- **地形与光照**　保留原有纹理、群系色和顶点遮蔽，另取几何法线与材质类别。区块加载和方块变化会更新相机附近 128×64×128 的体素网格。日月阴影、彩色局部光、反射和雾共享这份数据。64×40×64 的辐照度缓存分批更新，每个探针采样 24 个方向，按六个朝向保存间接光。
+- **天空与天气**　主世界使用大气查找表、带自阴影的积云和高空卷云。薄雾在河谷低处和林间聚集。体积雾结合场景遮挡、太阳、天空和局部光照计算散射。降雨在露天平面形成水洼、湿痕和冲击波纹。停雨后水膜在约 40 秒游戏时间内消退。局部积水受屋顶高度、地面落差和材质影响，剩余湿度在当前世界内共享，切换世界或维度后重置。
+- **水与反射**　FFT 风浪结合折射、水体吸收、散射和焦散。水下光束沿折射方向查询遮挡，细化海草、海带的透光，悬浮颗粒遵循游戏粒子数量设置。反射先查屏幕内的分层深度，再用附近体素、已有远景和天空补足离屏部分。多层玻璃、交叠水面和离屏动态实体仍可能缺失或错位。
+- **其他维度**　下界的熔岩和菌光体照亮局部烟雾。末地使用引力透镜、吸积盘、带环行星和悬浮尘埃，天空与地面的间接光会跟随星空运动。
+- **画面重建**　时域抗锯齿结合相机、部分实体和水面运动。HDR 光照经自动曝光、泛光和色调映射输出为 SDR。快速转身、薄墙、细小植被和新加载区块仍可能出现残影、漏光或短暂明暗变化。
+
+OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图和地形线框模式会沿用基础渲染。水下支持混合渲染。
+
+## 本地数据与启动参数
+
+远景默认开启。主世界以三档分辨率记录客户端收到的地表和水面，供远处地形、阴影和反射使用。末地另存有上下边界的浮岛和部分空隙，复杂建筑会合并简化。下界暂不绘制超远景。模组不会要求服务器发送额外区块。未到过的区域可能留空，悬挑和洞穴会被简化。远处的修改要等客户端再次收到相应区块才能更新。
+
+单人和多人世界的远景缓存都位于实例目录的 `voxelrenderer/columns-v1/`，按存档路径或服务器地址等信息的哈希值和维度分开保存。磁盘占用随探索增加。退出游戏后可删除该目录清空缓存，游戏存档不受影响，重建需要重新探索。
+
+以下开关填入启动器的 **JVM 参数**，重启生效。
+
+| 参数 | 作用 |
+| --- | --- |
+| `-Dvoxel.disabled=true` | 关闭混合渲染，便于对照 |
+| `-Dvoxel.horizon=false` | 关闭远景及缓存读写，保留已有文件 |
+| `-Dvoxel.shadowTexels=8` | 调整方向光阴影分辨率，默认每方块 8 个纹素，范围 2–16 |
+| `-Dvoxel.view=1` | 1 查看法线，2 查看材质分类，3 查看水面反射来源（绿为屏幕、橙为体素、紫为远景、蓝为天空），0 恢复正常 |
+| `-Dvoxel.profile=true` | 在支持时间戳的设备上将计时写入进程工作目录的 `voxel-gpu.csv`，覆盖同名文件 |
+
+## 构建与实机场景
+
+在项目根目录用 PowerShell 运行。脚本优先使用可选的 `.dev/jdk-25`，也可将 `JAVA_HOME` 指向 JDK 25。脚本将 Gradle 用户缓存和临时文件放在 `.dev/`。首次构建需联网下载依赖，构建会通过游戏自带的 shaderc 编译并打包 SPIR-V，无需另装 Vulkan SDK。
 
 ```powershell
 ./dev.ps1 build
 ./dev.ps1 runClient
+```
+
+安装包位于 `build/libs/voxel-renderer-0.2.0+26.3.jar`。`runClient` 启动交互客户端。以下为两组可单独运行的自动测试，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+
+```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
-./dev.ps1 runScenes -Pscenes=full -Pwidth=1920 -Pheight=1080 '-Dvoxel.samples=180'
+./dev.ps1 runScenes '-Pscenes=shore,glide,shafts,torch,edit,flight' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.samples=120'
 python tools/profile.py run/voxel-gpu.csv
 ```
 
-`runScenes` 只在开发环境加载 `src/testmod`，使用带专属标记的 `run/saves/VoxelScenes`，种子 57。它会传送旁观者、修改时间天气、放置或移除方块、保存截图并退出。静态图和计时 CSV 按名称覆盖。可用 `'-Pscenes=shore,shorepan,window,edit,flight,ocean'` 指定子集。第一次运行默认视距 10、模拟距离 5。视距实验使用独立运行目录的 options.txt。已有设置不会由脚本覆盖。Python 只用于汇总 CSV。
+`runScenes` 单独加载 `src/testmod` 并启用计时。两个任务共用 `run/`，只有 `runScenes` 会转发命令行的 `-Dvoxel.*` 参数，并在缺少 `options.txt` 时写入测试默认值。若已有配置，请先在开发实例中关闭改进透明显示。
 
-## 帧内数据流
+测试会创建或复用带专属标记的 `run/saves/VoxelScenes`（种子 57），在其中传送玩家、修改天气、时间和方块。要复现远景，可用 `-Pscenes=chart` 自动巡访 35 个位置，再观察山景。截图在 `run/screenshots/`，计时在 `run/voxel-gpu.csv`。同名结果可能被覆盖，连续帧会占用较多磁盘空间。
 
-- `GameRendererMixin` 在 Sodium 复制矩阵前加入 8 相位抖动，保留原版的受伤、走动等投影变换。在世界绘制期间替换为白色光照贴图、推迟雾化，并抑制原版云。原有资源贴图、群系着色、顶点 AO 和部分面向明暗保留。实体、粒子与方块共享这个近似输入，尚无独立法线、材质 ID 和粗糙度缓冲。
-- `LevelRendererMixin` 在不透明与经典透明绘制间截取 RGBA8 颜色和反向 D32 深度。透明绘制完成后、手持物和界面之前执行计算。Vulkan 使用游戏的图形队列、VMA 和延迟销毁队列，不创建第二台设备。
-- `VoxelWorld` 只读客户端已收到的区块。128×64×128 范围有 256 个可滚动的 16³ 页，共 8 MiB。未知与空气分开。记录方块代表色、光学类型、天空光、发光等级和传播 RGB。普通楼梯、半砖有八分体占用，栅栏、薄片、树叶和玻璃用近似透射。动态实体不占体素。局部光使用有衰减的六邻域逐通道最大值传播，每帧最多更新 65,536 个节点，遮挡和拐角衰减不等于逐灯硬阴影。
-- `irradiance.comp` 每帧在 64×40×64 空气格中心沿六个轴取首次相交表面的漫反射，保存 RGB 均值和三个带符号的方向矩，共 2.5 MiB。按接收面法线和有效邻格重建一次反弹，雾取零阶项并单独计算太阳相函数。轴向欠采样、薄墙斜角漏光和遮挡边缘仍是限制。
-- `volume.comp` 以半宽半高计算解析天空、云层密度步进与自阴影，或对表面前方的雾做六点采样。`lighting.comp` 在全分辨率重建法线，做有步数上限的 DDA 日照、接触遮挡、局部光、间接光和透视合成。云影用同一密度场的两次低频取样。覆盖外逐步回到简化的天空与太阳模型。
-- 水面使用七个带限色散波、菲涅耳、深度折射和分通道吸收。反射先沿不透明深度扩大步长并二分细化，命中后重新估光。屏幕边缘和失败时混合体素或天空云层。没有递归采样最终合成图。此版未建 Hi-Z，远水判定依赖深度和水位近似，细节与离屏代表色仍有落差。
-- `resolve.comp` 在 RGBA16F 中做相机重投影、深度拒绝、邻域限幅与水面历史降权。按太阳高度调曝光，做小范围高光扩散和色调映射。当前输出为 SDR。移动实体、植被、水波和云没有独立运动矢量。没有直方图自动曝光、TAAU、FFT、神经云、远景持久化或硬件光追路径。
-
-详见[实机记录与技术取舍](RESULTS.md)。
+[场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/main/java/dev/voxel/vk/Pass.java)可供复现和排查。
