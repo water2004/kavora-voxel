@@ -159,7 +159,7 @@ void sediment() {
     if (lane>=uint(15*splashLevel) || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(21)))) return;
     vec2 drift = vec2(16.,8.)*(windTime/256.);
     ivec2 base = ivec2(floor(eye.xz-drift))+ivec2(gl_WorkGroupID.xy)-10;
-    ivec2 site = (originFrame.xz+base-ivec2(16,8)*windCycle)&16383;
+    ivec2 site = (originFrame.xz+base-ivec2(16,8)*windCycle)&ivec2(16383,8191);
     vec4 seed = weatherNoise(site,lane+67u);
     vec2 xz = vec2(base)+seed.xy+drift-eye.xz;
     float fall = float((windCycle*8+originFrame.y)&31)+windTime/32.;

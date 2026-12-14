@@ -67,7 +67,7 @@ float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
 // caustics in suspension. Integrate along the projected ray footprint
 // so thin shafts don't break up at the logarithmic shell boundaries.
 float convergence(vec2 entry) {
-    vec4 f = textureLod(cloudBodyTex,vec3(entry/27.,secondsNow*.0025),0.);
+    vec4 f = textureLod(cloudBodyTex,vec3(entry,secondsNow*(164./65536.)),0.);
     float broad = smoothstep(.52,.735,.57*f.r+.43*f.g);
     float narrow = smoothstep(.53,.75,.41*f.g+.59*f.b);
     return .1+3.9*broad*broad+2.8*narrow*narrow;
@@ -77,8 +77,10 @@ float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
     if (path<=0.) return 1.;
     vec2 at = positionTime.xz + ((p-eye)+path*below).xz;
     vec2 slope = textureLod(swellTex,at/64.,0.).zw;
-    vec2 entry = at-vec2(.16,.065)*secondsNow-1.65*slope;
-    vec2 halfStep = .288675*footprint;
+    // Integer periods in the 65536 m and 65536 s rebasing windows.
+    const float cycles = 2427./65536.;
+    vec2 entry = (at-1.65*slope)*cycles-vec2(388.,158.)*(secondsNow/65536.);
+    vec2 halfStep = (.288675*cycles)*footprint;
     float shafts = .5*(convergence(entry-halfStep)+convergence(entry+halfStep));
     float detail = 1.-smoothstep(.17,.8,length(footprint));
     float gain = min(2.6,causticGain(p,light,below,path));
