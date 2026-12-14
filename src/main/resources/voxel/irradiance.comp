@@ -49,7 +49,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
         ivec3 old = adjacent-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
         if (eyeHistory.w>.0 && inGrid(old)) {
             vec3 previous = energy(lobes[3*gridIndex(old)+face][side]);
-            ambient = mix(ambient,previous,gridCoverage(old));
+            ambient = mix(ambient,previous,probeCoverage(vec3(adjacent)+.5-(eye-deltaFar.xyz)));
         }
         vec3 flux = ambient+lampIrradiance(adjacent,outside,n);
         bool submerged = kind(outside)==3u;

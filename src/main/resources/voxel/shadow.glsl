@@ -52,7 +52,7 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
     float angle = dot(n,lightDir);
     vec2 slope = vec2(dot(n.xy,vec2(lightDir.y,-lightDir.x)),n.z) * (sign(angle)/max(abs(angle),.17));
     vec3 sum = vec3(0.);
-    float nearest = 8., occluded = 0.;
+    float nearest = 8., occluded = 0., spread = 0.;
     for (int i=0;i<4;i++) {
         ivec2 offset = ivec2(i&1,i>>1);
         vec2 uv = vec2(offset)-f;
@@ -66,15 +66,38 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
             nearest = min(nearest,separation);
             occluded += w.x*w.y;
         }
+        // Use the first attenuating layer for leaves and coloured glass.
+        // Interpolate the radius as well as visibility across texels.
+        float blocker = float(min(entry.x,entry.y))/shadowUnits;
+        spread += w.x*w.y*clamp((receiver-blocker)*density*SUN_RADIUS,0.,1.5);
         sum += (w.x*w.y)*evaluateColumn(entry,receiver);
+    }
+    // Stable receiver-plane filter for resolved penumbrae. Begin with
+    // the original bilinear footprint. Extend its tent by up to one texel.
+    if (spread>.45 && !inEnd) {
+        float radius = 1.+smoothstep(.45,1.5,spread);
+        vec3 soft = vec3(0.);
+        float mass = 0.;
+        for (int i=0;i<16;i++) {
+            ivec2 offset = ivec2(i&3,i>>2)-1;
+            vec2 uv = vec2(offset)-f;
+            vec2 w = max(vec2(0.),radius-abs(uv));
+            float weight = w.x*w.y;
+            if (weight<=0.) continue;
+            ivec2 q = clamp(at+offset,ivec2(0),imageSize(shadowAtlas)-1);
+            float receiver = c.z+clamp(dot(slope,uv)/density,-.58,.58)-.008;
+            soft += weight*evaluateColumn(imageLoad(shadowAtlas,q),receiver);
+            mass += weight;
+        }
+        sum = soft/mass;
     }
     // Fixed-size PCF over-blurs contacting objects. Use exact, short
     // visibility near a mixed edge and keep the colour of the open taps.
-    if (occluded>.0001 && occluded<.9999 && nearest<3.4 &&
-            dot(p-eye,p-eye)<23.*23.) {
+    float contactWeight = 1.-smoothstep(16.,27.,length(p-eye));
+    if (occluded>.0001 && occluded<.9999 && nearest<3.4 && contactWeight>0.) {
         Hit contact = trace(p,lightDir,4,true);
         vec3 hard = kind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
-        sum = mix(hard,sum,smoothstep(.35,3.4,nearest));
+        sum = mix(sum,hard,contactWeight*(1.-smoothstep(.35,3.4,nearest)));
     }
     return sum*actorVisibility(p,n,lightDir)*ridgeBeyondLocal(p,lightDir);
 }

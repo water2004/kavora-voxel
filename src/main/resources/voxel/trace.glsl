@@ -20,8 +20,11 @@ float skyAccess(uvec2 v) {
 }
 float emission(uvec2 v) { return float((v.y >> 24) & 15u) / 15.0; }
 float coverage(vec3 p) {
-    vec3 e = min(p,vec3(extent)-p);
-    return smoothstep(0.,9.,min(e.x,min(e.y,e.z)));
+    // The 16 m upload window can lag the eye by almost 10 m on any
+    // axis. Stay inside the intersection of all possible windows, with
+    // a margin for the adjacent cell. Never fade relative to a slot.
+    vec3 d = p-eye;
+    return (1.-smoothstep(37.,53.,length(d.xz)))*(1.-smoothstep(12.,21.,abs(d.y)));
 }
 float daylight() { return smoothstep(-.14,.2,solar.y); }
 vec3 diffuseSky() { return airDiffuse(); }

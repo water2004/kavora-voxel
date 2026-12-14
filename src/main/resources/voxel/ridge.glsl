@@ -26,11 +26,21 @@ float ridgeSlope(vec3 L) { return min(512.,L.y/max(.001,abs(L.x))); }
 // (10 bit) in a normal, finite R32F value. Reproject that edge every frame
 // even when the parallel scan is reused for a small change in elevation.
 const uint NO_RIDGE = 0x38000000u;
-float ridgeHeight(ivec2 cell,float slope) {
+// The scan already stores the winning caster. Project its separation
+// onto the finite sun disk. Integrate the two neighbouring Z intervals
+// separately so one row's blocker cannot widen the other row's shadow.
+float ridgeOcclusion(ivec2 cell,float dx,float rowEdge,float side,float h,vec3 L) {
     uint ref = floatBitsToUint(imageLoad(ridgeImage,cell).r);
-    if (ref==NO_RIDGE) return -32768.;
-    int delta = abs(int((ref>>16)&1023u)-cell.x)-1;
-    return float(bitfieldExtract(int(ref),0,16))*(1./9.)-float(delta)*slope;
+    if (ref==NO_RIDGE) return 0.;
+    float blocks = float(abs(int((ref>>16)&1023u)-cell.x)-1);
+    float travelX = max(0.,dx+blocks*side);
+    float height = float(bitfieldExtract(int(ref),0,16))*(1./9.);
+    // Signed distance measured perpendicular to the beam, in metres.
+    float c = max(.001,abs(L.x));
+    float depth = (height-h-.04)*c-travelX*L.y;
+    float projected = travelX*c+max(0.,height-h)*L.y;
+    float width = clamp(projected*SUN_RADIUS,.075,.5*side);
+    return smoothstep(-width,width,depth)*smoothstep(-width,width,rowEdge);
 }
 
 #ifndef SKY_BACKGROUND
@@ -85,7 +95,7 @@ float ridgeLight(vec3 p, vec3 L, float skipX) {
 #ifndef SKY_BACKGROUND
     if (inEnd) return islandLight(xz,h,k,skipX,highest);
 #endif
-    float edge = -32768.;
+    float visibility = 1.;
     // Query finer pages first. The last internal cell of a coarser
     // ring carries only the shadow reaching us from beyond that edge.
     for (int i=0;i<3;i++) {
@@ -95,13 +105,19 @@ float ridgeLight(vec3 p, vec3 L, float skipX) {
         ivec2 cell = ivec2(floor(q))+512;
         if (any(greaterThanEqual(uvec2(cell),uvec2(1024)))) continue;
         float gap = signX<0. ? fract(q.x) : 1.-fract(q.x);
-        float boundary = ridgeHeight(cell+ivec2(0,1024*i),k*side);
-        edge = max(edge,boundary-(skipX+gap*side)*k);
-        if (edge>h+.11+.11*k) return 0.;
+        float dx = skipX+gap*side;
+        float off = fract(q.y)-.5;
+        float edge = (.5-abs(off))*side;
+        int row = cell.y+(off<0. ? -1 : 1);
+        cell.y += 1024*i;
+        float blocked = ridgeOcclusion(cell,dx,edge,side,h,L);
+        if (uint(row)<1024u && edge<.5*side)
+            blocked += ridgeOcclusion(ivec2(cell.x,row+1024*i),dx,-edge,side,h,L);
+        visibility = min(visibility,max(0.,1.-blocked));
+        if (visibility==0.) return 0.;
         skipX = 512.*side-signX*xz.x-.001;
     }
-    float width = .06+.11*k;
-    return smoothstep(-width,width,h+.04-edge);
+    return visibility;
 }
 
 // Follow the light to the last local column before querying the height

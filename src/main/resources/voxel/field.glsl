@@ -46,9 +46,11 @@ ivec3 emitterCell(int tile, int i) {
 float emitterRadius(uint type) { return type==2u ? .46 : type==7u ? .083 : .16; }
 float emitterRise(uint type) { return type==7u ? .15 : 0.; }
 
+float probeCoverage(vec3 delta) {
+    return (1.-smoothstep(23.,31.,length(delta.xz)))*(1.-smoothstep(12.,19.,abs(delta.y)));
+}
 float gridCoverage(ivec3 q) {
-    vec3 edge = min(vec3(q),vec3(gridSize-1-q));
-    return smoothstep(0.,6.,min(edge.x,min(edge.y,edge.z)));
+    return probeCoverage(vec3(q-gridSize/2)+.5-fract(eye));
 }
 uint packEnergy(vec3 x) { return packUnorm4x8(vec4(sqrt(max(vec3(0.),x))*.5,0.)); }
 vec3 energy(uint word) {
