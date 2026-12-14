@@ -137,7 +137,6 @@ final class OpticalPalette {
         int tint = 0xffffff, tinted = 0, glow = 0, flags = boxes(start, state, kind);
         int r = 0, g = 0, b = 0;
         double red=0, green=0, blue=0;
-        int mapped=0;
         for (int f = 0; f < 6; f++) {
             var quad = faces[f];
             var sprite = quad == null ? fallback : quad.materialInfo().sprite();
@@ -156,13 +155,10 @@ final class OpticalPalette {
             data.putInt(start + 16 + f * 8, uv(sprite.getU0(), sprite.getV0()));
             data.putInt(start + 20 + f * 8, uv(sprite.getU1(), sprite.getV1()));
             if (hasSpecular) {
-                Flux flux=lights.computeIfAbsent(sprite,this::flux);
-                if (flux!=ABSENT) {
-                    mapped++;
-                    red+=flux.r*(factor&255)/255.;
-                    green+=flux.g*(factor>>8&255)/255.;
-                    blue+=flux.b*(factor>>16&255)/255.;
-                }
+                Flux flux = lights.computeIfAbsent(sprite, this::flux);
+                red += flux.r * (factor & 255) / 255.;
+                green += flux.g * (factor >> 8 & 255) / 255.;
+                blue += flux.b * (factor >> 16 & 255) / 255.;
             }
             int rgb = averageFor(sprite);
             if (f == 1) upGrey = ((rgb & 255) + 2*(rgb >> 8 & 255) + (rgb >> 16 & 255)) >> 2;
@@ -184,16 +180,17 @@ final class OpticalPalette {
         int planes = sheets == null ? 0 : sheets.write(data, start);
         flags |= planes << 22;
         int level = state.getLightEmission();
-        if (mapped>0) {
-            // The local field stores squared intensity in four light bits
-            // and a separate linear colour. Unmapped faces retain game light.
-            double peak = Math.max(red,Math.max(green,blue));
-            int authored = (int)Math.round(15*Math.sqrt(peak/6.));
-            if (mapped==6 || authored>level) {
-                level=authored;
-                if (peak>0) optical=(int)Math.round(255*red/peak) |
-                        (int)Math.round(255*green/peak)<<8 | (int)Math.round(255*blue/peak)<<16;
-            }
+        // The LabPBR mask controls visible radiance per texel. Its coverage
+        // (e.g. a flame on a mostly transparent sprite) cannot replace the
+        // block light that Minecraft propagated to neighbouring vertices.
+        // Keep the authored hue and allow added emission on any material.
+        double peak = Math.max(red, Math.max(green, blue));
+        if (peak > 0) {
+            int authored = (int)Math.round(15 * Math.sqrt(peak / 6.));
+            level = Math.max(level, authored);
+            optical = (int)Math.round(255 * red / peak)
+                    | (int)Math.round(255 * green / peak) << 8
+                    | (int)Math.round(255 * blue / peak) << 16;
         }
         data.putInt(start, (optical & 0xffffff) | (upGrey << 24));
         data.putInt(start + 4, tint | tinted << 24);
