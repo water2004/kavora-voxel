@@ -12,7 +12,7 @@ void main() {
     vec3 trans = vec3(0.);
     if (kind(data)==3u) {
         float path;
-        trans = waterSunlight(vec3(cell)+.5,mainLight(),refractedSun(mainLight()),path);
+        trans = waterSunlight(vec3(cell)+.5,mainLight(),refractedSun(mainLight()),true,path);
     } else if (open>.0 && kind(data)!=2u) {
         vec3 p = vec3(cell)+.5;
         vec3 dir = mainLight();

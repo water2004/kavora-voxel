@@ -53,7 +53,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 specular = vec3(0.);
     if (!inNether && cosine>0. && submerged) {
         float path;
-        vec3 tr = waterSunlight(r,air,lightDir,path);
+        vec3 tr = waterSunlight(r,air,lightDir,!secondaryRay,path);
 #ifdef PRIMARY_SURFACE
         tr *= causticGain(r,air,lightDir,path);
 #endif
