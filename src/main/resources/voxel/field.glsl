@@ -123,12 +123,8 @@ vec3 irradianceAt(ivec3 local,vec3 n,float open) {
 // E+ - E- equals four times the first moment of the incoming radiance.
 // The mean of the six lobes estimates its zeroth moment. Convolve those
 // moments with the phase function, excluding the separate directional beam.
-vec3 scatteredAt(ivec3 local,vec3 ray,float open,float g) {
-    ivec3 q = local-gridBase();
-    vec3 background = diffuseSky()*.63*open;
-    if (inEnd) background = max(vec3(0.),diffuseSky()+g*(endGradient()*ray));
-    if (!inGrid(q)) return background;
-    int id = 3*gridIndex(q);
+vec3 probeScatter(int index,vec3 ray,float g) {
+    int id = 3*index;
     vec3 mean = vec3(0.), first = vec3(0.);
     for (int axis=0;axis<3;axis++) {
         uvec2 pair = lobes[id+axis];
@@ -136,5 +132,5 @@ vec3 scatteredAt(ivec3 local,vec3 ray,float open,float g) {
         mean += a+b;
         first += (a-b)*ray[axis];
     }
-    return mix(background,max(vec3(0.),mean/6.+.75*g*first),gridCoverage(q));
+    return max(vec3(0.),mean/6.+.75*g*first);
 }

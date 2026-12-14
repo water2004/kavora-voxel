@@ -11,44 +11,92 @@ float hg(float mu,float g) {
     return .25*(1.-g*g)*x*x*x;
 }
 
-// The lamp field is a spherical mean, separate from the six surface
-// hemispheres. Broaden its dominant incoming lobe inside a bright cell.
-vec3 lampScatter(vec3 p,uvec2 data,vec3 ray,float g) {
-    ivec3 q = ivec3(floor(p))-gridBase();
-    vec3 fallback = spreadLamps(data);
-    if (!inGrid(q) || gridCoverage(q)==0.) return fallback;
-    vec3 local = vec3(0.);
-    vec3 coord = p-.5;
-    vec3 f = fract(coord);
-    ivec3 cell = ivec3(floor(coord))-gridBase();
-    // Coverage is zero on the outer cell. Every tap is resident.
+// Sample incoming light at cell centres. Both the propagated lamp field
+// and the fine probes use the same spatial weights through their overlap.
+struct MediumLight {
+    vec3 indirect;
+    vec3 lamps;
+    vec3 beam;
+    float probes;
+    float open;
+    float humidity;
+    float nearby;
+    float fill;
+};
+
+vec3 probeLamp(uvec2 entry,vec3 ray,float g) {
+    if ((entry.y&0xffffffu)==0u) return vec3(0.);
+    vec3 E=energy(entry.y);
+    vec3 m=lampMoment(entry);
+    float w=length(m);
+    float cosine=clamp(dot(m,ray)/max(.001,w),-1.,1.);
+    float width=inversesqrt(1.+luminance(E));
+    return E*mix(1.,4.*hg(cosine,g*width),min(1.,w));
+}
+
+MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
+    MediumLight m=MediumLight(vec3(0.),vec3(0.),vec3(0.),0.,0.,0.,0.,0.);
+    vec3 coord=p-.5;
+    ivec3 base=ivec3(floor(coord));
+    vec3 f=fract(coord);
+    float veil=coverage(p);
+    float background=0.;
+    // Missing cells have ambient sky, never a stale wrapped light sample.
+    // Mask the other medium before normalization. Its share of the path
+    // contributes no extinction to this slice.
     for (int i=0;i<8;i++) {
-        ivec3 offset = (ivec3(i)>>ivec3(0,1,2))&1;
-        uvec2 entry = directCells[gridIndex(cell+offset)];
-        if ((entry.y&0xffffffu)==0u) continue;
-        vec3 k = mix(1.-f,f,vec3(offset));
-        vec3 E = energy(entry.y);
-        vec3 m = lampMoment(entry);
-        float w = length(m);
-        float cosine = clamp(dot(m,ray)/max(.001,w),-1.,1.);
-        float width = inversesqrt(1.+luminance(E));
-        float directional = 4.*hg(cosine,g*width);
-        local += E*(k.x*k.y*k.z*mix(1.,directional,min(1.,w)));
+        ivec3 offset=(ivec3(i)>>ivec3(0,1,2))&1;
+        ivec3 cell=base+offset;
+        uvec2 v=voxel(cell);
+        uint type=kind(v);
+        if (type==2u || (!water && type==3u)) continue;
+        vec3 k=mix(1.-f,f,vec3(offset));
+        float w=k.x*k.y*k.z;
+        float nearby=type==0u ? 0. : veil;
+        float open=mix(inNether ? 0. : 1.,skyAccess(v),nearby);
+        m.fill+=w;
+        m.nearby+=w*nearby;
+        m.open+=w*open;
+        m.humidity+=w*mix(.43,float((v.x>>16)&254u)/254.,nearby);
+        ivec3 q=cell-gridBase();
+        float fine=inGrid(q) ? gridCoverage(q) : 0.;
+        if (fine>0.) {
+            int id=gridIndex(q);
+            uvec2 direct=directCells[id];
+            float weight=w*fine;
+            m.probes+=weight;
+            m.beam+=weight*unpackUnorm4x8(direct.x).rgb;
+            m.lamps+=weight*probeLamp(direct,ray,g);
+            m.indirect+=weight*probeScatter(id,ray,g);
+        }
+        if (fine<1.) {
+            // Decode the nonlinear falloff before interpolating radiance.
+            m.lamps+=(w*(1.-fine))*spreadLamps(v);
+            background+=w*(1.-fine)*(inEnd ? 1. : open);
+        }
     }
-    return mix(fallback,local,gridCoverage(q));
+    vec3 sky=inEnd ? max(vec3(0.),diffuseSky()+g*(endGradient()*ray)) : diffuseSky()*.63;
+    float inv=1./max(1e-5,m.fill);
+    m.indirect=(m.indirect+background*sky)*inv;
+    m.lamps*=inv;
+    m.beam/=max(1e-5,m.probes);
+    m.probes*=inv;
+    m.open*=inv;
+    m.nearby*=inv;
+    m.humidity*=inv;
+    return m;
 }
 
 #include "cinder.glsl"
 
 // Low-frequency world-locked moist air near the condensation layer.
 // Voxel data contains a habitat estimate at quart-biome resolution.
-float extinctionAt(vec3 world, uvec2 v, float nearby, float open) {
+float extinctionAt(vec3 world,float humidity,float open) {
     float h = world.y-64.;
     float exposure = mix(.14,1.,smoothstep(.0,.46,open));
     float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.37-.37*smoothstep(.19,.55,solar.y));
     morning *= smoothstep(-.19,.04,solar.y);
     float wet = max(morning,.82*weather);
-    float humidity = mix(.43,float((v.x>>16)&254u)/254.,nearby);
     float mist = 0.;
     if (wet>.01) {
         vec2 p = world.xz-vec2(.3125,.125)*secondsNow;
@@ -103,11 +151,10 @@ float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
 // Water occupies the first camera segment. The pixel shader supplies
 // its exact endpoint, so it does not need an 8x8 depth approximation.
 // Evaluate the directional source before integrating the three channels.
-vec3 submergedSource(vec3 p,vec3 ray,ivec3 cell,uvec2 v,float width) {
+vec3 submergedSource(vec3 p,vec3 ray,uvec2 v,float width) {
     if (kind(v)==2u) return vec3(0.);
     vec3 light = mainLight();
     vec3 below = refractedSun(light);
-    float open = skyAccess(v);
     float g = .4;
     float path = 0.;
     vec3 trans = kind(v)==3u ? waterSunlight(p,light,below,true,path) : vec3(0.);
@@ -115,7 +162,8 @@ vec3 submergedSource(vec3 p,vec3 ray,ivec3 cell,uvec2 v,float width) {
     float lobe = mix(hg(mu,.47),hg(mu,.78),.24);
     float gain = beamGain(p,light,below,path,width*(ray.xz-ray.y*below.xz/below.y));
     vec3 sun = directLight()*trans*lobe*gain*vec3(1.24,1.65,1.47);
-    return sun+scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
+    MediumLight lightField=mediumLight(p,ray,g,true);
+    return sun+lightField.indirect+lightField.lamps;
 }
 
 // A slow sheet of luminescent dust drifts between the islands. Both
@@ -158,34 +206,32 @@ void main() {
     ivec3 cell = ivec3(floor(p));
     uvec2 v = voxel(cell);
     if (immersed) {
-        vec3 incident = a>56. ? vec3(0.) : submergedSource(p,ray,cell,v,b-a);
+        vec3 incident = a>56. ? vec3(0.) : submergedSource(p,ray,v,b-a);
         imageStore(fogAtlas,index,vec4(incident,b-a));
         return;
     }
-    uint type = kind(v);
-    if (type==2u || type==3u) {
+    float g=inNether ? .18 : .45;
+    MediumLight field=mediumLight(p,ray,g,false);
+    if (field.fill<=0.) {
         imageStore(fogAtlas,index,vec4(0.));
         return;
     }
-    float nearby = type==0u ? 0. : coverage(p);
+    float path=(b-a)*field.fill;
     if (inNether) {
         vec4 medium = cinderAir(p,world);
-        vec3 field = .052*scatteredAt(cell,ray,0.,.18)+.13*lampScatter(p,v,ray,.18);
-        float coarse = 1.-gridCoverage(cell-gridBase());
-        if (coarse>.0) field = mix(field,max(field,.052*thermalScatter(p,ray,.18)),coarse);
-        imageStore(fogAtlas,index,vec4(medium.rgb+field,medium.w*(b-a)));
+        vec3 local=.052*field.indirect+.13*field.lamps;
+        if (field.probes<1.) local=mix(max(local,.052*thermalScatter(p,ray,.18)),local,field.probes);
+        imageStore(fogAtlas,index,vec4(medium.rgb+local,medium.w*path));
         return;
     }
-    float open = mix(1.,skyAccess(v),nearby);
+    float open=field.open, nearby=field.nearby;
     vec4 dust = inEnd ? endDust(world,ray,b-a) : vec4(0.);
-    float extinction = inEnd ? dust.a : extinctionAt(world,v,nearby,open);
-    float g = .45;
+    float extinction = inEnd ? dust.a : extinctionAt(world,field.humidity,open);
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
     vec3 trans = vec3(open);
     if (open>.01) {
-        ivec3 q = cell-gridBase();
-        float coarse = inGrid(q) ? gridCoverage(q)*(1.-smoothstep(.55,.8,mu)) : 0.;
+        float coarse=field.probes*(1.-smoothstep(.55,.8,mu));
         if (nearby<1. && coarse<.999) trans *= ridgeLight(p,lightDir,0.);
         if (nearby>0. && coarse<.999) {
             // In the bright forward cone, filter the projected slice along the
@@ -199,7 +245,7 @@ void main() {
         }
         if (lightDir.y>.04 && coarse<.999 && max(max(trans.r,trans.g),trans.b)>.012)
             trans *= cloudLight(world,lightDir,secondsNow,weather);
-        if (coarse>0.) trans = mix(trans,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,coarse);
+        if (coarse>0.) trans = mix(trans,field.beam,coarse);
     } else trans = vec3(0.);
     vec3 beam = directLight();
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
@@ -207,6 +253,6 @@ void main() {
     lobe = mix(lobe,mix(hg(mu,.51),hg(mu,.75),.35),lowSun);
     float beamPath = exp(-max(0.,extinction-.001)*mix(12.,5.2,lowSun)/max(.075,lightDir.y));
     vec3 radiance = (lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
-    radiance += scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
-    imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*(b-a)));
+    radiance += field.indirect+field.lamps;
+    imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*path));
 }
