@@ -44,6 +44,8 @@ public final class HybridCompute implements AutoCloseable {
     private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
+    // 32.768 km of cloud morphology at ~85 m horizontal and 64 m vertical spacing.
+    private static final int CLOUD_GRID = 384, CLOUD_LAYERS = 32;
     private final int worldBytes, localBytes, surfaceOffset;
     private SurfaceRaster surfaces, mappedSurfaces;
     private boolean mapped;
@@ -279,6 +281,10 @@ public final class HybridCompute implements AutoCloseable {
                         // One workgroup per line of the weather IFFT.
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 512 * 8, 8);
                     }
+                    case CLOUD_SHAPE -> {
+                        // Each workgroup integrates complete columns in shared memory.
+                        if (atmosphereDirty) kernels.run(cmd, pass, sets, CLOUD_GRID * CLOUD_LAYERS / 8, CLOUD_GRID * 8);
+                    }
                     case CLOUD_SHADOW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 192);
                     }
@@ -376,7 +382,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s,90);
+        var sets = kernels.descriptors(s,92);
         var solidData = terrain.solidData();
         var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
@@ -461,6 +467,7 @@ public final class HybridCompute implements AutoCloseable {
         // address mode at VK_SAMPLER_ADDRESS_MODE_REPEAT.
         create(cmd, s, 68, 96, 96, 96, hdr, periodic);
         create(cmd, s, 70, 512, 512, hdr, periodic);
+        create(cmd, s, 90, CLOUD_GRID, CLOUD_GRID, CLOUD_LAYERS, VK_FORMAT_R8G8B8A8_UNORM, periodic);
         create(cmd, s, 72, 192, 192, hdr, linear);
         create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
         create(cmd, s, 76, 512, 1024, VK_FORMAT_R32_UINT, nearest);    // rain slopes and their time derivative

@@ -39,7 +39,7 @@ void main() {
         float rho = cloudCell(v,light,ds,flow,footprint);
         float top = y0+b*(light.y+b*curvature);
         float dh = ds*(light.y+(a+b)*curvature);
-        vec4 part = (top-vec4(0.,128.,256.,512.))/max(dh,1e-6);
+        vec4 part = (top-CLOUD_LEVELS)/max(dh,1e-6);
         column += ds*rho*clamp(part,0.,1.);
     }
     imageStore(cloudShadowOut,p,exp(-CLOUD_EXTINCTION*column));

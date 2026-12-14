@@ -1,0 +1,109 @@
+#include "cloud_lattice.glsl"
+layout(binding=71) uniform sampler2D cloudWeatherTex;
+layout(binding=90,rgba8) uniform writeonly image3D cloudShapeOut;
+
+// Distances in metres, with the third axis pointing up. The shortest
+// semi-axis sets the width of the transition on a stretched lobe.
+float lobe(vec3 d, vec3 radii) {
+    float scale = min(radii.x,min(radii.y,radii.z));
+    return scale*(1.-length(d/radii));
+}
+
+float joinLobes(float a, float b, float w) {
+    float t = max(0.,w-abs(a-b));
+    return max(a,b)+.25*t*t/w;
+}
+
+// The cap and the footprint have separate centres. Large-scale lift
+// grows towers, while weak convection makes low, broad banks.
+float cluster(vec3 d, float r, float h, uint seed) {
+    float mass = lobe(d-vec3(0.,0.,.14*h),vec3(1.14*r,.92*r,.36*h));
+    float angle = randomVector(seed).z*6.2831853;
+    for (int i=0;i<3;i++) {
+        vec3 a = randomVector(lattice(ivec3(i,0,0),4,seed^0x21b3162du));
+        angle += 1.65+.83*a.x;
+        vec2 side = vec2(cos(angle),sin(angle));
+        vec2 shoulder = side*r*(.65+.42*a.y);
+        float s = r*(.40+.29*a.z);
+        float foot = lobe(d-vec3(shoulder,.14*h),vec3(s,s,.29*h));
+        mass = joinLobes(mass,foot,.17*r);
+
+        // One dominant plume, two smaller, independently leaning crowns.
+        float top = h*(i==0 ? 1. : .47+.48*a.y);
+        float radius = r*(i==0 ? .66 : .34+.23*a.z);
+        float cap = min(.46*top,radius*(.76+.45*a.x));
+        vec2 centre = side*r*(i==0 ? .30 : .54+.34*a.x);
+        float root = lobe(d-vec3(centre,.44*top),vec3(radius*.82,radius*.82,.43*top));
+        float crown = lobe(d-vec3(centre+side*.09*r,top-cap),vec3(radius,.94*radius,cap));
+        mass = joinLobes(mass,joinLobes(root,crown,.26*radius),.16*r);
+
+        // The smaller pieces can detach from the main condensation mass.
+        vec3 wisp = vec3(1.67*r*side,(.09+.22*a.x)*h);
+        float piece = r*(.085+.165*a.y);
+        mass = max(mass,lobe(d-wisp,vec3(1.4*piece,piece,.76*piece)));
+    }
+    return mass;
+}
+
+float morphology(vec2 uv,float z,vec4 field) {
+    const int cells = 32;
+    const float pitch = CLOUD_PERIOD/float(cells);
+    ivec2 home = ivec2(floor(uv*float(cells)));
+    float shape = -256.;
+    vec2 nearest = vec2(10.);
+    for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
+        ivec2 k = home+ivec2(i,j);
+        uint seed = lattice(ivec3(k,0),cells,917u);
+        vec3 site = randomVector(seed);
+        vec2 centre = vec2(k)+.075+.85*site.xy;
+        vec2 v = uv*float(cells)-centre;
+        float d = length(v);
+        nearest = vec2(min(d,nearest.x),min(nearest.y,max(nearest.x,d)));
+        if (d>1.07) continue;
+        vec2 met = textureLod(cloudWeatherTex,centre/float(cells),0.).xy;
+        vec3 size = randomVector(lattice(ivec3(k,0),cells,1376u));
+        float grow = smoothstep(.255,.66,met.x+.22*(size.z-.5));
+        if (grow<=0.) continue;
+        float lift = smoothstep(.27,.83,met.y+.41*(met.x-.44));
+        float r = pitch*(.17+.36*pow(size.x,1.42))*(.70+.36*grow);
+        float h = r*(.59+.52*size.y+1.48*lift*lift);
+        if (z>h+256. || d*pitch>2.*r+260.) continue;
+        float mass = cluster(vec3(v*pitch,z),r,h,seed);
+        mass -= 235.*(1.-grow);
+        shape = max(shape,mix(mass,-256.,smoothstep(.94,1.07,d)));
+    }
+    // Lateral spreading under an inversion. Humid regions close the
+    // centres of the open cells. Dry gaps survive between cloud streets.
+    float region = field.x-.43*(field.y-.4)+.09*field.w;
+    float rim = 1.-smoothstep(.0,.48,nearest.y-nearest.x);
+    float bank = 530.*(region-.77)+86.*rim;
+    bank -= .0032*pow(abs(z-188.-59.*field.w),2.);
+    return max(shape,bank);
+}
+
+// Each 8x8 group owns two vertical columns. Integrate the expected
+// condensate before fine erosion. Square-root encoding protects thin
+// edges in the two optical lengths stored alongside the signed envelope.
+shared float water[64];
+void main() {
+    ivec3 n = imageSize(cloudShapeOut);
+    int lane = int(gl_LocalInvocationIndex);
+    int layer = lane%n.z;
+    ivec2 xz = ivec2(gl_WorkGroupID.xy);
+    xz.x = xz.x*(64/n.z)+lane/n.z;
+    vec2 uv = (vec2(xz)+.5)/vec2(n.xy);
+    vec4 field = textureLod(cloudWeatherTex,uv,0.);
+    float z = (float(layer)+.5)*CLOUD_EXTENT/float(n.z);
+    float shape = morphology(uv,z,field);
+    float wetHeight = clamp(.31+.27*(field.x-.44)+.15*field.z+.09*field.w,.12,.57);
+    float expected = smoothstep(-67.,82.,shape)*(.48+.52*smoothstep(0.,162.,z));
+    water[lane] = expected/float(n.z);
+    barrier();
+    vec2 integral = vec2(.5*water[lane]);
+    for (int i=0;i<n.z;i++) {
+        float amount = water[lane-layer+i];
+        if (i>layer) integral.x += amount;
+        if (i<layer) integral.y += amount;
+    }
+    imageStore(cloudShapeOut,ivec3(xz,layer),vec4(.5+shape/448.,sqrt(integral),wetHeight));
+}

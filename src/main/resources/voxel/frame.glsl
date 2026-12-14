@@ -88,7 +88,9 @@ float viewMagnification() {
 
 const float CLOUD_PITCH = 8.;
 const float CLOUD_BASE = 960.;
-const float CLOUD_EXTENT = 1024.;
+const float CLOUD_EXTENT = 2048.;
+const float CLOUD_PERIOD = 32768.;
+const vec4 CLOUD_LEVELS = CLOUD_EXTENT*vec4(0.,.09375,.25,.5625);
 const vec2 CLOUD_WIND = vec2(8.,3.);
 // Effective RGB extinction per metre in clear water, shared by all paths.
 const vec3 WATER_EXTINCTION = vec3(.153,.071,.047);

@@ -17,8 +17,9 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     vec3 L = mainLight();
     float distanceToDeck = (CLOUD_BASE+128.-64.)/max(.08,L.y);
     vec2 shadow = x+distanceToDeck*L.xz-CLOUD_WIND*secondsNow;
-    vec4 moist = textureLod(cloudWeatherTex,(shadow-vec2(.27,.095)*128.)/32768.,0.);
-    float covered = smoothstep(.43,.78,moist.x+.39*weather)*smoothstep(.05,.25,L.y);
+    vec4 deck = cloudEnvelope(vec3(shadow.x,128.,shadow.y));
+    float deckDepth = CLOUD_EXTINCTION*CLOUD_EXTENT*dot(deck.gb,deck.gb);
+    float covered = (1.-exp(-deckDepth-4.*weather*weather))*smoothstep(.05,.25,L.y);
     float beam = 1.-.81*covered;
     vec2 drift = positionTime.xz-vec2(1.,.5)*secondsNow;
     float depth = 0.;
