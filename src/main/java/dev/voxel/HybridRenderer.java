@@ -308,7 +308,8 @@ public final class HybridRenderer {
         // clock precise and advect precipitation on an integer lattice.
         uniforms.putInt(mask+168, (int)((long)(seconds / 256) & 1023));
         uniforms.putFloat(mask+172, (float)(seconds % 256));
-        var flash = skybox == Skybox.END ? level.endFlashState() : null;
+        // Keep random flashes out of deterministic frame comparisons.
+        var flash = skybox == Skybox.END && fixedTime < 0 ? level.endFlashState() : null;
         if (flash != null) {
             // SkyRenderer draws its flash along Ry(180-y) Rx(-90-x) +Y.
             double y = Math.toRadians(180 - flash.getYAngle());

@@ -120,6 +120,19 @@ enum Scene {
     ORBIT(1400, 156, -1772, -84, -15, 6000),
     VOIDSEA(1415, 82, -1798, -112, 18, 6000),
 
+    // Inspect both hemispheres and each side of the disk in open sky.
+    LENS(1376, 210, -1770, -90, -18, 6000),
+    HALO(1376, 210, -1770, -62, -8, 6000),
+    RINGS(1376, 210, -1770, -13, -3, 6000),
+    POLAR(1376, 210, -1770, 135, -59, 6000),
+    BEYOND(1376, 210, -1770, 89, 17, 6000),
+    CITADEL(1302, 81, -1886, -62, -12, 6000),
+    PROW(1298, 99, -1833, -99, -6, 6000),
+    GULF(1427, 64, -1812, -108, 12, 6000),
+    LIMB(1440, 109, -1880, -43, 3, 6000),
+    ECLIPSE(1376, 210, -1770, -104, -23, 6000, new Sweep(0, 0, 0, 38, 12)),
+    FLYBY(1302, 81, -1886, -62, -12, 6000, new Sweep(10, 14, 17, -17, 5)),
+
     // Views into the observed chart, including the ring boundary at X = -896.
     RIDGE(-1506, 73, -1118, -90, -5, 23970),
     CREST(-1050, 69, -982, 88, -5, 11840),
@@ -242,7 +255,8 @@ enum Scene {
                  HYPHAE, CANOPY, WEEPING, ROOTS, FUNGUS, DELTA, BASALT,
                  BONES, RITUAL, SKULL, REMNANT, BRAZIER, ASHFALL,
                  TRESTLE, TURQUOISE, ARTERIES, OSSUARY, CHASM -> Level.NETHER;
-            case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA -> Level.END;
+            case END, AERIE, CHORUS, FLOWER, BELFRY, RODS, SHIP, ORBIT, VOIDSEA,
+                 LENS, HALO, RINGS, POLAR, BEYOND, CITADEL, PROW, GULF, LIMB, ECLIPSE, FLYBY -> Level.END;
             default -> Level.OVERWORLD;
         };
     }
