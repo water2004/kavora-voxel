@@ -1,4 +1,5 @@
 #include "sky.glsl"
+#include "void.glsl"
 #include "water_interface.glsl"
 #include "distant.glsl"
 
@@ -32,9 +33,10 @@ void main() {
     if (!terrestrial) {
         if (z>0.) return;
         vec3 d = normalize(pos);
-        vec3 c = environment(d).rgb;
+        vec3 c = vec3(0.);
         if (inEnd) {
-            c += directLight()*exp(-65.*max(0.,1.-dot(d,solar)));
+            float pixelAngle = 2.*length(inverseVP[1].xyz)/float(screen.y);
+            c = voidSky(d,pixelAngle,true);
             c += vec3(.32,.22,.64)*endFlash.w*exp(-22.*max(0.,1.-dot(d,endFlash.xyz)));
         }
         imageStore(opaqueLightImage,pixel,vec4(c,-1.));

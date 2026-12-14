@@ -114,7 +114,8 @@ void main() {
         return;
     }
     float open = mix(1.,skyAccess(v),nearby);
-    float extinction = inEnd ? .0017 : extinctionAt(world,v,nearby,open);
+    float extinction = inEnd ? .00018+.00053*exp(-.022*abs(world.y-53.))
+                             : extinctionAt(world,v,nearby,open);
     float g = .45;
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
@@ -134,7 +135,7 @@ void main() {
     vec3 beam = directLight();
     float lobe = mix(hg(mu,g),hg(mu,.81),.16);
     float beamPath = exp(-max(0.,extinction-.001)*12./max(.075,lightDir.y));
-    vec3 radiance = (lobe*beamPath)*beam*trans;
+    vec3 radiance = (lobe*beamPath)*beam*trans*(inEnd ? vec3(.38,.32,.55) : vec3(1.));
     radiance += scatteredAt(cell,ray,open,g)+lampScatter(p,v,ray,g);
     imageStore(fogAtlas,index,vec4(.91*radiance,extinction*(b-a)));
 }

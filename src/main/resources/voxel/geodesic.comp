@@ -1,0 +1,46 @@
+#include "lens.glsl"
+
+layout(binding=80,rgba16f) uniform writeonly image2D orbitOut;
+
+// In horizon units, the null geodesic equation for u = 1/r is
+// u'' = 1.5 u^2 - u. Integrate in orbital angle rather than affine time.
+// See E. Bruneton, Real-time High-Quality Rendering of Non-Rotating
+// Black Holes (2020), Eq. 8. This table has one observer radius.
+const float H = ORBIT_PI/float(ORBIT_ARC);
+vec2 derivative(vec2 p) { return vec2(p.y,p.x*(1.5*p.x-1.)); }
+
+vec2 stepOrbit(vec2 p) {
+    if (p.x<=0. || p.x>=1.) return p;
+    vec2 a = derivative(p);
+    vec2 b = derivative(p+.5*H*a);
+    vec2 c = derivative(p+.5*H*b);
+    vec2 d = derivative(p+H*c);
+    return p+(H/6.)*(a+2.*(b+c)+d);
+}
+
+void main() {
+    int col = int(gl_GlobalInvocationID.y)*128+int(gl_GlobalInvocationID.x);
+    float alpha = clamp(orbitAngle(col),.0001,ORBIT_PI-.0001);
+    vec2 initial = vec2(OBSERVER_U,ORBIT_FACTOR*cos(alpha)/sin(alpha));
+    vec2 p = initial, halfTurn = p, escape = vec2(0.);
+    // A plane through the origin intersects a ray once every half turn.
+    // Save the two dominant disk images. Continue tracing to the celestial
+    // sphere so a narrow arc of lensed stars can still escape beyond them.
+    for (int i=0;i<5*ORBIT_ARC;i++) {
+        vec2 q = stepOrbit(p);
+        if (p.x>0. && q.x<=0.) {
+            float angle = H*(float(i)+p.x/(p.x-q.x));
+            escape = vec2(cos(angle),sin(angle));
+        }
+        p = q;
+        if (i==ORBIT_ARC-1) halfTurn = p;
+        if (i>=ORBIT_ARC-1 && (p.x<=0. || p.x>=1.)) break;
+    }
+    // Re-evaluation keeps the 129-row working set out of private memory.
+    for (int j=0;j<=ORBIT_ARC;j++) {
+        vec2 u = clamp(vec2(initial.x,halfTurn.x),0.,1.);
+        imageStore(orbitOut,ivec2(col,j),vec4(u,escape));
+        initial = stepOrbit(initial);
+        halfTurn = stepOrbit(halfTurn);
+    }
+}

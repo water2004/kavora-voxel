@@ -51,7 +51,7 @@ public final class HybridCompute implements AutoCloseable {
     private int width, height, historyIndex;
     private StorageImage display;
     private GpuProfile profile;
-    private boolean closed, atmosphereDirty, distantDirty;
+    private boolean closed, atmosphereDirty, distantDirty, orbitDirty;
     private float ridgeAngle;
 
     public static boolean supported(GpuDevice gpu) {
@@ -98,7 +98,7 @@ public final class HybridCompute implements AutoCloseable {
         var replacement = new ComputeKernels(device.vkDevice(), directory);
         encoder.queueForDestroy(kernels::destroy);
         kernels = replacement;
-        atmosphereDirty = true;
+        atmosphereDirty = orbitDirty = true;
     }
 
     private VulkanGpuSampler sampler(FilterMode filter) {
@@ -191,6 +191,12 @@ public final class HybridCompute implements AutoCloseable {
                     if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
                 }
                 switch (pass) {
+                    case GEODESIC -> {
+                        if (skybox == Skybox.END && orbitDirty) {
+                            kernels.run(cmd, pass, sets, 128, 8);
+                            orbitDirty = false;
+                        }
+                    }
                     case BRDF -> {
                         if (atmosphereDirty) kernels.run(cmd, pass, sets, 128, 96);
                     }
@@ -291,7 +297,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, GpuTextureView solidData, GpuTextureView translucentData,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s, 80);
+        var sets = kernels.descriptors(s, 82);
         long point = nearest.vkSampler();
         long smooth = linear.vkSampler();
         long depth = ((VulkanGpuTextureView) target.getDepthTextureView()).vkImageView();
@@ -366,7 +372,8 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 74, 128, 96, hdr, linear);                     // visible GGX integral
         create(cmd, s, 76, 512, 1024, VK_FORMAT_R32_UINT, nearest);    // rain slopes and their time derivative
         create(cmd, s, 78, 40, 16, 40, hdr, linear);                // broad thermal field
-        atmosphereDirty = true;
+        create(cmd, s, 80, 1024, 129, hdr, linear);                   // End ray orbits
+        atmosphereDirty = orbitDirty = true;
         history[0] = create(cmd, s, -1, w, h, hdr, null);
         history[1] = create(cmd, s, -1, w, h, hdr, null);
         width = w;
