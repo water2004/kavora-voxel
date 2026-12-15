@@ -71,6 +71,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
                 : filteredShadow(p+n*.015,n,air);
             trans = mix(trans,visible,proximity);
         }
+        trans = mix(vec3(1.),trans,materialScale.x);
         if (air.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
         float shading = max(0.,dot(h.normal,air));
@@ -85,6 +86,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         vec3 exitPoint = p-n*(leaves ? .04 : 1.025);
         vec3 tr = vec3(ridgeLight(exitPoint,air,0.));
         if (proximity>0.) tr=mix(tr,filteredShadow(exitPoint,-n,air),proximity);
+        tr = mix(vec3(1.),tr,materialScale.x);
         if (air.y>.04) tr*=cloudLight(positionTime.xyz+p-eye,air,secondsNow,weather);
         float forward = pow(saturate(dot(air,-h.view)),4.);
         direct += directLight()*tr*transmission*(.36+.52*forward)*(1.-wet);
@@ -116,7 +118,8 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         cosine = leaves ? .23+.63*abs(dot(n,bent)) : max(0.,dot(n,bent));
         direct += directLight()*tr*(wet*cosine);
     }
-    vec3 ambient = mix(sky,indirect,proximity)*ao;
+    ao = mix(1.,ao,materialScale.y);
+    vec3 ambient = mix(sky,indirect*lightingScale.w,proximity)*ao;
     vec3 local = light.rgb;
     if (inNether) {
         // The fine quadrature already accounts for panels and individual
@@ -124,10 +127,10 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         float coarse = 1.-gridCoverage(ivec3(floor(p))-gridBase());
         if (coarse>.0) {
             vec3 heat = thermalIrradiance(p,n);
-            ambient += coarse*ao*max(vec3(0.),heat-local);
+            ambient += lightingScale.z*coarse*ao*max(vec3(0.),heat-local);
         }
     }
-    vec3 irradiance = ambient+local+direct;
+    vec3 irradiance = ambient+local*lightingScale.z+direct;
     if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
     return Lighting(irradiance+vec3(inEnd ? .00038 : .0035),ambient,specular);
 }

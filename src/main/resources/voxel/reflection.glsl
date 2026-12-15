@@ -27,7 +27,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     uint family = veinType(slot(hit.data),hit.normal);
     vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
     albedo *= albedo;
-    return transmission(hit)*(albedo*field.total+emitted(hit.data,albedo,1.)+glow);
+    return transmission(hit)*(albedo*field.total+materialScale.z*(emitted(hit.data,albedo,1.)+glow));
 }
 
 // Continue a local traversal into observed surface intervals. The eye

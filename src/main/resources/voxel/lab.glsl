@@ -52,7 +52,7 @@ vec3 metalF0(uint code, vec3 tint) {
 
 float labScatter(Lab m) { return max(0.,(float(m.spec.b)-65.)/190.); }
 float labGlow(Lab m) { return m.spec.a==255u ? 0. : float(m.spec.a)/254.; }
-vec3 labEmission(Lab m, vec3 albedo) { return 5.*albedo*labGlow(m); }
+vec3 labEmission(Lab m, vec3 albedo) { return materialScale.z*5.*albedo*labGlow(m); }
 
 DryMaterial labFinish(Lab m, vec3 albedo, DryMaterial fallback) {
     if (!hasSpec(m)) return fallback;

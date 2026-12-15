@@ -30,6 +30,14 @@ layout(std140,binding=3) uniform Camera {
     vec4 cloudPhase;  // wind-relative position in the low weather map
     vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
     uvec4 editedPages[2];
+    // Settings.write, changed together at the start of a frame.
+    vec4 lightingScale; // sun, diffuse sky, lamps, indirect
+    vec4 materialScale; // shadows, occlusion, emission, glass absorption
+    vec4 skyScale;      // coverage (negative disables clouds), cloud shadow, galaxy, stars
+    vec4 mistScale;     // density, shafts, wetness, ripples
+    vec4 waterScale;    // waves, extinction, caustics, submerged shafts
+    vec4 imageScale;    // EV, metering, bloom, vignette
+    vec4 gradeScale;    // saturation, contrast, warmth, TAA
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
@@ -95,7 +103,7 @@ const float CLOUD_EXTENT = 2000.;
 const vec4 CLOUD_LEVELS = CLOUD_EXTENT*vec4(0.,.09375,.25,.5625);
 const vec2 CLOUD_WIND = vec2(9.3969262,3.4202014);
 // Effective RGB extinction per metre in clear water, shared by all paths.
-const vec3 WATER_EXTINCTION = vec3(.153,.071,.047);
+#define WATER_EXTINCTION (vec3(.153,.071,.047)*waterScale.y)
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }

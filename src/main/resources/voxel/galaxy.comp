@@ -57,7 +57,7 @@ void main() {
     float angle = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float factor = 1./length(v);
     angle *= factor*sqrt(factor);
-    vec3 radiance = (milkyWay(g,angle)+foregroundStars(g,angle))*(gain*saturate(clear));
+    vec3 radiance = (milkyWay(g,angle)+skyScale.w*foregroundStars(g,angle))*(gain*saturate(clear));
     // Cloud depth tags are <= -1. Use the unused interval above -1 for
     // pixels dominated by the rotating sky. A bright point can remain
     // visible behind a thin cloud, long after the diffuse band has faded.

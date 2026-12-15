@@ -163,7 +163,7 @@ vec3 submergedSource(vec3 p,vec3 ray,uvec2 v,float width) {
     float gain = beamGain(p,light,below,path,width*(ray.xz-ray.y*below.xz/below.y));
     vec3 sun = directLight()*trans*lobe*gain*vec3(1.24,1.65,1.47);
     MediumLight lightField=mediumLight(p,ray,g,true);
-    return sun+lightField.indirect+lightField.lamps;
+    return waterScale.w*sun+lightField.indirect+lightingScale.z*lightField.lamps;
 }
 
 // A slow sheet of luminescent dust drifts between the islands. Both
@@ -219,14 +219,14 @@ void main() {
     float path=(b-a)*field.fill;
     if (inNether) {
         vec4 medium = cinderAir(p,world);
-        vec3 local=.052*field.indirect+.13*field.lamps;
+        vec3 local=.052*field.indirect+.13*lightingScale.z*field.lamps;
         if (field.probes<1.) local=mix(max(local,.052*thermalScatter(p,ray,.18)),local,field.probes);
         imageStore(fogAtlas,index,vec4(medium.rgb+local,medium.w*path));
         return;
     }
     float open=field.open, nearby=field.nearby;
     vec4 dust = inEnd ? endDust(world,ray,b-a) : vec4(0.);
-    float extinction = inEnd ? dust.a : extinctionAt(world,field.humidity,open);
+    float extinction = mistScale.x*(inEnd ? dust.a : extinctionAt(world,field.humidity,open));
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
     vec3 trans = vec3(open);
@@ -252,7 +252,7 @@ void main() {
     float lowSun = inEnd ? 0. : (1.-smoothstep(.2,.78,solar.y))*smoothstep(.02,.18,solar.y)*(1.-weather);
     lobe = mix(lobe,mix(hg(mu,.51),hg(mu,.75),.35),lowSun);
     float beamPath = exp(-max(0.,extinction-.001)*mix(12.,5.2,lowSun)/max(.075,lightDir.y));
-    vec3 radiance = (lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
-    radiance += field.indirect+field.lamps;
+    vec3 radiance = (mistScale.y*lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
+    radiance += field.indirect+lightingScale.z*field.lamps;
     imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*path));
 }

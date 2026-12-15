@@ -176,7 +176,7 @@ void sediment() {
     vec3 sun = unpackUnorm4x8(field.x).rgb*directLight();
     vec3 lamp = energy(field.y);
     float glint = seed.w*seed.w;
-    vec3 light = (sun*1.25+lamp*.86+.35*airDiffuse()*skyAccess(voxel(cell)))*exp(-WATER_EXTINCTION*d);
+    vec3 light = (sun*1.25+lightingScale.z*lamp*.86+.35*airDiffuse()*skyAccess(voxel(cell)))*exp(-WATER_EXTINCTION*d);
     uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),light*.25)),0.));
     float fade = smoothstep(.28,.92,d)*(1.-smoothstep(5.,8.5,d));
     float pixels = .5*float(screen.y)/(clip.w*length(inverseVP[1].xyz));

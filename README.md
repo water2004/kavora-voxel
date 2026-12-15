@@ -1,26 +1,30 @@
-# VoxelRenderer · 0.4.0
+# Kavora Voxel · 0.1.0
 
-VoxelRenderer 是一款面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组，目前使用开发代号。它沿用游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成光照、反射和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
+面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组。保留游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成体素光照、反射、水体和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
-[0.4.0 三维远景实机对照](evidence/lod-detail/index.html)
+## 安装
 
-[0.3.0 望远镜与 LabPBR 对照](evidence/surfaces/index.html) · [转镜录像](evidence/surfaces/scope-compare.mp4) · [远景计时](evidence/surfaces/samples.csv) · [材质开关计时](evidence/surfaces/lab/samples.csv)
+1. 使用 Java 25、Fabric Loader 0.20.1、Fabric API `0.165.0+26.3` 和 Sodium `0.9.2+mc26.3`。将 `kavora-voxel-0.1.0.jar` 放入实例的 `mods/`。请先移出开发代号版本，服务器无需安装。
+2. 视频设置中选择「优先使用 Vulkan」，关闭 **改进透明显示**（Improved Transparency）并重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端。
+3. 首次进入世界时，模组会在后台创建 Vulkan 管线。界面显示已完成数量和当前阶段。可取消本次进入，编译结果在同一次游戏进程内复用。若编译失败，可继续使用基础渲染，详细错误在 `logs/latest.log`。日志中的 `Hybrid Vulkan lighting initialized` 表示渲染器已初始化。
 
-[0.2.1 银河对照](evidence/0.2.1/index.html) · [4K 原图](evidence/0.2.1/images/milky-4k.png) · [新旧转镜对照](evidence/0.2.1/film/starpan-ab.mp4) · [星空运动补偿对照](evidence/0.2.1/film/clock-ab.mp4)
+## 设置
 
-[0.2.0 画面、测试条件与性能记录](RESULTS.md) · [本机离线画册](evidence/0.2.0/index.html) · [50 秒实机短片](evidence/0.2.0/film/showreel.mp4) · [逐帧性能](evidence/0.2.0/profile.html)
+**选项 → 视频设置 → Kavora Voxel → 渲染与性能** 由 Sodium 管理，包含混合渲染总开关、超远景地形、远景模型、区块更新预算、体素显存预算和模型显存预算。默认 **F8** 在游戏中切换混合渲染，可在按键绑定中更改。
 
-在 RTX 5060 Laptop 上，0.2.1 的海面夜景（`milky`，1080p，视距 10）两轮各采样 120 帧，整帧 GPU 时间中位数均约 8.97 ms，银河绘制约 0.12 ms。两个常驻星图资源增加约 22.02 MiB。固定场景的测试不含呈现和初次加载。详见[本轮测量与限制](evidence/0.2.1/profiles/results.txt)。
+**选项 → Kavora Voxel** 打开画质选项。Sodium 侧栏的「画质选项…」是同一面板的快捷入口。画质预设只改阴影分辨率、远景模型细节距离和反射天空刷新频率。
 
-`main` 保留可启动的最小框架。渲染实验和下列构建命令对应 `codex/visual-experiments`。本机画册随本次交付保存，不进入源码压缩包。
+| 画质页面 | 控制内容 |
+| --- | --- |
+| 采样与细节 | 时域抗锯齿、LabPBR、天空刷新、阴影分辨率、天气粒子和远景模型细节距离 |
+| 光照与材质 | 日月、天空、方块光源、间接光、阴影、接触遮蔽、自发光和玻璃 |
+| 天空与大气 | 双层体积云、低云覆盖、云影、银河、星点、雾和空气光束 |
+| 水体与降雨 | 风浪、光衰减、焦散、水下光束、雨天地表和涟漪 |
+| 曝光与调色 | 自动曝光、曝光补偿、泛光、暗角、饱和度、对比度和冷暖偏移 |
 
-## 安装与确认
+把光标移到数值上展开滑杆，拖动或用左右键微调。右键或 Ctrl + 点击可按显示单位精确输入，Shift + 点击恢复该项默认值。世界内可用「预览画面」隐藏面板。按 Esc 逐级返回，取消会放弃自上次应用以来的修改。子页的重置仅影响本页，主页的重置覆盖所有画质选项，两者都会保留视频设置。
 
-1. 建议新建独立的 26.3 实例，使用 Java 25、Fabric Loader 0.20.1 和默认资源包。在实例的 `mods/` 中放入 Fabric API `0.165.0+26.3`、Sodium `0.9.2+mc26.3` 和 `voxel-renderer-0.4.0+26.3.jar`。只保留一个 VoxelRenderer 版本。服务器无需安装。
-2. 在视频设置中选择「优先使用Vulkan」，关闭 **改进透明显示** （Improved Transparency），重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端，仍需关闭改进透明显示。
-3. 进入世界，在 `logs/latest.log` 查看 `RenderPearl Vulkan` 后的显卡和 Sodium 版本。`Hybrid Vulkan lighting initialized` 表示计算管线已建立。若画面仍是原版，先检查透明设置，再用下方的法线视图确认混合渲染是否生效。
-
-开发机配有 GeForce RTX 5060 Laptop GPU 和 Intel Arc 140T。最低配置尚未确定。完整地形材质路径依赖上述 Sodium 版本的内部顶点格式。其他版本、资源包和渲染模组组合未经充分验证。排查冲突时可以先使用原版材质并关闭其他渲染替换模组。
+「应用」和「完成」将设置写到实例的 `config/kavora-voxel.json`。阴影分辨率在应用时更新。LabPBR、远景开关、远景模型开关以及两项显存预算需要重启客户端。显存预算受设备存储缓冲区范围和分配上限约束，贴图分辨率由资源包和设备决定。
 
 ## LabPBR 1.3
 
@@ -49,23 +53,14 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 
 视场角、画面高度、区段距离和可用显存决定 GPU 保留的细节。三维遍历使用 1、2、4、8 格的体素，并保留代表材质。放大时可以读回更细的子节点。主世界额外为画面内足够大的区段调度当前资源包的模型、UV、群系着色和 LabPBR。每个区段完成绘制时才接管相应的非流体表面。水面反射离开屏幕后可查询同一棵树，但镂空贴图、很细的几何和动态实体仍可能与直接画面不同。大范围日影和浅水光学保留了二维投影近似。很远的薄板、小开口和密集灯具仍可能在粗化时合并。
 
-单人和多人远景缓存在实例目录的 `voxelrenderer/sections-v1/`，按世界和维度分开。0.4.0 不读取或转换以前的高度列与表面缓存，旧文件留在原处。升级后，先前探索的地形需要再次加载。资源包重载会重新解析缓存中的方块状态。磁盘占用随探索增长，退出游戏后可删除该缓存目录重新采集。
+单人和多人远景缓存在实例目录的 `kavora-voxel/sections-v1/`，按世界和维度分开。资源包重载会重新解析缓存中的方块状态。磁盘占用随探索增长，退出游戏后可删除该缓存目录重新采集。
 
-以下开关填入启动器的 **JVM 参数**，重启生效。
+以下开发诊断选项使用启动器的 **JVM 参数**，重启生效。
 
 | 参数 | 作用 |
 | --- | --- |
-| `-Dvoxel.disabled=true` | 关闭混合渲染，便于对照 |
-| `-Dvoxel.horizon=false` | 关闭远景及缓存读写，保留已有文件 |
-| `-Dvoxel.terrainMiB=N` | 三维远景页和目录的显存预算。默认 128 MiB，实际分配受 Vulkan 存储缓冲范围和设备分配上限约束 |
-| `-Dvoxel.surfaces=false` | 关闭主世界远景的精细模型光栅化，保留三维体素几何和材质 |
-| `-Dvoxel.surfaceMiB=N` | 外表面模型与实例共用的显存预算，默认按现有体素和远景缓冲大小计算。0 关闭这部分存储 |
-| `-Dvoxel.surfacePixels=1` | 按每格投影像素数选择细节。0 允许视锥内所有已知模型竞争缓存 |
-| `-Dvoxel.streamMicros=600` | 调整每阶段的 CPU 流送时间预算，单位为微秒，使用正数 |
-| `-Dvoxel.labPbr=false` | 保持原资源包底色，关闭附加材质通道 |
 | `-Dvoxel.view=8` | 远景覆盖图。红色为实际模型，绿色为一格体素，橙色和紫色为更粗层级 |
 | `-Dvoxel.view=12` | 12 查看材质法线，13 查看高光图 RGB，14 查看遮蔽、散射、发光，15 查看法线图、高光图和金属覆盖 |
-| `-Dvoxel.shadowTexels=8` | 调整方向光阴影分辨率，默认每方块 8 个纹素，范围 2–16 |
 | `-Dvoxel.view=1` | 1 查看法线，2 查看材质分类，3 查看水面反射来源（绿为屏幕、橙为体素、紫为远景、蓝为天空），0 恢复正常 |
 | `-Dvoxel.profile=true` | 在支持时间戳的设备上将计时写入进程工作目录的 `voxel-gpu.csv`，覆盖同名文件 |
 
@@ -78,7 +73,7 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ./dev.ps1 runClient
 ```
 
-安装包位于 `build/libs/voxel-renderer-0.4.0+26.3.jar`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+安装包位于 `build/libs/kavora-voxel-0.1.0.jar`。`kavora-voxel-0.1.0-sources.jar` 是配套源码，无需放进 `mods/`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
@@ -95,5 +90,7 @@ python tools/profile.py run/voxel-gpu.csv
 测试会创建或复用带专属标记的 `run/saves/VoxelScenes`（种子 57），在其中传送玩家、修改天气、时间和方块。要复现远景，可用 `-Pscenes=chart` 自动巡访 35 个位置，再观察山景。截图在 `run/screenshots/`，计时在 `run/voxel-gpu.csv`。同名结果可能被覆盖，连续帧会占用较多磁盘空间。
 
 星图数据已入库。需要重制时，将署名文件中列出的两张 EXR 放在 `.dev/galaxy`，用 Java 25 执行 `java -Xmx1g tools/PackSky.java .dev/galaxy`。工具会先校验每个输入的 SHA-256。`starpan` 在固定天时转动相机，`starclock` 固定相机，每帧让天球转动 0.03°，便于排查星点拖影。
+
+画质面板沿用 Kavora 中适配 Minecraft 26.3 的 Iris 控件和纹理。相关文件遵循 LGPL-3.0-only，见[来源、变更和许可说明](src/main/resources/META-INF/licenses/iris/NOTICE.txt)。构建和运行均无需安装 Iris。
 
 [场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/main/java/dev/voxel/vk/Pass.java)可供复现和排查。

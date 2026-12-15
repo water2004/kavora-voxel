@@ -47,7 +47,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     if (!terrestrial || id==0 || id==16 || id==15 || id==7 || n.y<-.01) return 0.;
     // Outside the End, endFlash.x carries the decaying ground reservoir.
     // Without a reservoir, the existing weather ramp controls both terms.
-    float level = saturate(max(weather,endFlash.x));
+    float level = saturate(mistScale.z*max(weather,endFlash.x));
     if (level<=.001) return 0.;
     bool top = n.y>.65;
     ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));

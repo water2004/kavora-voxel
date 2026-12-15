@@ -22,12 +22,12 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
-    float sun = ridgeLight(p+.027*n,L,0.);
+    float sun = mix(1.,ridgeLight(p+.027*n,L,0.),materialScale.x);
     if (sun>0. && L.y>.04) sun *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 ambient = airDiffuse()*(plant ? .79 : .59+.33*ns.y);
     if (leaves) ambient *= .78;
     else if (!plant) ambient *= columnAmbient(p,n);
-    ambient *= lab.ao;
+    ambient *= mix(1.,lab.ao,materialScale.y);
     uint emission = palette[id].info.z>>28;
     vec3 indirect=ambient*open;
     if (emission==0u) indirect+=distantLights(p,n);
@@ -37,7 +37,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (emission>0u) {
         // Preserve the dark hardware surrounding a lantern flame.
         float fuel = smoothstep(.22,.70,max(pixel.r,max(pixel.g,pixel.b)));
-        lit += (vec3(.09)+3.5*albedo)*terrainEmitter(id,pixel.rgb)*fuel;
+        lit += materialScale.z*(vec3(.09)+3.5*albedo)*terrainEmitter(id,pixel.rgb)*fuel;
     }
     return lit;
 }

@@ -359,7 +359,7 @@ void main() {
             float alpha = id!=0 ? max(base.a,.02) : .6;
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
             uvec2 lamp = atPoint(q+n*.07);
-            vec3 scatter = diffuseSky()*.8+localFlux(lamp)*1.8;
+            vec3 scatter = diffuseSky()*.8+lightingScale.z*localFlux(lamp)*1.8;
             hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4*lab.ao;
             if (hasSpec(lab)) {
                 DryMaterial m=labFinish(lab,tint*tint,dryMaterial(id,tint*tint));

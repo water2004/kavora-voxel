@@ -70,7 +70,7 @@ vec4 layeredSky(vec3 ray,bool reflection,out float invDepth) {
     float t;
     vec4 sky = cloudySky(ray,solar,weather,t);
     invDepth = t>0. ? (1.-sky.a)/max(.1,t) : 0.;
-    addCirrus(ray,sky,invDepth);
+    if (skyScale.x>=0.) addCirrus(ray,sky,invDepth);
     if (!reflection && dot(ray,solar)<-.9995) {
         float night = (1.-smoothstep(-.21,-.055,solar.y))*smoothstep(0.,.19,ray.y);
         sky.rgb -= sky.a*night*moonTint()*vec3(.68,.65,.60)*cloudNoise(ray*118.,512,true)

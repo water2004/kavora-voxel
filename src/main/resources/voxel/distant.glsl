@@ -85,7 +85,7 @@ vec3 distantLights(vec3 p,vec3 n) {
         }
     }
     float peak=max(sum.r,max(sum.g,sum.b));
-    return .68*sum/(1.+.37*peak);
+    return lightingScale.z*.68*sum/(1.+.37*peak);
 }
 
 // Integrate the nearby rim of the visible hemisphere. Use the column
@@ -112,7 +112,7 @@ float columnAmbient(vec3 p,vec3 n) {
         float w = h/(h+.23+2.1*edge);
         occlusion += w*(top ? .36 : .32+.23*cosine);
     }
-    return max(.42,1.-occlusion);
+    return mix(1.,max(.42,1.-occlusion),materialScale.y);
 }
 
 // One shallow-water model for persistent terrain and for a bottom
@@ -157,7 +157,7 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 light = mainLight();
     float cosine = max(dot(n,light),0.);
     vec3 ambient = endDome(n);
-    float shadow = cosine>0. ? ridgeLight(p+.026*n,light,0.) : 0.;
+    float shadow = cosine>0. ? mix(1.,ridgeLight(p+.026*n,light,0.),materialScale.x) : 0.;
     vec3 sun = directLight()*shadow;
     if (columnWater(hit)) {
         float path;
@@ -169,15 +169,15 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
     if (hit.overhead) ambient *= .78;
     if (hit.lod==0) ambient *= columnAmbient(p,n);
     if (lab.maps!=0u) {
-        ambient*=lab.ao;
+        ambient *= mix(1.,lab.ao,materialScale.y);
         cosine=max(0.,dot(lab.normal,light));
         if (hasSpec(lab)) return distantFinish(lab,albedo,n,ray,light,ambient,sun,1.);
     }
     vec3 lit = albedo*(ambient+sun*cosine+.00038);
     uint material = hit.materials;
     if (columnKind(hit.data)==7)
-        lit += (vec3(.22)+3.*albedo)*terrainEmitter(material,sqrt(albedo));
-    if (material!=0u && veinType(material,n)==3u) lit += veins(sqrt(albedo),true);
+        lit += materialScale.z*(vec3(.22)+3.*albedo)*terrainEmitter(material,sqrt(albedo));
+    if (material!=0u && veinType(material,n)==3u) lit += materialScale.z*veins(sqrt(albedo),true);
     return lit;
 }
 #endif
@@ -196,7 +196,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     float cosine = max(dot(n,L),0.);
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     vec3 light = directLight();
-    float visibility = ridgeLight(p+.026*n,L,0.);
+    float visibility = mix(1.,ridgeLight(p+.026*n,L,0.),materialScale.x);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
     float open = hit.overhead ? .60 : leaves ? .71 : 1.;
@@ -210,14 +210,14 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     Lab lab;
     vec3 pigment = terrainAlbedo(hit,p,ray,lab);
     if (lab.maps!=0u) {
-        ambient*=lab.ao;
+        ambient *= mix(1.,lab.ao,materialScale.y);
         cosine=max(0.,dot(lab.normal,L));
         if (hasSpec(lab)) return distantFinish(lab,pigment,n,ray,L,ambient,sun,open);
     }
     uint id = hit.materials&65535u;
     if (type==7 && (palette[id].info.z&(1u<<26u))!=0u) return molten(pigment);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
-    if (type==7) lit += (vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));
+    if (type==7) lit += materialScale.z*(vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));
     return lit;
 }
 
@@ -245,7 +245,7 @@ vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
     float dh = abs(h0-h1)/132.;
     float mass = d*exp(-min(h0,h1)/132.)*(dh<.01 ? 1.-dh*.5 : (1.-exp(-dh))/dh);
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
-    float transmission = exp(-mass*(.00072+.0035*weather+.00065*dawn));
+    float transmission = exp(-mistScale.x*mass*(.00072+.0035*weather+.00065*dawn));
     vec3 source = skyAir(ray,solar,weather);
     return mix(source,a,transmission);
 }

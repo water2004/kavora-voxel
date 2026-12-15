@@ -36,17 +36,17 @@ void main() {
     vec3 color = texelFetch(resolvedTex,p,0).rgb;
     vec2 glareUv = (vec2(p)+.5)*.25/vec2(textureSize(glareTex,0));
     vec3 spread = textureLod(glareTex,glareUv,0.).rgb;
-    color += .054*(spread-bloomFlux(color));
+    color += imageScale.z*.054*(spread-bloomFlux(color));
     if (weatherRadius>0 || (immersed && splashLevel>0)) {
         vec4 particle = unpackUnorm4x8(imageLoad(displayImage,p).r);
         color = mix(color,4.*particle.rgb*particle.rgb,particle.a);
     }
     float s = solar.y;
-    float gain = exp2(imageLoad(meter,ivec2(0)).x);
+    float gain = exp2(imageScale.x+imageScale.y*imageLoad(meter,ivec2(0)).x);
     float warmth = float(terrestrial)*smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
     // Grade the chromaticity of the exposed light. A cool sky reflected
     // in water should not acquire the orange cast of a solar reflection.
-    vec3 x = color*gain;
+    vec3 x = color*gain*exp2(vec3(.4,0.,-.4)*gradeScale.z);
     float Y = luminance(x);
     float warm = smoothstep(-.14,.25,(x.r-x.b)/max(.01,x.r+x.b));
     vec3 direct = mix(vec3(-.32,.035,.25),vec3(1.30,-.045,-1.82),Y/(Y+.049));
@@ -68,8 +68,9 @@ void main() {
     float strength = 1.-smoothstep(.9,2.8,luminance(graded));
     vec3 mapped = film(graded*mix(vec3(1.),tone,strength));
     mapped += .085*mapped*(1.-mapped)*(2.*mapped-1.);
-    mapped = mix(vec3(luminance(mapped)),mapped,.994);
-    mapped *= 1.-.21*dot(uv-.5,uv-.5);
+    mapped = (mapped-.5)*gradeScale.y+.5;
+    mapped = mix(vec3(luminance(mapped)),mapped,.994*gradeScale.x);
+    mapped *= 1.-imageScale.w*.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
     present(p,mapped);
 }

@@ -24,6 +24,7 @@ layout(binding=73) uniform sampler2D cloudShadowTex;
 
 // The cache is generated for the current frame's time and dominant light.
 float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
+    if (skyScale.x<0. || skyScale.y==0.) return 1.;
     if (!terrestrial) return 1.;
     if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
     vec3 local = worldPos-positionTime.xyz;
@@ -38,7 +39,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     visibility = mix(visibility,t.a,w.z);
     visibility = mix(visibility,1.,w.w);
     float strength = .87*smoothstep(.04,.085,light.y)*(1.-.53*rain);
-    return mix(1.,visibility,strength*weight);
+    return mix(1.,visibility,strength*weight*skyScale.y);
 }
 
 #include "cloud_response.glsl"
@@ -114,6 +115,7 @@ vec2 cloudLimits(float y, float mu, float curvature, float thickness, float reac
 vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
     meanDistance = 0.;
     vec3 air = skyAir(d,sun,rain);
+    if (skyScale.x<0.) return vec4(air,1.);
     float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
     vec3 origin = cloudOrigin();
     vec2 threshold = cloudThreshold(rain);

@@ -15,7 +15,7 @@ vec3 cloudOrigin() {
 }
 
 vec2 cloudThreshold(float rain) {
-    return mix(vec2(.45,.75),vec2(.10,.30),rain*rain);
+    return mix(vec2(.45,.75),vec2(.10,.30),rain*rain)+.32*(1.-skyScale.x);
 }
 
 // RenderPearl sets the W address mode to repeat. Keep both endpoint

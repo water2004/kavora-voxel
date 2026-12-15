@@ -47,6 +47,10 @@ void main() {
     if (any(greaterThanEqual(p,screen))) return;
     vec2 uv = pixelUv(p);
     vec4 current = texelFetch(lightTex,p,0);
+    if (gradeScale.w<.5) {
+        imageStore(nextHistory,p,current);
+        return;
+    }
     // History lives at unjittered output centres. Cancel the two raster
     // sample offsets before evaluating velocity or filtering the old image.
     float depth = texelFetch(depthTex,p,0).r;

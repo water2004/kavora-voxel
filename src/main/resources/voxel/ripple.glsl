@@ -38,6 +38,6 @@ mat3 rainPatch(vec3 p,float footprint,bool motion) {
         vec2 a,b;
         velocity = 16.*bilinearSlope(q+ivec2(0,512),fract(pos),a,b);
     }
-    return mat3(vec3(dx.x,velocity.x,dx.y),vec3(dz.x,velocity.y,dz.y),vec3(slope.x,0.,slope.y))*(weight/16384.);
+    return mat3(vec3(dx.x,velocity.x,dx.y),vec3(dz.x,velocity.y,dz.y),vec3(slope.x,0.,slope.y))*(mistScale.w*weight/16384.);
 }
 #endif

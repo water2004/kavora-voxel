@@ -10,6 +10,9 @@ uvec2 atPoint(vec3 p) { return voxel(ivec3(floor(p))); }
 uint kind(uvec2 v) { return v.x >> 24; }
 uint slot(uvec2 v) { return v.x & 32767u; }
 vec3 pigment(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.x).rgb; }
+vec3 glassTransmission(uvec2 v) {
+    return pow(mix(vec3(.08),vec3(.98),pigment(v)),vec3(materialScale.w));
+}
 vec3 averageBase(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.w).rgb; }
 vec3 localFlux(uvec2 v) { return unpackUnorm4x8(v.y).rgb; }
 float skyAccess(uvec2 v) {
@@ -140,7 +143,7 @@ Hit traceTo(vec3 origin,vec3 d,int limit,bool visibility,ivec3 target,out ivec3 
         }
         if (k>=5u && (k!=7u || (!visibility && emission(v)>.1))) {
             if (shapeHit(v,origin-vec3(p),inv,min(float(limit),t),h)) {
-                if (k == 5u) h.trans *= mix(vec3(.08),vec3(.98),pigment(v));
+                if (k == 5u) h.trans *= glassTransmission(v);
                 else stop = k!=7u || !visibility;
             }
         }

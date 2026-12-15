@@ -76,7 +76,7 @@ void main() {
                     solid=h.t;
                     break;
                 }
-                tr *= mix(vec3(.08),vec3(.98),pigment(v));
+                tr *= glassTransmission(v);
                 first = min(first,h.t);
                 last = h.t;
             }
