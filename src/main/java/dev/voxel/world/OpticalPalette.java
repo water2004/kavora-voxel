@@ -186,7 +186,10 @@ final class OpticalPalette {
         // Distant columns retain the palette index, without the local
         // cell's area bit. Carry the same fluid emission law to them.
         if (state.is(Blocks.LAVA)) flags |= 1 << 26;
-        if (kind == BlockOptics.WATER && state.getFluidState().isSource()) flags |= 1 << 25;
+        // Medium-specific bit. Water uses it for a source, glass for an
+        // undyed interface. The terrain tree carries the same palette ID.
+        if ((kind == BlockOptics.WATER && state.getFluidState().isSource())
+                || state.is(Blocks.GLASS) || state.is(Blocks.GLASS_PANE)) flags |= 1 << 25;
         int planes = sheets == null ? 0 : sheets.write(data, start);
         flags |= planes << 22;
         int level = state.getLightEmission();

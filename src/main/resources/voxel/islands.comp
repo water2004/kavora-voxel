@@ -13,8 +13,15 @@ void main() {
     vec3 ray = normalize(pos-eyeDisplacement());
     float start = max(24.,deltaFar.w-24.);
     float finish = z>0. ? length(pos)+2. : 3072.;
-    TerrainHit hit = distantRay(eye,ray,start,finish,int(ceil(2.*finish))+1);
-    if (hit.t<0.) return;
+    Glazing glass;
+    TerrainHit hit = traceTerrain(eye,ray,start,finish,int(ceil(2.*finish))+1,false,rasterPaneEnd(pixel,ray),glass);
+    if (hit.t<0.) {
+        if (z<=0. && glass.t>=0. && debugView!=8) {
+            vec3 sky=imageLoad(opaqueLightImage,pixel).rgb;
+            imageStore(opaqueLightImage,pixel,vec4(glaze(glass,eye,ray,sky),5.+glass.t));
+        }
+        return;
+    }
     if (z>0.) {
         transition *= 1.-smoothstep(.12,2.,abs(hit.t-length(pos)));
         if (transition<=.001 || columnWater(hit)) return;
@@ -28,6 +35,7 @@ void main() {
     vec3 lit = aerialTerrain(color,ray,hit.t,positionTime.y);
     float fade = terrainFade(p,ray,hit.t);
     if (fade>0.) lit = mix(lit,imageLoad(opaqueLightImage,pixel).rgb,fade);
+    lit=glaze(glass,eye,ray,lit);
     if (debugView==8) {
         vec3 label = hit.lod==0 ? vec3(.2,.76,.53) : hit.lod==1 ? vec3(1.,.62,.09) : vec3(.62,.36,1.);
         lit = label*(.62+.38*hit.n.y);

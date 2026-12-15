@@ -43,8 +43,14 @@ final class TerrainPage {
             buffer.asIntBuffer().put(s.nodes,0,n);
             buffer.position(buffer.position()+4*n);
             buffer.putInt(at+4,buffer.position()/4);
-            buffer.putInt(at+8,lod);
-            for (int j=0;j<s.names.length;j++) buffer.putInt(s.flags[j]).putInt(colors[i][j]);
+            // Keep the liquid-only tree shortcut on ordinary mesh sections.
+            // A window needs the optical walk even when its mesh is resident.
+            int visibility=lod;
+            for (int j=0;j<s.names.length;j++) {
+                if (kind(s.flags[j])==GLASS) visibility|=1<<8;
+                buffer.putInt(s.flags[j]).putInt(colors[i][j]);
+            }
+            buffer.putInt(at+8,visibility);
         }
         buffer.putInt(8,top).putInt(12,bottom).putInt(16,minLevel);
         lights=0;

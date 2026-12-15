@@ -108,7 +108,9 @@ void main() {
     bool shells = (sizeFlags.z&8192)!=0;
     float depth = shells ? texelFetch(surfaceDepth,pixel,0).r : 0.;
     float meshT = depth>0. ? .05/(depth*dot(vec3(vp[0].w,vp[1].w,vp[2].w),ray)) : 1e9;
-    TerrainHit hit = traceTerrain(eye,ray,start,min(finish,meshT),int(ceil(2.*min(finish,meshT)))+1,shells);
+    Glazing glass;
+    TerrainHit hit = traceTerrain(eye,ray,start,min(finish,meshT),int(ceil(2.*min(finish,meshT)))+1,
+                                  shells,rasterPaneEnd(pixel,ray),glass);
     bool mesh = meshT<finish && hit.t<0.;
     uvec4 g = uvec4(0);
     if (mesh) {
@@ -169,6 +171,10 @@ void main() {
         vec3 scatter = .84*airLight(6)+.56*direct*mainLight().y;
         vec3 change = scatter*low.y-skyAir(ray,solar,weather)*low.x;
         result.rgb = max(vec3(0.),result.rgb+border*change);
+    }
+    if (debugView!=8 && glass.t>=0.) {
+        result.rgb=glaze(glass,eye,ray,result.rgb);
+        if (result.a<0.) result.a=5.+glass.t;
     }
     imageStore(opaqueLightImage,pixel,result);
 }

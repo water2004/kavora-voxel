@@ -328,7 +328,9 @@ void main() {
                 (coverage(q)<.01 && (sourcePlane || (n.y>.86 && base.b>base.r*1.18)));
         if (throughPane) {
             float behind = opaqueZ<=0. ? (opaque.a<0. ? 1e4 : opaque.a-5.) : length(reconstruct(uv,opaqueZ));
-            Pane pane = panePath(pos,ray,n,id,base,behind-dist,lab);
+            vec3 backdrop = texelFetch(solidColor,p,0).rgb;
+            vec3 paint = clamp((base.rgb-(1.-base.a)*backdrop)/max(.01,base.a),0.,1.);
+            Pane pane = panePath(pos,ray,n,id,vec4(paint,base.a),behind-dist,lab);
             transmissionToEye = pane.transmittance;
             // Subtract the foreground in-scatter from the transmitted
             // path before applying the pane. Add it once on the eye side.

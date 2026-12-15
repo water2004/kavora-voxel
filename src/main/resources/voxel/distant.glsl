@@ -282,11 +282,60 @@ float terrainFade(vec3 p, vec3 ray, float meters) {
     return max(fade,smoothstep(1550.,1920.,meters*horizontal));
 }
 
+// Account for each interface exactly once in the overlap between
+// Sodium and the observed landscape. The near walk also checks water.
+float paneReach(vec3 ray) { return ray.y<-.002 ? 40. : 9.; }
+
+float rasterPaneEnd(ivec2 pixel,vec3 ray) {
+    float depth=texelFetch(depthTex,pixel,0).r;
+    if (!hasMaterials || depth<=texelFetch(solidDepth,pixel,0).r) return 0.;
+    int id=transparentSurfaceId(texelFetch(translucentMaterial,pixel,0));
+    if (id!=4 && id!=5 && id!=6) return 0.;
+    return length(reconstruct(pixelUv(pixel),depth))+paneReach(ray);
+}
+
+vec3 paneFresnel(vec3 f0,float mu,float metal) {
+    vec3 f=mix(f0,vec3(1.),pow(1.-mu,5.));
+    return metal<.5 ? 2.*f/(1.+f) : f;
+}
+
+// The background includes aerial perspective. Leave in-scatter between
+// the eye and the first interface outside the transmission operator.
+vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
+    if (glass.t<0.) return background;
+    vec3 p=origin+glass.t*ray, n=glass.n;
+    float mu=saturate(-dot(n,ray));
+    float span=pixelSpan(glass.t)*inversesqrt(max(.001,mu));
+    vec3 local=fract(p-.006*n);
+    int face=faceIndex(n);
+    vec4 texel=blockFace(glass.id,face,local,span,vec3(1.));
+    Lab lab=faceLab(glass.id,face,local,n,ray,span);
+    vec3 ns=visibleNormal(n,lab.normal,-ray);
+    mu=saturate(-dot(ns,ray));
+    vec3 paint=texel.rgb*texel.rgb;
+    DryMaterial mat=labFinish(lab,paint,dryMaterial(4,paint));
+    vec3 f=paneFresnel(hasSpec(lab) ? mat.f0 : vec3(.04),mu,mat.metallic);
+    vec3 spec=environment(reflect(ray,ns)).rgb;
+    if (hasSpec(lab)) {
+        spec=mix(spec,airDiffuse(),mat.roughness*mat.roughness);
+        f=reflectedFraction(lobe(mu,mat.roughness),f);
+    }
+    float frame=frameOpacity(texel.a), dielectric=1.-mat.metallic;
+    vec3 tr=glass.through*paneTint(glass.id)*(1.-f)*(1.-.83*frame)*dielectric;
+    vec3 edge=paint*airDiffuse();
+    vec3 front=(f*spec+.31*frame*edge*dielectric)*lab.ao+labEmission(lab,paint);
+    float h=origin.y+float(originFrame.y);
+    vec3 lit=aerialTerrain(front,ray,glass.t,h)
+        +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h));
+    return mix(max(vec3(0.),lit),background,terrainFade(p,ray,glass.t));
+}
+
 // Both the observed water itself and the local water surface query the
 // same landscape. Apply atmosphere to the reflected segment only.
 vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
                        out float distanceToHit,out vec3 source) {
-    TerrainHit far = distantRay(origin,d,start,1920.,192);
+    Glazing glass;
+    TerrainHit far = traceTerrain(origin,d,start,1920.,192,false,0.,glass);
     if (far.t>=0.) {
         source = vec3(.86,.06,.73);
         distanceToHit = far.t;
@@ -299,12 +348,13 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
         }
         vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
         float fade = terrainFade(p,d,far.t);
-        return fade>.001 ? mix(radiance,boundaryLight(d),fade) : radiance;
+        if (fade>.001) radiance=mix(radiance,boundaryLight(d),fade);
+        return glaze(glass,origin,d,radiance);
     }
     source = vec3(.08,.22,.95);
     distanceToHit = -1.;
     // Negative width requests incident sky without the separately
     // integrated solar or lunar lobe on an opaque surface.
-    if (sigma<0.) return environment(d).rgb*open;
-    return reflectedSky(d,sigma)*open;
+    vec3 sky=sigma<0. ? environment(d).rgb : reflectedSky(d,sigma);
+    return glaze(glass,origin,d,sky*open);
 }

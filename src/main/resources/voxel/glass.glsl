@@ -8,27 +8,36 @@ struct Pane {
     float water;
 };
 
+// A missing local cell means "outside the clip", not clear glass.
+// Recover both the baked face and its outline from the section palette.
+uvec2 opticalCell(ivec3 cell) {
+    uvec2 v=voxel(cell);
+    if (kind(v)!=0u) return v;
+    Octant o=residentCell(cell);
+    if (o.lod<0) return uvec2(0);
+    if (o.kind==0) return uvec2(1u<<24,0u);
+    return uvec2((uint(o.kind)<<24)|(o.paint>>16),0u);
+}
+
 Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
     vec3 p = eye+pos;
     ivec3 cell = ivec3(floor(p-.012*n));
-    uvec2 pane = voxel(cell);
+    uvec2 pane = opticalCell(cell);
     vec3 ns=visibleNormal(n,lab.normal,-ray);
     float mu = saturate(dot(-ray,ns));
     DryMaterial mat=labFinish(lab,base.rgb*base.rgb,dryMaterial(id,base.rgb*base.rgb));
     vec3 f0=hasSpec(lab) ? mat.f0 : vec3(.04);
-    vec3 f=mix(f0,vec3(1.),pow(1.-mu,5.));
-    // Incoherent reflection from the two sides of a thin dielectric.
-    if (mat.metallic<.5) f = 2.*f/(1.+f);
-    vec3 color = (kind(pane)==5u ? pigment(pane) : vec3(.82,.89,.92));
-    vec3 transmittance = mix(vec3(1.),color,id==4 ? .69 : .24);
-    if (id==6) transmittance = vec3(.49,.69,.78);
-    // Grey/white border texels partly obscure the view behind the pane.
-    float detail = saturate((base.a-.36)*1.5625);
+    vec3 f=paneFresnel(f0,mu,mat.metallic);
+    bool known=kind(pane)==5u && slot(pane)!=0u;
+    // During uploads use the unblended foreground supplied by WATER.
+    vec3 color = known ? pigment(pane) : base.rgb;
+    vec3 transmittance = id==6 ? vec3(.49,.69,.78) : paneTint(color,id==5);
+    float detail = frameOpacity(base.a);
     vec3 front = p+n*.04;
     uvec2 v = atPoint(front);
     float open = kind(v)==0u ? 1. : skyAccess(v);
     vec3 paint = base.rgb;
-    if (kind(pane)==5u && detail>.0) {
+    if (known && detail>.0) {
         float span = pixelSpan(length(pos))*inversesqrt(max(.001,mu));
         vec4 face = surfaceTexel(pane,fract(p-n*.006),n,span);
         paint = mix(color,face.rgb,smoothstep(.06,.35,face.a));
@@ -62,23 +71,23 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
     for (int i=0;i<64;i++) {
         vec3 planes = (vec3(cell+edge)-p)*inv;
         float next = min(planes.x,min(planes.y,planes.z));
-        uvec2 data = voxel(cell);
+        uvec2 data = i==0 ? pane : opticalCell(cell);
         uint k = kind(data);
         if (k==0u || k==2u) break;
         if (!immersed && k==3u && ray.y<-.002) {
             float surface = float(cell.y)+8./9.;
             float crossing = (surface-p.y)/ray.y;
             if (crossing>=t-.015 && crossing<min(next+.015,reach) &&
-                    kind(voxel(cell+ivec3(0,1,0)))!=3u) {
+                    kind(opticalCell(cell+ivec3(0,1,0)))!=3u) {
                 result.water = crossing;
                 break;
             }
         } else if (k==5u && i!=0) {
             Hit h = Hit(data,vec3(1.),n,t,vec3(0.),0.);
             if (shapeHit(data,p-vec3(cell),inv,min(next,reach),h))
-                result.transmittance *= .96*mix(vec3(1.),pigment(data),.64);
+                result.transmittance *= .96*paneTint(slot(data));
         }
-        if (next>=reach || next>(ray.y<-.002 ? 40. : 9.)) break;
+        if (next>=reach || next>=paneReach(ray)) break;
         cell += ivec3(lessThanEqual(planes,vec3(next)))*s;
         t = next;
     }

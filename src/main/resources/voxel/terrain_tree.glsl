@@ -59,7 +59,7 @@ struct Octant {
 
 // One root for each populated Minecraft section, shared between primary,
 // reflection, occlusion and shadow queries. Uniform regions terminate early.
-Octant octantAt(int base,ivec3 p,bool fluidsOnly) {
+Octant octantAt(int base,ivec3 p,bool mesh) {
     Octant o=Octant(4,0,0,0u,0.,0.);
     int layer=(p.y>>4)-int(terrain.words[base]);
     if (uint(layer)>=terrain.words[base+1]) return o;
@@ -67,7 +67,9 @@ Octant octantAt(int base,ivec3 p,bool fluidsOnly) {
     int root=int(terrain.words[index]);
     if (root==0) return o;
     root+=base;
-    o.lod=int(terrain.words[index+2]);
+    uint detail=terrain.words[index+2];
+    o.lod=int(detail&255u);
+    bool fluidsOnly=mesh && (detail&256u)==0u;
     uint node=terrain.words[root];
     for (;;) {
         if (node==0u || (fluidsOnly && (node&0x40000000u)==0u)) return o;
@@ -79,8 +81,9 @@ Octant octantAt(int base,ivec3 p,bool fluidsOnly) {
     }
     int entry=base+int(terrain.words[index+1])+2*int(node&8191u);
     uint flags=terrain.words[entry];
-    if (fluidsOnly && (flags&512u)==0u) return o;
-    o.kind=int(flags>>4)&15;
+    int type=int(flags>>4)&15;
+    if (mesh && (flags&512u)==0u && type!=5) return o;
+    o.kind=type;
     o.paint=terrain.words[entry+1];
     int size=1<<o.level;
     int bottom=p.y& -size;
@@ -88,6 +91,18 @@ Octant octantAt(int base,ivec3 p,bool fluidsOnly) {
     int last=o.level==4 ? 15 : int((node>>26)&7u);
     o.high=float(bottom+last)+float(flags&15u)/9.;
     return o;
+}
+
+// Exact per-block material for raster hits beyond the local voxel cache.
+// Never borrow a coarser octant's representative for a single face.
+Octant residentCell(ivec3 local) {
+    ivec3 cell=local+originFrame.xyz;
+    int page=terrainPage(cell.xz>>4);
+    if (page>=0) {
+        Octant o=octantAt(page,cell,false);
+        if (o.lod==0) return o;
+    }
+    return Octant(0,-1,0,0u,0.,0.);
 }
 
 uvec3 terrainSample(int base,ivec3 cell,Octant o,out bool overhead) {
@@ -101,7 +116,12 @@ uvec3 terrainSample(int base,ivec3 cell,Octant o,out bool overhead) {
         floorY=y+1;
         while (y>=int(terrain.words[base+3])) {
             Octant below=octantAt(base,ivec3(cell.x,y,cell.z),false);
-            if (below.kind!=3) { bed=below.paint<<16; break; }
+            // A coarse water node may start above the queried Y. Only
+            // descend through water that actually contains this cell.
+            if (below.kind!=3 || below.low>float(y) || below.high<=float(y)) {
+                bed=below.kind==3 ? 0u : below.paint<<16;
+                break;
+            }
             floorY=int(below.low);
             y=floorY-1;
         }
@@ -110,7 +130,28 @@ uvec3 terrainSample(int base,ivec3 cell,Octant o,out bool overhead) {
                  (o.paint&65535u)|bed,uint(floorY));
 }
 
-TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,bool meshes) {
+// The nearest interface owns reflection. Further windows attenuate
+// transmission during the same ordered walk to the opaque hit or sky.
+struct Glazing {
+    float t;
+    vec3 n;
+    uint id;
+    vec3 through;
+};
+
+vec3 paneTint(vec3 pigment,bool clear) {
+    return mix(vec3(1.),pigment,clear ? .24 : .69);
+}
+
+vec3 paneTint(uint id) {
+    return paneTint(unpackUnorm4x8(palette[id].info.x).rgb,(palette[id].info.z&(1u<<25))!=0u);
+}
+
+float frameOpacity(float alpha) { return saturate((alpha-.36)*1.5625); }
+
+TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,bool meshes,
+                        float glassStart,out Glazing glass) {
+    glass=Glazing(-1.,vec3(0.),0u,vec3(1.));
     TerrainHit miss=TerrainHit(-1.,vec3(0.),uvec3(0),0,false,0u);
     if (terrain.ring.z==0 || terrain.ring.w<=-32768) return miss;
     vec3 dir=mix(max(vec3(1e-7),d),min(vec3(-1e-7),d),lessThan(d,vec3(0.)));
@@ -172,6 +213,7 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
         precise vec3 exitT=(vec3(corner)-origin)*inv;
         if (!vertical) exitT.y=1e30;
         float next=min(exitT.x,min(exitT.y,exitT.z));
+        if (!(next>t)) break;
         if (o.kind!=0) {
             float hit=t;
             vec3 n=face;
@@ -186,7 +228,13 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
                 if (t<=span.x) n=vec3(0,-sign(dir.y),0);
                 found=hit<min(end,span.y);
             }
-            if (found) {
+            if (found && o.kind==5) {
+                uint id=o.paint>>16;
+                if (id!=0u && hit>=glassStart) {
+                    if (glass.t<0.) glass=Glazing(hit,n,id,vec3(1.));
+                    else glass.through*=.96*paneTint(id);
+                }
+            } else if (found) {
                 bool overhead;
                 uvec3 data=terrainSample(base,cell,o,overhead);
                 return TerrainHit(hit,n,data,o.lod,overhead,o.paint>>16);
@@ -197,8 +245,4 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
         t=next;
     }
     return miss;
-}
-
-TerrainHit distantRay(vec3 origin,vec3 d,float first,float last,int budget) {
-    return traceTerrain(origin,d,first,last,budget,false);
 }

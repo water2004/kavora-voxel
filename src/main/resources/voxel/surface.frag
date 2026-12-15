@@ -45,9 +45,7 @@ void main() {
     vec4 texel = textureLod(blockAtlas,clamp(at-stepUv,a,b),mip);
     if (oblique) texel = .5*(texel+textureLod(blockAtlas,clamp(at+stepUv,a,b),mip));
     uint kind = (material.x>>15)&15u;
-    // Keep the clear pane open and rasterize the frame and the bright
-    // parts of stained glass. No opaque stand-in behind a rejected leaf.
-    if (texel.a<(kind==5u ? .52 : kind==4u ? .43 : .38)) discard;
+    if (texel.a<(kind==4u ? .43 : .38)) discard;
     vec4 paint = unpackUnorm4x8(material.y);
     gbuffer = uvec4(packUnorm4x8(vec4(texel.rgb*paint.rgb,paint.a)),meta,normalAo,spec);
 }
