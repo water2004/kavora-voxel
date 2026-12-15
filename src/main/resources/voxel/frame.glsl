@@ -16,7 +16,7 @@ layout(std140,binding=3) uniform Camera {
     mat4 inverseVP;
     mat4 vp;
     mat4 previousVP;
-    vec4 eyeHistory;
+    vec4 eyeHistory; // w: 0 cut, 1 continuous, -1 local edits (refresh GI)
     ivec4 originFrame;
     vec4 solarRain; // sun.xy, disc half-width, rain
     vec4 keyBeam; // shadow direction, skyView light index, strength
@@ -29,6 +29,7 @@ layout(std140,binding=3) uniform Camera {
     vec4 endFlash; // End flash direction/strength, or Overworld wetness and inverse sky rotation (sin, cos)
     vec4 cloudPhase;  // wind-relative position in the low weather map
     vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
+    uvec4 editedPages[2];
 };
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;

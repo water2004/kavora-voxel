@@ -38,9 +38,11 @@ import static dev.voxel.VoxelRenderer.LOG;
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
 public final class HybridRenderer {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
-    private static final float[] JITTER_X = {0, -.25f, .25f, -.375f, .125f, -.125f, .375f, -.4375f};
-    private static final float[] JITTER_Y = {-.167f, .167f, -.389f, -.056f, .278f, -.278f, .056f, .389f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32).order(ByteOrder.nativeOrder());
+    // One sample per eighth on both axes. Alternate the two half-pixels
+    // and centre the full cycle, including the wrap from frame 7 to 0.
+    private static final float[] JITTER_X = {1/16f, -5/16f, 5/16f, -3/16f, 3/16f, -7/16f, 7/16f, -1/16f};
+    private static final float[] JITTER_Y = {-3/16f, 5/16f, 1/16f, -5/16f, 7/16f, -1/16f, -7/16f, 3/16f};
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32 + 32).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     private HybridCompute compute;
@@ -236,7 +238,6 @@ public final class HybridRenderer {
             world = new VoxelWorld(distant);
             history = false;
         }
-        long revision = world.editRevision();
         // Surface water evaporates over game time. Rain streaks, sky
         // and splashes keep tracking the current precipitation instead.
         double nowSeconds = (state.gameTime + (double)state.worldPartialTicks) * .05;
@@ -272,7 +273,7 @@ public final class HybridRenderer {
                 && eye.distanceToSqr(prevEye) < 16
                 && sunTravel(a) < .04 && Math.abs(prevRain - rain) < .25f;
         boolean immersed = camera.fogType == FogType.WATER;
-        boolean valid = continuous && world.editRevision() == revision && immersed == wasImmersed;
+        boolean valid = continuous && immersed == wasImmersed;
         wasImmersed = immersed;
         width = target.width;
         height = target.height;
@@ -283,7 +284,7 @@ public final class HybridRenderer {
         uniforms.position(192);
         // Local floating-point coordinates are relative to the integer clipmap origin.
         uniforms.putFloat((float)(eye.x-world.minX())).putFloat((float)(eye.y-world.minY()))
-                .putFloat((float)(eye.z-world.minZ())).putFloat(valid ? 1 : 0);
+                .putFloat((float)(eye.z-world.minZ())).putFloat(!valid ? 0 : world.edited() ? -1 : 1);
         uniforms.putInt(world.minX()).putInt(world.minY()).putInt(world.minZ()).putInt(frame++);
         var light = Daylight.at(a);
         uniforms.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
@@ -362,6 +363,7 @@ public final class HybridRenderer {
                 .putFloat((float)Math.IEEEremainder(eye.z-dz, 3144000))
                 .putFloat((float)Math.IEEEremainder(-.737368878*u-.675490294*v, 1))
                 .putFloat((float)Math.IEEEremainder(.675490294*u-.737368878*v, 1));
+        world.writeEditMask(uniforms);
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;

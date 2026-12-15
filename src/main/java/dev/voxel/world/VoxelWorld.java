@@ -64,7 +64,10 @@ public final class VoxelWorld {
     private final DistantTerrain distant;
     private ClientLevel level;
     private int minX, minY, minZ;
-    private long editRevision;
+    // Indexed like the 8 x 4 x 8 toroidal section array. A torch update
+    // invalidates local lighting, not the silhouette of a distant skyline.
+    private final int[] editedPages = new int[256 / Integer.SIZE];
+    private boolean edited;
     private boolean bricksChanged;
 
     public VoxelWorld(DistantTerrain distant) {
@@ -86,7 +89,11 @@ public final class VoxelWorld {
     public int minX() { return minX; }
     public int minY() { return minY; }
     public int minZ() { return minZ; }
-    public long editRevision() { return editRevision; }
+    public boolean edited() { return edited; }
+
+    public void writeEditMask(ByteBuffer target) {
+        for (int bits : editedPages) target.putInt(bits);
+    }
 
     private static int slot(int x, int y, int z) {
         return (x & 7) | (z & 7) << 3 | (y & 3) << 6;
@@ -154,7 +161,8 @@ public final class VoxelWorld {
         minZ = origin(camZ, minZ, 64);
         bricks.move(minX,minY,minZ);
         var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
-        boolean edited = false;
+        edited = false;
+        Arrays.fill(editedPages, 0);
         for (int x = minX >> 4; x < (minX >> 4) + 8; x++) {
             for (int z = minZ >> 4; z < (minZ >> 4) + 8; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
@@ -173,7 +181,10 @@ public final class VoxelWorld {
                     DataLayer skyLayer = chunk == null ? null : sky.getDataLayerData(page.pos);
                     if (reload.get(p) || edits.get(p) || page.sky != skyLayer || resampleSky.get(p)) {
                         page.sky = skyLayer;
-                        edited |= capture(p, page, sky);
+                        if (capture(p, page, sky)) {
+                            editedPages[p >>> 5] |= 1 << (p & 31);
+                            edited = true;
+                        }
                         if (reload.get(p) || edits.get(p)) {
                             emitters.capture(p, chunk == null, upload);
                             bricks.local(x,y,z,chunk == null ? null : climate,level.dimension() == Level.NETHER);
@@ -182,7 +193,6 @@ public final class VoxelWorld {
                 }
             }
         }
-        if (edited) editRevision++;
         if (!reload.isEmpty()) {
             for (int p = 0; p < pages.length; p++) {
                 SectionPos pos = pages[p].pos;
