@@ -134,6 +134,11 @@ public final class Capture {
                 if (mc.level.getChunkSource().getChunkNow(x, z) == null) return;
             }
         }
+        if (scene == Scene.PIGMENT && !built) {
+            built = true;
+            preparing = server.submit(() -> Scene.optics(server.overworld()));
+            return;
+        }
         if (scene.needsLakeHouse()) {
             // The whole fixture fits within one chunk of each camera. Never synchronously
             // generate server chunks by writing blocks immediately after a far teleport.

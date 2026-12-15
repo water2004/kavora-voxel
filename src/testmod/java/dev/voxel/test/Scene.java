@@ -18,6 +18,14 @@ import static net.minecraft.world.level.block.Blocks.*;
 
 /** Camera positions are player feet in the normal 26.3 world with seed 57. */
 enum Scene {
+    // Register the test wall with PIGMENT before viewing its distant mesh.
+    PIGMENT(.37, 199, -39, 0, 0, 7400),
+    TINT(.37, 199, -83, 0, 0, 7400),
+    FILAMENT(.37, 199, -143, 0, 0, 16800),
+    PARALLAX(.37, 199, -143, 0, 0, 16800, new Sweep(7, 0, 0, 2, 0)),
+    GLAZING(.37, 199, -143, 0, 0, 7400),
+    LOWSUN(18, 193.4, -20, 98, 12, 11940),
+    SANDBAR(.37, 197, -16, 0, 24, 11650),
     // Scoped takes start outside Sodium's six-chunk radius. Visit the
     // corresponding ground scene first to seed its observation record.
     SCOPEHOUSE(1055,129,936,90,21.55f,7600),
@@ -374,6 +382,28 @@ enum Scene {
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
+            }
+        }
+    }
+
+    // Identical glazing, bare white control, fine silhouettes and emitters.
+    // Build only after the nearby spectator's chunks have arrived.
+    static void optics(ServerLevel level) {
+        Block[] panes = {STAINED_GLASS.blue(), STAINED_GLASS.lightBlue(), STAINED_GLASS.cyan(),
+                TINTED_GLASS, GLASS, AIR};
+        for (int x = -24; x < 24; x++) {
+            for (int y = 194; y < 207; y++) {
+                set(level, new BlockPos(x, y, 2), CONCRETE.white());
+                set(level, new BlockPos(x, y, 0), panes[(x + 24) / 8]);
+            }
+            for (int y = 207; y < 215; y++) {
+                set(level, new BlockPos(x, y, 2), CONCRETE.black());
+                if (x % 2 == 0 && y < 214) set(level, new BlockPos(x, y, 0), END_ROD);
+                if (x % 2 != 0 && y < 211) set(level, new BlockPos(x, y, 0), OAK_FENCE);
+            }
+            for (int z = -24; z <= 24; z++) {
+                set(level, new BlockPos(x, 191, z), STONE);
+                set(level, new BlockPos(x, 192, z), SAND);
             }
         }
     }
