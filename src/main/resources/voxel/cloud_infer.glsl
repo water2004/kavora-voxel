@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Kavora contributors
 // SPDX-License-Identifier: MIT
-// VoxelRenderer FP32 implementation of the two Kavora MLPs. Each row
+// Kavora Voxel FP32 implementation of the two Kavora MLPs. Each row
 // owns a prediction. Lanes stripe the 96 outputs across vec4 registers.
 // No subgroup operations, vendor extensions or FP16 arithmetic.
 const int CHUNKS = 24/LANES;

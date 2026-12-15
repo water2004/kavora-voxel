@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 HaringPro
 // SPDX-License-Identifier: Apache-2.0
 // Adapted from Revelation's Shape.glsl via Kavora's revelation_cloud.slang.
-// GLSL sampling, local coordinates and filtering for VoxelRenderer.
+// GLSL sampling, local coordinates and filtering for Kavora Voxel.
 layout(binding=90) uniform sampler2DArray cloudMaps;
 layout(binding=91) uniform sampler3D cloudAlligator;
 layout(binding=92) uniform sampler3D cloudCurl;
@@ -36,7 +36,7 @@ float cloudMean(float gradient,float coverage,float h) {
 // SPDX-FileCopyrightText: Copyright (c) 2026 HaringPro
 // SPDX-License-Identifier: Apache-2.0
 // Revelation high field, adapted to the camera-relative wind origins
-// and separate mip chains used by VoxelRenderer.
+// and separate mip chains used by Kavora Voxel.
 float iceDensity(vec2 local,float footprint) {
     vec2 p = local+icePhaseUV.xy;
     vec4 f = textureLod(cloudMaps,vec3(p/786000.,2.),1.);

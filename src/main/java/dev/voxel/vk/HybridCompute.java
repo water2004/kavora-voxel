@@ -1,5 +1,7 @@
 package dev.voxel.vk;
 
+import dev.voxel.settings.Settings;
+import dev.voxel.settings.Option;
 import dev.voxel.terrain.Terrain;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -43,7 +45,7 @@ public final class HybridCompute implements AutoCloseable {
     // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
     private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
-    private static final int SHADOW_TEXELS = Math.clamp(Integer.getInteger("voxel.shadowTexels", 8), 2, 16);
+    private int shadowTexels;
     private CloudFields cloudFields;
     private int beamBand = Integer.MIN_VALUE;
     private final int worldBytes, localBytes, surfaceOffset;
@@ -67,7 +69,7 @@ public final class HybridCompute implements AutoCloseable {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
     }
 
-    public HybridCompute(GpuDevice gpu, int localBytes, boolean horizon) throws IOException {
+    public HybridCompute(GpuDevice gpu, int localBytes, boolean horizon, PipelineJob preparation) throws IOException {
         device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
         encoder = device.createCommandEncoder();
         this.localBytes = localBytes;
@@ -78,19 +80,22 @@ public final class HybridCompute implements AutoCloseable {
             long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             long allocation = device.getDeviceInfo().limits().maxMemoryAllocationSize();
             long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES-CloudFields.NETWORK_BYTES)-localBytes;
-            long terrain = Long.getLong("voxel.terrainMiB",128L);
+            long terrain = Settings.startup().get(Option.TERRAIN_MIB);
             long pages = horizon ? Math.clamp(terrain,2L,Math.ceilDiv(range,1L<<20))<<20 : 256L;
             surfaceOffset = localBytes+(int)(Math.min(pages,Math.min(range,space-256)) & ~255L);
-            long budget = Long.getLong("voxel.surfaceMiB",Math.ceilDiv(localBytes+(surfaceOffset-localBytes)/2L,1L<<20));
+            long budget = Settings.startup().get(Option.MODEL_MIB);
+            if (budget==0) budget=Math.ceilDiv(localBytes+(surfaceOffset-localBytes)/2L,1L<<20);
             long requested = Math.min(Math.max(0,budget),Math.ceilDiv(range,1L<<20))<<20;
             long capacity = Math.min(requested,Math.min(range,space-(surfaceOffset-localBytes))) & ~255L;
             // Keep a legal descriptor even when no page can be placed.
             worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES && capacity>=DistantTerrain.MIN_SURFACE_BYTES
                     ? (int)capacity : 256);
         }
-        kernels = new ComputeKernels(device.vkDevice());
+        var ready = preparation.take();
+        kernels = ready.kernels();
+        surfaces = ready.terrain();
+        mappedSurfaces = ready.lab();
         try (MemoryStack s = MemoryStack.stackPush()) {
-            if (surfaceBytes()>256) surfaces = new SurfaceRaster(device.vkDevice(),false);
             nearest = sampler(FilterMode.NEAREST);
             linear = sampler(FilterMode.LINEAR);
             mipmapped = new VulkanGpuSampler(device, AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
@@ -126,7 +131,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public void reload(Path directory) throws IOException {
-        var replacement = new ComputeKernels(device.vkDevice(), directory, kernels);
+        var replacement = new ComputeKernels(device.vkDevice(), directory, kernels, ignored -> {});
         encoder.queueForDestroy(kernels::destroy);
         kernels = replacement;
         atmosphereDirty = orbitDirty = true;
@@ -232,14 +237,9 @@ public final class HybridCompute implements AutoCloseable {
             // Wait for color/depth attachment stores, previous history and world reads.
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
             boolean lab = terrain.labIndex()!=null;
-            if (lab && surfaces!=null && mappedSurfaces==null) {
-                try {
-                    mappedSurfaces = new SurfaceRaster(device.vkDevice(),true);
-                } catch (java.io.IOException e) {
-                    throw new IllegalStateException("Missing LabPBR surface pipeline",e);
-                }
-            }
-            if (width!=target.width || height!=target.height || mapped!=lab) {
+            int resolution = Settings.saved().get(Option.SHADOW_TEXELS);
+            if (width!=target.width || height!=target.height || mapped!=lab || shadowTexels!=resolution) {
+                shadowTexels=resolution;
                 mapped = lab;
                 resize(cmd,stack,target.width,target.height);
             }
@@ -324,7 +324,7 @@ public final class HybridCompute implements AutoCloseable {
                             kernels.run(cmd, pass, sets, 40, 16, 40);
                     }
                     case SHADOW -> {
-                        if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS);
+                        if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, 144 * shadowTexels, 128 * shadowTexels);
                     }
                     case SKYVIEW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
@@ -475,7 +475,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 40, (w+3)/4, (h+3)/4, hdr, linear);             // glare
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
-        create(cmd, s, 44, 144 * SHADOW_TEXELS, 128 * SHADOW_TEXELS, VK_FORMAT_R16G16B16A16_UINT, null);
+        create(cmd, s, 44, 144 * shadowTexels, 128 * shadowTexels, VK_FORMAT_R16G16B16A16_UINT, null);
         // Three terrain shadow boundaries, followed by 256² coverage distances.
         create(cmd, s, 47, horizon ? 1024 : 1, horizon ? 3136 : 1, VK_FORMAT_R32_SFLOAT, null);
         create(cmd, s, 48, 128, 128, 8, VK_FORMAT_R32_UINT, null);     // incident packets

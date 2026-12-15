@@ -32,16 +32,14 @@ final class ComputeKernels {
 
     private final String[] sources = new String[Pass.ORDER.length];
 
-    ComputeKernels(VkDevice device) throws IOException {
-        this(device, null, null);
-    }
-
-    ComputeKernels(VkDevice device, Path directory, ComputeKernels previous) throws IOException {
+    ComputeKernels(VkDevice device, Path directory, ComputeKernels previous,
+                   java.util.function.Consumer<String> stage) throws IOException {
         this.device = device;
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
                 if (pass == Pass.SURFACES) continue; // Vulkan graphics pipeline
                 int i = pass.ordinal();
+                stage.accept(pass.name);
                 byte[] code;
                 if (directory == null) {
                     if (System.getProperty("voxel.shaderRoot") != null) sources[i] = pass.load(null);

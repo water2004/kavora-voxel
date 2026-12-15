@@ -21,7 +21,7 @@ import org.joml.Matrix4f;
 
 /** Optional sun/moon depth map for solid feature geometry submitted by Minecraft this frame. */
 public final class ActorSun implements AutoCloseable {
-    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("voxelrenderer","actor_sun");
+    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("kavora-voxel","actor_sun");
     private record Draw(PreparedRenderType type, ExecuteInfo info) {}
     private final ArrayList<Draw> draws = new ArrayList<>();
     private final IdentityHashMap<RenderPipeline,RenderPipeline> pipelines = new IdentityHashMap<>();

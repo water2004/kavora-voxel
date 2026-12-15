@@ -6,7 +6,7 @@ NASA/Goddard Space Flight Center Scientific Visualization Studio
 Gaia DR2: ESA/Gaia/DPAC
 Foreground star catalogues include Hipparcos-2 and Tycho-2.
 
-VoxelRenderer uses two catalogue visualizations in galactic coordinates.
+Kavora Voxel uses two catalogue visualizations in galactic coordinates.
 Both source images are 8192 x 4096 linear OpenEXR. No constellation artwork is used.
 
 https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_8k_gal.exr

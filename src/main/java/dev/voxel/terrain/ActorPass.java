@@ -27,7 +27,7 @@ import net.minecraft.resources.Identifier;
 /** Render thread only. Scope to the level's solid feature pass after terrain capture. */
 public final class ActorPass {
     public static final ActorPass INSTANCE = new ActorPass();
-    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("voxelrenderer", "actor");
+    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("kavora-voxel", "actor");
     private static final VertexFormat VELOCITY = VertexFormat.builder(0).addAttribute("ObjectDelta", GpuFormat.RGBA16_FLOAT).build();
     private record Variant(RenderPipeline color, RenderPipeline data, RenderPipeline movingData) {}
     private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice stream) {}

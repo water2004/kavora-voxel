@@ -11,7 +11,7 @@ cloud/HaringPro/CloudMapLow.bin, cloud/HaringPro/CloudMapHigh.bin and
 cloud/HaringPro/vertical_gradient_lut_32x32.bin. See Revelation's
 scripts/cloud_phase_data/README.md for OPAC provenance.
 
-VoxelRenderer adapts the density and angular mapping in Shape.glsl and
+Kavora Voxel adapts the density and angular mapping in Shape.glsl and
 PhaseLut.glsl via Kavora's revelation_cloud.slang and cloud_phase.slang.
 Changes include camera-relative coordinates, mip generation, packing,
 profile integration, angular lookup and independent high-layer marching.
@@ -24,7 +24,7 @@ cloud_neural_lighting.bin contains the solar and sky
 weights from kavora-runtime/src/dxvk/rtx_render/clouds. See the Apache
 2.0 cloud training workflow under kavora-runtime/training/cloud-scattering.
 The layout and inference algorithms are adapted from the Kavora MIT
-cloud_neural_* shaders and pack_weights.py. VoxelRenderer uses ordinary
+cloud_neural_* shaders and pack_weights.py. Kavora Voxel uses ordinary
 Vulkan compute with shared FP32 activations and its own light caches.
 
 MIT License

@@ -4,9 +4,10 @@ plugins {
 }
 
 group = 'dev.voxel'
-version = '0.5.1+26.3'
+version = '0.1.0'
 
 java {
+    withSourcesJar()
     toolchain.languageVersion = JavaLanguageVersion.of(25)
 }
 
@@ -29,7 +30,7 @@ processResources {
     inputs.property 'version', version
     def lab = file('src/main/resources/voxel/lab_sample.glsl')
     inputs.file(lab)
-    filesMatching(['assets/voxelrenderer/shaders/terrain.fsh','assets/voxelrenderer/shaders/actor.fsh']) {
+    filesMatching(['assets/kavora-voxel/shaders/terrain.fsh','assets/kavora-voxel/shaders/actor.fsh']) {
         filter { line -> line == '#include "lab_sample.glsl"' ? lab.getText('UTF-8') : line }
     }
     filesMatching('fabric.mod.json') { expand(version: project.version) }
@@ -64,7 +65,7 @@ processResources {
 
 loom {
     mods {
-        voxelrenderer { sourceSet sourceSets.main }
+        'kavora-voxel' { sourceSet sourceSets.main }
         voxeltest { sourceSet sourceSets.testmod }
     }
     runs {

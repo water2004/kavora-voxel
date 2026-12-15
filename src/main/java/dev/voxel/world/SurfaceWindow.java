@@ -1,5 +1,7 @@
 package dev.voxel.world;
 
+import dev.voxel.settings.Settings;
+import dev.voxel.settings.Option;
 import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -10,7 +12,7 @@ import static dev.voxel.world.DistantStore.*;
 /** Independent model residency per 16³ section. Only submitted sections mask voxel hits. */
 public final class SurfaceWindow {
     static final int GROUP=256, INSTANCE=12;
-    private static final float PIXELS=Float.parseFloat(System.getProperty("voxel.surfacePixels","1"));
+    private int detail;
     private final int headerBytes, maskStride, instancesAt;
     final int bytes;
     private static final int UNKNOWN=0, ABSENT=1, READY=2;
@@ -173,7 +175,7 @@ public final class SurfaceWindow {
     private void rank(int x,int y,int z,int radius,int height,Matrix4fc m) {
         order.clear();
         float focal=length(m.m01(),m.m11(),m.m21());
-        float range=PIXELS>0 ? height*.5f*focal/PIXELS : Float.POSITIVE_INFINITY;
+        float range=height*.5f*focal*Settings.live().scale(Option.MODEL_DETAIL);
         float pad=9, guard=1.12f;
         float depthPad=pad*(Math.abs(m.m03())+Math.abs(m.m13())+Math.abs(m.m23()));
         float ex=pad*(Math.abs(m.m00())+Math.abs(m.m10())+Math.abs(m.m20()));
@@ -243,7 +245,7 @@ public final class SurfaceWindow {
     // One archive read can satisfy several sections. An obsolete request
     // never displaces the currently visible geometry after a camera turn.
     private void stream() {
-        long deadline=System.nanoTime()+DistantTerrain.SLICE_NANOS;
+        long deadline=System.nanoTime()+DistantTerrain.sliceNanos();
         do {
             if (building==null) {
                 var next=archive.pollSurface();
@@ -308,7 +310,9 @@ public final class SurfaceWindow {
         // Static cameras (including temporal jitter) can reuse both the
         // selection and the draw list. Guard planes absorb subpixel motion.
         if (!dirty && !changed && !waiting && x==lastX && y==lastY && z==lastZ
-                && lastHeight==height && lastRadius==radius && rankedView.equals(vp,.004f)) return;
+                && lastHeight==height && lastRadius==radius && detail==Settings.live().get(Option.MODEL_DETAIL)
+                && rankedView.equals(vp,.004f)) return;
+        detail=Settings.live().get(Option.MODEL_DETAIL);
         dirty = false;
         rankedView.set(vp);
         lastX=x; lastY=y; lastZ=z; lastHeight=height; lastRadius=radius;

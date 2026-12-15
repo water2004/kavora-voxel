@@ -1,5 +1,7 @@
 package dev.voxel.world;
 
+import dev.voxel.settings.Settings;
+import dev.voxel.settings.Option;
 import dev.voxel.mixin.BiomeSeedAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,8 +29,8 @@ public final class DistantTerrain implements AutoCloseable {
     }
 
     public static final int MIN_SURFACE_BYTES = SurfaceWindow.minimumBytes(1);
-    static final long SLICE_NANOS = Long.getLong("voxel.streamMicros",600L)*1000;
-    public static final boolean SURFACES = Boolean.parseBoolean(System.getProperty("voxel.surfaces", "true"));
+    static long sliceNanos() { return Settings.live().get(Option.STREAM_US)*1000L; }
+    public static final boolean SURFACES = Settings.startup().on(Option.MODELS);
     private static final BitSet ALL = new BitSet(256);
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;
@@ -149,7 +151,7 @@ public final class DistantTerrain implements AutoCloseable {
     /** Soft 600 microsecond budget, including sink work. Check between section batches and new models. */
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
-        long deadline = System.nanoTime() + SLICE_NANOS;
+        long deadline = System.nanoTime() + sliceNanos();
         if (models == null || models.optics != local.distantOptics()) {
             boolean reload = models != null;
             models = new DistantModels(level, local.distantOptics());

@@ -1,0 +1,27 @@
+Iris shader settings UI
+Copyright Iris contributors.
+Modifications Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+License: GNU Lesser General Public License version 3 only (LGPL-3.0-only).
+See LICENSE-LGPL-3.0.txt and LICENSE-GPL-3.0.txt in this directory.
+
+Upstream: https://github.com/IrisShaders/Iris
+Revision: bff1e69cb6c5519d8745784aa9c8b92984de67e7
+Via Kavora: https://github.com/water2004/kavora
+Kavora adapted the original controls for Minecraft 26.3 render extraction,
+keyboard navigation, live settings, and numeric entry.
+
+Modified 2026-12-15 for Kavora Voxel:
+- dev.voxel.settings.iris.IrisWidgets adapts GuiUtil, BaseOptionElementWidget,
+  and SliderElementWidget. New namespace and disabled row state.
+- dev.voxel.settings.ShaderMenuButton adapts LinkElementWidget.
+- dev.voxel.settings.ShaderOptionWidget combines the option, boolean, and
+  slider controls with Kavora Voxel numeric units and edit state.
+- dev.voxel.settings.SettingsScreen adapts the ShaderPackOptionList and
+  ShaderPackScreen layout and navigation to a single draft.
+- assets/kavora-voxel/textures/gui/iris_widgets.png is the unchanged Iris
+  assets/iris/textures/gui/widgets.png supplied with Kavora.
+
+The above components remain under LGPL-3.0-only. Corresponding Java sources
+are included in the accompanying sources JAR and source tree. See README.md
+for build instructions. You may replace or modify these components and
+rebuild the mod. Replacement JARs require no signing.

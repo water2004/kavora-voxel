@@ -20,7 +20,7 @@ import java.util.Optional;
 /** Draw each Sodium group once, separating terrain and features so only terrain uses MRT. */
 public final class Terrain implements AutoCloseable {
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> VARIANTS = new IdentityHashMap<>();
-    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("voxelrenderer", "terrain");
+    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("kavora-voxel", "terrain");
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> LAB = new IdentityHashMap<>();
     private static boolean drawing, withLab;
     private final LabAtlas materials = new LabAtlas();
