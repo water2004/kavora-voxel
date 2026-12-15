@@ -41,8 +41,14 @@ vec3 columnVisibility(vec3 p,vec3 lightDir) {
     return evaluateColumn(imageLoad(shadowAtlas,texel),c.z-.004)*ridgeBeyondLocal(p,lightDir);
 }
 
-// Reproject onto the receiving plane at each PCF sample to avoid slope
-// acne. The adjustment is bounded at silhouette and near-parallel faces.
+// A neighbouring light ray can hit the same plane metres closer to
+// the sun at grazing incidence. Clipping that negative offset produces
+// one false shadow stripe per shadow texel. Never move the comparison
+// behind the plane. Limit only extrapolation away from the light.
+float receiverDepth(float center,vec2 slope,vec2 offset,float density) {
+    return center+min(dot(slope,offset),length(offset))/density-.008;
+}
+
 vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
     vec3 c = shadowSpace(p,lightDir);
     float density = shadowDensity();
@@ -50,7 +56,8 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
     ivec2 at = ivec2(floor(texel));
     vec2 f = fract(texel);
     float angle = dot(n,lightDir);
-    vec2 slope = vec2(dot(n.xy,vec2(lightDir.y,-lightDir.x)),n.z) * (sign(angle)/max(abs(angle),.17));
+    vec2 tangent = vec2(dot(n.xy,vec2(lightDir.y,-lightDir.x)),n.z);
+    vec2 slope = angle==0. ? vec2(0.) : tangent/angle;
     vec3 sum = vec3(0.);
     float nearest = 8., occluded = 0., spread = 0.;
     for (int i=0;i<4;i++) {
@@ -58,9 +65,8 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
         vec2 uv = vec2(offset)-f;
         vec2 w = 1.-abs(uv);
         ivec2 q = clamp(at+offset,ivec2(0),imageSize(shadowAtlas)-1);
-        float correction = clamp(dot(slope,uv)/density,-.28,.28);
         uvec4 entry = imageLoad(shadowAtlas,q);
-        float receiver = c.z+correction-.008;
+        float receiver = receiverDepth(c.z,slope,uv,density);
         float separation = receiver-float(entry.x)/shadowUnits;
         if (separation>0.) {
             nearest = min(nearest,separation);
@@ -85,7 +91,7 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
             float weight = w.x*w.y;
             if (weight<=0.) continue;
             ivec2 q = clamp(at+offset,ivec2(0),imageSize(shadowAtlas)-1);
-            float receiver = c.z+clamp(dot(slope,uv)/density,-.58,.58)-.008;
+            float receiver = receiverDepth(c.z,slope,uv,density);
             soft += weight*evaluateColumn(imageLoad(shadowAtlas,q),receiver);
             mass += weight;
         }
