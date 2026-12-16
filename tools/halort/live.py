@@ -93,6 +93,25 @@ def setup():
     replace(probe, "encoder.queueForDestroy", "live.close();\n        encoder.queueForDestroy")
     replace(probe, "private final long buffer,", "final long buffer,")
     replace(probe, "private final ByteBuffer data;", "final ByteBuffer data;")
+    install_profile()
+    replace(java, """case VOLUME -> {
+                        if (daylight) kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    }""", """case HALO_PROFILE, HALO_COMPOSE, VOLUME -> {
+                        if (daylight && ((pass == Pass.VOLUME) == (halo.live.mode == 0)))
+                            kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
+                    }
+                    case HALO_INFER -> {
+                        if (daylight && halo.live.mode != 0) {
+                            cmd = halo.live.infer(encoder, cmd, stack, halo.buffer, halo.staging, halo.host, halo.data);
+                            // The old uniform slice was transient to the first submission.
+                            var updated = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
+                            sets.get(3).pBufferInfo().get(0).buffer(((VulkanGpuBuffer)updated.buffer()).vkBuffer())
+                                    .offset(updated.offset()).range(uniforms.remaining());
+                        }
+                    }""")
+
+
+def install_profile():
     # Uncap the test session without modifying the saved graphics options.
     replace(WORK / "src/testmod/java/dev/voxel/test/Capture.java", "mc.options.pauseOnLostFocus = false;",
             "mc.options.pauseOnLostFocus = false;\n            mc.getFramerateLimitTracker().setFramerateLimit(260);")
@@ -121,21 +140,6 @@ def setup():
 """
     (SHADERS / "halo_profile.comp").write_text("#define HALO_TRAINING\n" +
         shader.replace("vec4 planes[];", "uint packedFeatures[];"), encoding="utf8")
-    replace(java, """case VOLUME -> {
-                        if (daylight) kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
-                    }""", """case HALO_PROFILE, HALO_COMPOSE, VOLUME -> {
-                        if (daylight && ((pass == Pass.VOLUME) == (halo.live.mode == 0)))
-                            kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
-                    }
-                    case HALO_INFER -> {
-                        if (daylight && halo.live.mode != 0) {
-                            cmd = halo.live.infer(encoder, cmd, stack, halo.buffer, halo.staging, halo.host, halo.data);
-                            // The old uniform slice was transient to the first submission.
-                            var updated = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-                            sets.get(3).pBufferInfo().get(0).buffer(((VulkanGpuBuffer)updated.buffer()).vkBuffer())
-                                    .offset(updated.offset()).range(uniforms.remaining());
-                        }
-                    }""")
 
 
 def run(size, scenes, span, offline):

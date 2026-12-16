@@ -78,6 +78,23 @@ $py = "$dir/env312/Scripts/python.exe"
 - 每次切换后舍去前 12 帧和末尾 4 帧。默认每段 64 帧，每个机位依次运行 current、full、local、half、current、full。以 `interval_ms` 衡量客户端连续帧间隔。Vulkan 首尾时间戳 `gpu_frame_ms` 包括队列空闲和主机等待。
 - `halo_profile_ms`、`halo_infer_ms`、`halo_compose_ms` 分别是提取特征、跨接口推理和合成的 Vulkan 时间区间。`cuda_ms` 用 CUDA Events 记录网络及补齐、缩放和输出整理。`handoff_ms` 为逐帧用推理区间减去 CUDA 计算的差，包含传输和同步。各项百分位独立计算。
 
+## Vulkan NV 协作矩阵推理
+
+沿用上面的 `angular/weights.pt` 和六机位测试。先运行校验，再单独计时。加 `--fma` 可以用相同的数据布局和调度改跑常规 FP32 乘加。两条路径都只在 `.dev/halo/project` 中启用。正式模组没有新增设备要求。
+
+```powershell
+& $py tools/halort/nv_live.py --offline --scenes cloud_noon,cloud_rim --span 24 --dump
+& $py tools/halort/nv_live.py --offline
+& $py tools/halort/nv_live.py --offline --height 1080 --fma
+```
+
+导出器将模型打包成半精度权重和按输入尺寸生成的调度表。每帧的特征、卷积、归一化、注意力、输出和合成共用游戏的 Vulkan 命令缓冲。网络中通道数为 16 的倍数的卷积使用 [VK_NV_cooperative_matrix](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cooperative_matrix.html)，每个 32 线程子组处理 16 个相邻像素，16×16×16 半精度乘法，单精度累加。最后投影到单个输出的操作和注意力使用普通计算着色器。对照版只更换卷积乘加，保留相同的半精度存储、激活函数和中间数据格式。
+
+输出在 `.dev/halo/survey/nv/<高度>` 或 `fma/<高度>`。使用 `--report` 和原测试参数重新汇总。每个分辨率的 `graph.bin` 只适用该次视口。三个推理档位共用能容纳最大档位的暂存空间，日志中的分档内存是单独执行该档位所需的权重与中间张量大小。
+
+- `--dump` 单独写入对应后端的 `validation/<高度>`。额外读回每个机位三个档位的输入和输出，用相同输入运行 PyTorch，写入 `agreement.csv`。这里的 nL1 衡量实现之间的数值误差。路径追踪参考的误差单独计算。读回轮次不用于计时。
+- `summary.csv` 里的 `network_ms` 从输入补齐到最终投影、插值和掩码。首层卷积单列于 `nv_conv16_ms`，其他网络层合并计入 `halo_network_ms`。`cloud_ms` 是对应帧的特征生成、推理与合成之和，原渲染取 `volume_ms`。其余共用的天气、云影和后处理只计入整帧。
+
 ## 数据与测量边界
 
 - `capture` 的画面保留现有渲染，另一个计算通道输出原版网络所需的四个交互深度、光学厚度、各向异性、太阳可见性和反照率。用 2,000 米对应模型空间一个单位。低云反照率为 1，三个颜色通道共享一次推理。

@@ -1,0 +1,47 @@
+#include "tensors.glsl"
+layout(local_size_x=256) in;
+const int MAX_KV=152; // 8 memory keys, then a 12 x 12 window including its two-pixel halo
+shared vec4 keys[4*MAX_KV], vals[4*MAX_KV], result[256];
+void main(){
+    int tid=int(gl_LocalInvocationIndex);
+    int lane=tid%64,head=tid/64;
+    int b=p[4], w=b+4, n=8+w*w;
+    ivec2 base=ivec2(gl_WorkGroupID.xy)*b;
+    ivec2 extent=ivec2(gl_NumWorkGroups.xy)*b;
+    for(int i=lane;i<n;i+=64) {
+        int dest=head*MAX_KV+i;
+        if(i<8){
+            keys[dest]=load4(p[5],8*head+i);
+            vals[dest]=load4(p[5],32+8*head+i);
+        } else {
+            ivec2 q=abs(base+ivec2((i-8)%w,(i-8)/w)-2);
+            // Reflection outside the attention window grid. Replicate
+            // boundary pixels in partial windows before this reflection.
+            q=min(min(q,2*(extent-1)-q),ivec2(W,H)-1);
+            int at=p[3]+pixel(q,W)*6;
+            keys[dest]=load4(at+2,head);
+            vals[dest]=load4(at+4,head);
+        }
+    }
+    barrier();
+    ivec2 q=base+ivec2(lane%b,lane/b);
+    if(lane<b*b && q.x<W && q.y<H){
+        vec4 query=load4(p[3]+pixel(q,W)*6,head)*.5;
+        float peak=-1e30;
+        int start=MAX_KV*head;
+        for(int i=0;i<n;++i) peak=max(peak,dot(query,keys[start+i]));
+        float total=0.;
+        vec4 sum=vec4(0.);
+        for(int i=0;i<n;++i) {
+            float a=exp(dot(query,keys[start+i])-peak);
+            total+=a;
+            sum+=a*vals[start+i];
+        }
+        result[tid]=sum/total;
+    }
+    barrier();
+    if(head<2 && lane<b*b && q.x<W && q.y<H){
+        int offset=128*head+lane;
+        data[DST+pixel(q,W)*2+head]=uvec4(encode4(result[offset]),encode4(result[offset+64]));
+    }
+}

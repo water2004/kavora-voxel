@@ -1,0 +1,25 @@
+#include "tensors.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+void main() {
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if(q.x>=W||q.y>=H) return;
+    int c=p[4], outAt=DST+pixel(q,W)*c;
+    if(p[5]<0) {
+        int at=p[3]+pixel(q/2,W/2)*c;
+        for(int j=0;j<c;++j) data[outAt+j]=data[at+j];
+        return;
+    }
+    int at=p[3]+pixel(q,W)*c;
+    float n=0.;
+    for(int j=0;j<c;++j) {
+        uvec4 v=data[at+j];
+        vec4 a=decode4(v.xy), b=decode4(v.zw);
+        n+=dot(a,a)+dot(b,b);
+    }
+    float scale=sqrt(float(8*c)/max(1e-24,n));
+    for(int j=0;j<c;++j) {
+        uvec4 v=data[at+j], g=data[p[5]+j];
+        data[outAt+j]=uvec4(encode4(decode4(v.xy)*decode4(g.xy)*scale),
+                              encode4(decode4(v.zw)*decode4(g.zw)*scale));
+    }
+}

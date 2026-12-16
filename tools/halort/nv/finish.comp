@@ -1,0 +1,27 @@
+#include "tensors.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=100) buffer InOut { uint values[]; };
+float readOutput(ivec2 q){
+    ivec2 uv=clamp(q,ivec2(0),ivec2(p[3],p[4])/p[5]-1)+ivec2(p[6],p[7]);
+    int base=DST+pixel(uv,W)*2;
+    float v=unpackHalf2x16(data[p[9]].x).x;
+    for(int j=0;j<4;++j) v+=dot(load4(base,j), load4(p[8],j));
+    return v;
+}
+void main() {
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if(q.x>=p[3]||q.y>=p[4]) return;
+    int i=q.y*p[3]+q.x;
+    float response=0.;
+    if(unpackHalf2x16(values[i*6+2]).x>0.) {
+        if(p[5]==1) response=readOutput(q);
+        else {
+            vec2 uv=(vec2(q)+.5)*.5-.5;
+            ivec2 a=ivec2(floor(uv));
+            vec2 f=fract(uv);
+            response=mix(mix(readOutput(a),readOutput(a+ivec2(1,0)),f.x),
+                         mix(readOutput(a+ivec2(0,1)),readOutput(a+1),f.x),f.y);
+        }
+    }
+    values[p[3]*p[4]*6+i]=floatBitsToUint(max(0.,response));
+}

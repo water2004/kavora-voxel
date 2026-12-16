@@ -1,0 +1,119 @@
+#extension GL_KHR_shader_subgroup_shuffle : require
+#ifndef USE_FMA
+#extension GL_NV_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#pragma use_vulkan_memory_model
+#endif
+#include "tensors.glsl"
+layout(local_size_x=32) in;
+// One subgroup produces 16 neighbouring pixels. Read each tap straight
+// from the bordered feature maps, without materialising im2col or concatenations.
+#define TILES (CHANNELS/16)
+#ifndef USE_FMA
+#define M16 fcoopmatNV<16, gl_ScopeSubgroup, 16, 16>
+#define M32 fcoopmatNV<32, gl_ScopeSubgroup, 16, 16>
+shared float tile[256*TILES];
+#endif
+void main() {
+    int lane = int(gl_LocalInvocationIndex);
+    ivec2 first = ivec2(16*gl_WorkGroupID.x,gl_WorkGroupID.y);
+    int k = p[12], step = k==2 ? 2 : 1;
+    int base = pixel(first*step-ivec2(k/2*(k&1)),W*step);
+    int a = p[4], b = p[6];
+    int weights = p[7];
+    vec4 outLo[TILES],outHi[TILES];
+#ifdef USE_FMA
+    // Control experiment. Keep the same dispatches, packed tensors and
+    // post-ops, but give each lane its own eight FP32 accumulators per tile.
+    for(int j=0;j<TILES;++j) outLo[j]=outHi[j]=vec4(0.);
+    for(int v=0;v<k;++v) {
+        for(int u=0;u<k;++u) {
+            int at=base+u+(lane/2)*step;
+            for(int block=0;block<a+b;++block) {
+                int stride=block<a ? a : b;
+                int start=block<a ? p[3] : p[5]-a;
+                uvec4 packed=data[start+at*stride+block];
+                for(int pair=0;pair<4;++pair) {
+                    vec2 inputPair=unpackHalf2x16(packed[pair]);
+                    for(int j=0;j<TILES;++j) {
+                        int addr=weights+2*j+(lane&1);
+                        uvec4 w0=data[addr], w1=data[addr+CHANNELS/8];
+                        outLo[j]=fma(vec4(inputPair.x),decode4(w0.xy),outLo[j]);
+                        outHi[j]=fma(vec4(inputPair.x),decode4(w0.zw),outHi[j]);
+                        outLo[j]=fma(vec4(inputPair.y),decode4(w1.xy),outLo[j]);
+                        outHi[j]=fma(vec4(inputPair.y),decode4(w1.zw),outHi[j]);
+                    }
+                    weights+=2*(CHANNELS/8);
+                }
+            }
+        }
+        base+=pitch(W*step);
+    }
+#else
+    M32 acc[TILES];
+    for (int j=0; j<TILES; ++j) acc[j] = M32(0.);
+    for (int v=0;v<k;v++) {
+        for (int u=0;u<k;u++) {
+            int at = base+u;
+            for (int block=0;block<a+b;block+=2) {
+                int stride = block<a ? a : b;
+                int start = block<a ? p[3] : p[5]-a;
+                M16 x;
+                coopMatLoadNV(x,data,start+at*stride+block,step*stride,false);
+                for(int j=0;j<TILES;++j) {
+                    M16 y;
+                    coopMatLoadNV(y,data,weights+2*j,CHANNELS/8,false);
+                    acc[j]=coopMatMulAddNV(x,y,acc[j]);
+                }
+                weights+=16*(CHANNELS/8);
+            }
+        }
+        base+=pitch(W*step);
+    }
+    for(int j=0;j<TILES;++j) coopMatStoreNV(acc[j],tile,j*256,16,false);
+    barrier();
+#endif
+
+    // Two adjacent lanes own each pixel. Fuse bias, RMS normalisation,
+    // SiLU, residual projection addition and the FP16 store.
+    float n2 = 0.;
+    for(int j=0;j<TILES;++j) {
+#ifdef USE_FMA
+        vec4 x=outLo[j], y=outHi[j];
+#else
+        int off = j*256+lane*8;
+        vec4 x = vec4(tile[off],tile[off+1],tile[off+2],tile[off+3]);
+        vec4 y = vec4(tile[off+4],tile[off+5],tile[off+6],tile[off+7]);
+#endif
+        if(p[8]>=0) {
+            uvec4 bias = data[p[8]+2*j+(lane&1)];
+            x += decode4(bias.xy);
+            y += decode4(bias.zw);
+        }
+        n2 += dot(x,x)+dot(y,y);
+        outLo[j]=x;
+        outHi[j]=y;
+    }
+    float scale = sqrt(float(CHANNELS)/max(1e-24,n2+subgroupShuffleXor(n2,1)));
+    ivec2 xy = first+ivec2(lane/2,0);
+    if (xy.x>=W) return;
+    int addr=pixel(xy,W)*(CHANNELS/8)+(lane&1);
+    for(int j=0;j<TILES;++j) {
+        vec4 x=outLo[j], y=outHi[j];
+        if(p[9]>=0) {
+            uvec4 gain=data[p[9]+2*j+(lane&1)];
+            x*=scale*decode4(gain.xy);
+            y*=scale*decode4(gain.zw);
+            x=x/(1.+exp(-x));
+            y=y/(1.+exp(-y));
+        }
+        if (p[10]>=0) {
+            uvec4 skip=data[p[10]+addr+2*j];
+            x+=decode4(skip.xy);
+            y+=decode4(skip.zw);
+        }
+        if (p[11]!=0) { x*=2.; y*=2.; }
+        data[DST+addr+2*j]=uvec4(encode4(x),encode4(y));
+    }
+}
