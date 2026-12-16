@@ -46,7 +46,7 @@ def training_views():
     return views
 
 
-def prepare(mode, spp=32, depth=48, survey=False):
+def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     if (WORK / "src").resolve() != ROOT / ".dev/halo/project/src":
         raise RuntimeError("Refusing to overwrite redirected experiment sources")
     WORK.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,7 @@ def prepare(mode, spp=32, depth=48, survey=False):
                 sky[sky.index("vec2 cloudLimits("):sky.index("vec4 cloudySky(")], encoding="utf8")
             src = (HERE / "pt_trace.comp").read_text(encoding="utf8")
             if survey:
-                src = "#define PT_GROUP\n" + src
+                src = f"#define PT_GROUP\n#define PT_STRIPES {stripes}\n" + src
             (SHADERS / "pt_trace.comp").write_text(
                 f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
             replace(java, "kernels.descriptors(s,101);",
@@ -109,7 +109,8 @@ def prepare(mode, spp=32, depth=48, survey=False):
                     case VOLUME -> {""")
             if survey:
                 replace(java, "                            kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);",
-                        "                            kernels.run(cmd,pass,sets,8*((width+1)/2),8*((height+1)/2));")
+                        "                            kernels.run(cmd,pass,sets,8*((width+1)/2),"
+                        f"8*Math.ceilDiv((height+1)/2,{stripes}));")
             return
         replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, HALO_PROFILE, VOLUME,")
         replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {
@@ -145,7 +146,6 @@ def prepare(mode, spp=32, depth=48, survey=False):
 
 
 def run(mode, verification=False, offline=False, deeper=False):
-    game = WORK / "run"
     scenes = CAMERAS
     if deeper:
         scenes = DEEPER
@@ -169,6 +169,14 @@ def run(mode, verification=False, offline=False, deeper=False):
         (folder / "trace.json").write_text(json.dumps(spec, indent=2), encoding="utf8")
         samples = batches+3
         extra.extend([f"-Dvoxel.haloBatches={batches}", f"-Dvoxel.haloSeed={seed}"])
+    out = ROOT / "evidence" / "halort" / (traced if mode == "pt" else mode)
+    capture(mode, scenes, folder, out, samples, offline, extra=extra)
+
+
+def capture(mode, scenes, folder, out, samples, offline, width=640, height=360, fixed=125,
+            extra=(), profile="voxel-gpu.csv"):
+    game = WORK / "run"
+    extra = list(extra)
     if offline:
         extra.append("--offline")
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
@@ -184,13 +192,12 @@ def run(mode, verification=False, offline=False, deeper=False):
         previous = Path(tempfile.mkdtemp(prefix="previous-", dir=WORK.parent))
         shots.rename(previous / "screenshots")
     subprocess.run([str(wrapper), "-p", str(WORK), "runScenes", f"-Pscenes={scenes}",
-                    "-Pwidth=1280", "-Pheight=720", "-Dvoxel.fixedTime=125", "-Dvoxel.distance=6",
+                    f"-Pwidth={2*width}", f"-Pheight={2*height}", f"-Dvoxel.fixedTime={fixed}", "-Dvoxel.distance=6",
                     *extra, f"-Dvoxel.samples={samples}",
                     f"-Dvoxel.haloDir={folder}", f"-Dvoxel.haloMode={'replay' if mode == 'reference' else mode}"],
                    cwd=ROOT, env=env, check=True)
-    out = ROOT / "evidence" / "halort" / (traced if mode == "pt" else mode)
     out.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(game / "voxel-gpu.csv", out / "voxel-gpu.csv")
+    shutil.copyfile(game / "voxel-gpu.csv", out / profile)
     for name in scenes.split(","):
         if name.startswith("fit"):
             continue

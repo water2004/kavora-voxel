@@ -121,6 +121,10 @@ vec3 primary(vec3 d,float optical,float firstShell) {
 void main() {
 #ifdef PT_GROUP
     ivec2 p = ivec2(gl_WorkGroupID.xy);
+    // Interleave rows across submissions on desktop GPUs. Do not change
+    // the random stream or stratum for any individual pixel.
+    p.y = p.y*PT_STRIPES + int(iteration % uint(PT_STRIPES));
+    uint batchIndex = iteration / uint(PT_STRIPES);
 #else
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 #endif
@@ -143,7 +147,7 @@ void main() {
     if (lane == 0) buildPrimary(d,shell);
     barrier();
     vec4 sum = vec4(0.);
-    rng = (64u*uint(index)+uint(lane)) ^ (iteration*0x9e3779b9u) ^ seed;
+    rng = (64u*uint(index)+uint(lane)) ^ (batchIndex*0x9e3779b9u) ^ seed;
     for (int sampleIndex = lane; sampleIndex < PT_SPP; sampleIndex+=64) {
 #else
     vec4 sum = iteration == 0u ? vec4(0.) : pixels[index].integral;
@@ -192,7 +196,7 @@ void main() {
     }
     if (lane!=0) return;
     sum = contributions[0];
-    if (iteration!=0u) sum += pixels[index].integral;
+    if (batchIndex!=0u) sum += pixels[index].integral;
 #endif
     sum.z = S;
     pixels[index].integral = sum;

@@ -1,14 +1,10 @@
 """Reproducible multi-weather 4096 spp survey from the isolated Minecraft client."""
 import argparse
 import json
-import os
 from pathlib import Path
 import random
-import shutil
-import subprocess
-import tempfile
 
-from stage import ROOT, WORK, VK, prepare, replace, write_inverse
+from stage import WORK, VK, capture, prepare, replace, write_inverse
 
 DATA = WORK.parent / "survey"
 SAMPLES = 4096
@@ -98,7 +94,7 @@ def save_spec(folder, path, spec):
     dest.write_text(encoded, encoding="utf8")
 
 
-def launch(folder, views, mode, width, height, per_batch, depth, seed, offline):
+def launch(folder, views, mode, width, height, per_batch, depth, seed, offline, stripes=8):
     tracing = mode == "pt"
     batches = SAMPLES // per_batch
     if tracing:
@@ -109,28 +105,16 @@ def launch(folder, views, mode, width, height, per_batch, depth, seed, offline):
         views = [v for v in views if not (folder / f"{v['name']}.{width}x{height}.ptdata").is_file()]
     if not views:
         return
-    prepare(mode, per_batch, depth, survey=True)
+    prepare(mode, per_batch, depth, survey=True, stripes=stripes)
     install(views)
-    game = WORK / "run"
-    shots = game / "screenshots"
-    if shots.exists():
-        shots.rename(Path(tempfile.mkdtemp(prefix="previous-", dir=WORK.parent)) / "screenshots")
-    wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    env = os.environ.copy()
-    if (ROOT / ".dev/jdk-25").is_dir():
-        env["JAVA_HOME"] = str(ROOT / ".dev/jdk-25")
-    env["GRADLE_USER_HOME"] = str(ROOT / ".dev/gradle")
-    env["TMP"] = env["TEMP"] = str(WORK.parent)
+    folder.mkdir(exist_ok=True, parents=True)
     names = ",".join(v["name"] for v in views)
-    subprocess.run([str(wrapper), "-p", str(WORK), "runScenes", f"-Pscenes={names}",
-                    f"-Pwidth={2*width}", f"-Pheight={2*height}", "-Dvoxel.fixedTime=0", "-Dvoxel.distance=6",
-                    f"-Dvoxel.samples={batches+3 if tracing else 40}", f"-Dvoxel.haloBatches={batches}",
-                    f"-Dvoxel.haloDir={folder}", f"-Dvoxel.haloSeed={seed}", f"-Dvoxel.haloMode={mode}",
-                    *(["--offline"] if offline else [])], cwd=ROOT, env=env, check=True)
-    shutil.copyfile(game / "voxel-gpu.csv", folder / f"{views[0]['name']}-gpu.csv")
+    submissions = batches * stripes if tracing else 1
+    capture(mode, names, folder, folder, submissions+3 if tracing else 40, offline, width, height, fixed=0,
+            extra=[f"-Dvoxel.haloBatches={submissions}", f"-Dvoxel.haloSeed={seed}"],
+            profile=f"{views[0]['name']}-gpu.csv")
     for v in views:
         name = v["name"]
-        shutil.copyfile(shots / f"{name}.png", folder / f"{name}.png")
         if tracing and (folder / f"{name}.{width}x{height}.ptdata").stat().st_size != width*height*64:
             raise ValueError(f"Incomplete capture {name}")
 
@@ -142,6 +126,7 @@ if __name__ == "__main__":
     parser.add_argument("--valid", type=int, default=24)
     parser.add_argument("--blind", type=int, default=16)
     parser.add_argument("--per-batch", type=int, default=128)
+    parser.add_argument("--stripes", type=int, default=8, help="Split one sample batch over interleaved scanlines")
     parser.add_argument("--depth", type=int, default=48)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
@@ -149,4 +134,6 @@ if __name__ == "__main__":
         parser.error("Choose a multiple of 64 dividing 4096")
     views = (generate("valid", args.valid, 4027) + generate("blind", args.blind, 1201)
              + generate("train", args.train, 9630))
-    launch(args.folder.resolve(), views, "pt", 256, 256, args.per_batch, args.depth, 901327, args.offline)
+    if args.stripes < 1:
+        parser.error("Expected at least one stripe")
+    launch(args.folder.resolve(), views, "pt", 256, 256, args.per_batch, args.depth, 901327, args.offline, args.stripes)
