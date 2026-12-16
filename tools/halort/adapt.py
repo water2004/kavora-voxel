@@ -53,10 +53,11 @@ def path_data(path):
     return raw
 
 
-def examples(path, split):
+def examples(path, split, *, angles=None):
     raw = path_data(path)
     target = raw[..., 12] if split else raw[..., 12]+raw[..., 13]
-    return torch.cat((condition(raw, split)[0], target[None], raw[..., 14][None]), dim=0)
+    features = condition(raw, split if angles is None else angles)
+    return torch.cat((features[0], target[None], raw[..., 14][None]), dim=0)
 
 
 def batch(data, side, rng):

@@ -29,13 +29,13 @@ def paths(data, split):
     return [data / f"{name}.{w}x{h}.ptdata" for name in names]
 
 
-def prepare_data(files, multi):
+def prepare_data(files, mode):
     # Keep the actual target and interaction probability in FP32. One
     # resident tensor avoids decoding maps or running IO in the training loop.
     data = None
     count = 0
     for file in files:
-        sample = examples(file, multi)
+        sample = examples(file, mode == "multi", angles=mode != "fitted")
         if not sample[-1].any():
             continue
         if data is None:
@@ -123,7 +123,6 @@ def log(folder, history):
 
 
 def train(args, mode):
-    multi = mode == "multi"
     data = args.folder.resolve()
     dest = data / mode
     dest.mkdir(exist_ok=True)
@@ -138,7 +137,7 @@ def train(args, mode):
     rng = random.Random(SEED)
     torch.manual_seed(SEED)
     print(mode, settings, torch.cuda.get_device_name(), flush=True)
-    net = student(multi).train()
+    net = student(mode != "fitted").train()
     ema = copy.deepcopy(net).requires_grad_(False).eval()
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, fused=True)
     epoch, step, stale = 0, 0, 0
@@ -159,8 +158,8 @@ def train(args, mode):
         anchor, best, best_step = state["anchor"], state["best"], state["best_step"]
         history = state["history"]
         del state
-    training = prepare_data(files, multi)
-    valid = prepare_data(validation, multi)
+    training = prepare_data(files, mode)
+    valid = prepare_data(validation, mode)
     n = len(training)
     batch = args.batch
     if n < batch:
@@ -229,7 +228,7 @@ def train(args, mode):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--folder", type=Path, default=DATA)
-    p.add_argument("--mode", choices=["multi", "fitted", "both"], default="both")
+    p.add_argument("--mode", choices=["multi", "fitted", "angular", "all"], default="all")
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--patience", type=int, default=5)
     p.add_argument("--tolerance", type=float, default=.002)
@@ -242,5 +241,5 @@ if __name__ == "__main__":
             and args.patience > 0 and args.batch > 0):
         p.error("Invalid training settings")
     with torch.cuda.stream(torch.cuda.Stream()):
-        for name in (["multi", "fitted"] if args.mode == "both" else [args.mode]):
+        for name in (["multi", "fitted", "angular"] if args.mode == "all" else [args.mode]):
             train(args, name)
