@@ -1,0 +1,22 @@
+package dev.voxel.settings;
+
+import dev.voxel.HybridRenderer;
+
+/** Exercise the same preview path as the settings screen, without a config write. */
+public final class CloudComparison {
+    public static final String MODE=System.getProperty("voxel.cloudCompare","");
+
+    public static String sample(String scene,int frame,int span) {
+        int step=frame%span;
+        boolean detailed=(frame/span&1)!=0;
+        String variant=detailed ? "detailed" : "standard";
+        if(step==0) {
+            Settings.preview(Settings.saved().with(Option.CLOUDS,1)
+                    .with(Option.FULL_CLOUDS,Boolean.getBoolean("voxel.fullClouds") ? 1 : 0)
+                    .with(Option.CLOUD_RENDERING,detailed ? 1 : 0));
+            System.setProperty("voxel.scene",scene+"-"+variant);
+        }
+        if(MODE.equals("moving")) HybridRenderer.INSTANCE.setCaptureOffset(step/60f);
+        return frame<2*span && step==span-1 ? scene+"-"+variant+".png" : null;
+    }
+}

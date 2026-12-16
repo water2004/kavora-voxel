@@ -1,8 +1,8 @@
-# HaloRT 低云散射实验
+# 体积云光传输训练与验证
 
-这是给固定机位做光照对照的工具。正式模组没有 Python、CUDA 或 HaloRT 依赖。每次运行 `stage.py` 都会把当前源码复制到 `.dev/halo/project`，只在这个临时项目中挂接额外的 Vulkan 调度和读回。不要在临时项目里编辑源码，也不要同时启动多个采集实例。
+正式模组已打包模型、权重和 Vulkan 计算着色器，无需安装 Python、CUDA 或 HaloRT。每次运行 `stage.py` 都会把当前源码复制到 `.dev/halo/project`，只在这个临时项目中挂接额外的 Vulkan 调度和读回。不要在临时项目里编辑源码，也不要同时启动多个采集实例。
 
-[论文 §4.3–4.4](https://arxiv.org/html/2611.12103v1) 和 [作者的 MIT 实现](https://github.com/rendervous/HaloRT/tree/d95833b6dac4a63879953488ff398a84b14c4869) 是方法和模型的来源。原仓库只提供推理。这里自行实现体积路径追踪、采集、微调和评估，只研究一个单位方向光。保持现有高云、天空和地面边界照明以及环境反射不变。
+[论文 §4.3–4.4](https://arxiv.org/html/2611.12103v1) 和 [作者的 MIT 实现](https://github.com/rendervous/HaloRT/tree/d95833b6dac4a63879953488ff398a84b14c4869) 是方法和模型的来源。原仓库只提供推理。这里自行实现体积路径追踪、采集、微调和评估，先比较方向光的不同预测目标，再将高云、上下边界照明和环境反射纳入同一个模型。
 
 ## 复现
 
@@ -68,38 +68,40 @@ $py = "$dir/env312/Scripts/python.exe"
 
 `blind.csv` 为新机位，`original.csv` 为之前四个 640×360 云图机位。两组参考均为 4096 spp。比较同一物理量时请使用总方向光的 `*_nL1` 列。带 `_higher` 的列只和高阶参考比，`first` 只对应单次散射。`*_bias` 是相对总能量偏差。回放图片写入 `replay`。实验中 `angular` 在查看首轮盲测后追加，使用原有训练和验证划分。三组都没有在盲测集上更新权重。
 
-## 12 输入完整方向光的逐帧计时
+## 游戏内的两层体积云
 
-完成多天气训练后，在 Windows、CUDA 和 Vulkan 环境下运行 `& $py tools/halort/live.py --offline`。这项实验只修改隔离客户端的临时源码。它在六个固定视角用同一张 GPU 交替测量当前渲染和三个推理配置。测试期间暂时解除帧率限制，保留原有选项文件。数据写入 `.dev/halo/survey/live/<高度>`，可用 `--report` 重新汇总。
+正式模组只打包一份 12 输入、双输出权重。对每层云的每条视线，第一项预测给定首次碰撞时，单位方向光经过单次和所有高阶散射后的辐亮度。第二项预测光路从上半球逸出的比例。使用保守散射近似，下半球比例取补数。游戏计算云密度、视线透射率、真实入射光谱、地面回照和大气合成。两层之间仍按可见性合成，没有跨层路径追踪。
 
-每帧先在 Vulkan 生成 12 个半精度特征，提交并等待，映射回主机。独立的 PyTorch 进程用 CUDA Graph 推理，通过共享内存返回该帧结果，再由 Vulkan 合成。原型以同步方式执行，包含额外提交、读回、进程通信、上传和排队，尚未实现显存直接共享。正式模组不加载这个进程。
+低层水云和高层冰云各执行一次相同的网络，共用中间张量。主视图与离屏环境贴图各自按投影生成特征。输入和输出逐点对应。为配合网络内部的六次下采样，边界补齐至 64 的倍数，注意力窗口单独补边。视图边缘复制，环境贴图经度按周期延拓。GPU 按可见性跳过整层无贡献的推理。正式实现仅使用 Vulkan。设备需支持 KHR 协作矩阵、计算子组洗牌、半精度输入和单精度累加，以及着色器使用的矩阵尺寸。选择标准档或设备无法满足要求时走解析双流近似。
 
-- `current` 为原渲染，`full` 为训练评估采用的整图补齐，`local` 将额外的窗口补齐限制在注意力层，`half` 在 local 基础上将两个输入轴再各缩半。后两种配置会改变网络输出。
-- 每次切换后舍去前 12 帧和末尾 4 帧。默认每段 64 帧，每个机位依次运行 current、full、local、half、current、full。以 `interval_ms` 衡量客户端连续帧间隔。Vulkan 首尾时间戳 `gpu_frame_ms` 包括队列空闲和主机等待。
-- `halo_profile_ms`、`halo_infer_ms`、`halo_compose_ms` 分别是提取特征、跨接口推理和合成的 Vulkan 时间区间。`cuda_ms` 用 CUDA Events 记录网络及补齐、缩放和输出整理。`handoff_ms` 为逐帧用推理区间减去 CUDA 计算的差，包含传输和同步。各项百分位独立计算。
+先按上面的流程准备多天气数据及 angular 权重，再运行
 
-## Vulkan NV 协作矩阵推理
+~~~powershell
+& $py tools/halort/transport.py liquid --offline
+& $py tools/halort/transport.py ice --offline
+foreach ($layer in "liquid","ice") {
+    & $py tools/halort/transport.py $layer --environment --train 8 --valid 2 --blind 2 --offline
+}
+& $py tools/halort/transport.py ice --dense --train 16 --valid 4 --blind 4 --offline
+& $py tools/halort/train_survey.py --mode joint --folder "$dir/transport" --lr 0.00012
+& $py tools/halort/package_cloud.py "$dir/transport/joint/weights.pt"
+./dev.ps1 build
+~~~
 
-沿用上面的 `angular/weights.pt` 和六机位测试。先运行校验，再单独计时。加 `--fma` 可以用相同的数据布局和调度改跑常规 FP32 乘加。两条路径都只在 `.dev/halo/project` 中启用。正式模组没有新增设备要求。
+补充数据共 136 个视角，均为每个命中像素 4096 条条件路径，最大散射次数 128。末四个分量依次是多次散射、单次散射、上半球和下半球贡献总和。它们已乘以首次碰撞概率。训练时加入原多天气方向光数据中每八个视角取一个的子集，保留训练与验证划分。旧数据只监督方向光。联合训练选择验证损失最低的权重。盲测结果在 .dev/halo/transport/joint/blind.csv，按游戏网格的补边规则对完整视角评估，报告方向光归一化绝对误差与按逸出概率加权的上半球绝对误差。有限体素域、半精度密度和截断仍会引入偏差。
 
-```powershell
-& $py tools/halort/nv_live.py --offline --scenes cloud_noon,cloud_rim --span 24 --dump
-& $py tools/halort/nv_live.py --offline
-& $py tools/halort/nv_live.py --offline --height 1080 --fma
-```
+用下列命令交替测量标准与细致，按次序各运行两段。每段 64 帧，跳过开头 12 帧和结尾 4 帧。主视图包括特征、推理及合成，环境贴图单列。整帧含其余渲染通道。CPU 帧间隔取下一帧开始时的记录。在 runScenes 加入 `-Dvoxel.fullClouds=true` 可按屏幕分辨率逐像素测试。上一个实验阶段的 CUDA 桥接和 NV 专用基准留在 Git 提交 f685e95 中。
 
-导出器将模型打包成半精度权重和按输入尺寸生成的调度表。每帧的特征、卷积、归一化、注意力、输出和合成共用游戏的 Vulkan 命令缓冲。网络中通道数为 16 的倍数的卷积使用 [VK_NV_cooperative_matrix](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cooperative_matrix.html)，每个 32 线程子组处理 16 个相邻像素，16×16×16 半精度乘法，单精度累加。最后投影到单个输出的操作和注意力使用普通计算着色器。对照版只更换卷积乘加，保留相同的半精度存储、激活函数和中间数据格式。
+~~~powershell
+./gradlew.bat runScenes "-Pscenes=cloud_rim,cloud_noon,cloud_rain,clouddawn,forest,shore,cloud_ice,cloud_moon" -Pwidth=1920 -Pheight=1080 "-Dvoxel.distance=6" "-Dvoxel.cloudCompare=moving" "-Dvoxel.fixedTime=125" "-Dvoxel.samples=256"
+& $py tools/halort/compare_clouds.py run/voxel-gpu.csv
+~~~
 
-输出在 `.dev/halo/survey/nv/<高度>` 或 `fma/<高度>`。使用 `--report` 和原测试参数重新汇总。每个分辨率的 `graph.bin` 只适用该次视口。三个推理档位共用能容纳最大档位的暂存空间，日志中的分档内存是单独执行该档位所需的权重与中间张量大小。
+## 早期单层实验的数据与测量边界
 
-- `--dump` 单独写入对应后端的 `validation/<高度>`。额外读回每个机位三个档位的输入和输出，用相同输入运行 PyTorch，写入 `agreement.csv`。这里的 nL1 衡量实现之间的数值误差。路径追踪参考的误差单独计算。读回轮次不用于计时。
-- `summary.csv` 里的 `network_ms` 从输入补齐到最终投影、插值和掩码。首层卷积单列于 `nv_conv16_ms`，其他网络层合并计入 `halo_network_ms`。`cloud_ms` 是对应帧的特征生成、推理与合成之和，原渲染取 `volume_ms`。其余共用的天气、云影和后处理只计入整帧。
-
-## 数据与测量边界
-
-- `capture` 的画面保留现有渲染，另一个计算通道输出原版网络所需的四个交互深度、光学厚度、各向异性、太阳可见性和反照率。用 2,000 米对应模型空间一个单位。低云反照率为 1，三个颜色通道共享一次推理。
+- `capture` 的画面使用标准渲染，另一个计算通道输出原版网络所需的四个交互深度、光学厚度、各向异性、太阳可见性和反照率。用 2,000 米对应模型空间一个单位。低云反照率为 1，三个颜色通道共享一次推理。
 - `pt` 的 `.ptdata` 是唯一训练数据。前 12 个浮点数为八项特征和四项角度信息，最后四项是多次散射和、单次散射和、交互概率和多次散射平方和。采样数和种子在 `trace.json`。首次交互按游戏主光线的分段光学厚度条件采样。之后在 1024×1024×96 的半精度液态云密度场中用 delta tracking，按 OPAC 逆分布采样方向。下一次碰撞与太阳的连接混合光路方向和太阳方向的两个提议，仅光路方向继续。48 次碰撞截断、有限空间和体素插值都有偏差。独立随机种子只能帮助估计采样误差。
 - 路径采集时，屏幕仍显示普通游戏画面。`pt` 生成 512 spp 的训练和评估图。`--verify` 在逆光、正午、雨天和日出四个机位另用独立种子跑 4,096 spp。`--deeper` 在五个机位用 512 spp 检查 128 次散射的结果。用 `score.py --verify` 导出每单位入射光的条件散射值，再运行 `reference` 才能看到路径追踪参考合成。
 - `replay` 用原版权重。`fitted` 从同一原版权重开始，微调八输入的完整方向散射。`multi` 独立地从原版权重开始，额外输入散射角余弦、视线和光源方向的垂直分量及对数相函数，预测二次及以上散射，保留现有单次散射。两个模型均用 60 个训练视角和 16 个未参加梯度更新的评估视角。采用 AdamW、水平翻转、随机裁剪、论文的线性及对数 L1 组合，每步两个 256×256 裁剪，1,600 步。没有重做论文的环境光分支、随机材质或全规模训练。
-- `renderer` 的 `.pairs` 只供评估，提供现有渲染器的基准和混合方案中的单次散射。误差在大气、亮部压缩和色调映射前计算。归一化 L1 为所有绝对误差之和除以参考亮度总和。结果不代表最终截图的感知差异。
+- `renderer` 的 `.pairs` 只供评估，提供标准双流近似的基准和混合方案中的单次散射。误差在大气、亮部压缩和色调映射前计算。归一化 L1 为所有绝对误差之和除以参考亮度总和。结果不代表最终截图的感知差异。
 - Vulkan 时间戳、PyTorch CUDA Events 和截图属于分开的实验。离线回放只在换机位时上传散射结果，未包含实时推理和跨接口同步。宽度对照用随机权重，只比较执行成本。局部补齐会改变边界上下文，需同时考虑误差。

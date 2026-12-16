@@ -1,6 +1,7 @@
 package dev.voxel.test;
 
 import com.mojang.logging.LogUtils;
+import dev.voxel.settings.CloudComparison;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.world.Difficulty;
@@ -64,6 +65,7 @@ public final class Capture {
             };
             lastStep = System.nanoTime();
             mc.options.pauseOnLostFocus = false;
+            if (!CloudComparison.MODE.isEmpty()) mc.getFramerateLimitTracker().setFramerateLimit(260);
             savedDistance = mc.options.renderDistance().get();
             int distance = Integer.getInteger("voxel.distance", CHART ? 18 : savedDistance);
             mc.options.renderDistance().set(Math.clamp(distance, 4, 32));
@@ -305,6 +307,14 @@ public final class Capture {
             System.setProperty("voxel.scene", name);
         }
         if (stableFrames <= SAMPLES) {
+            if (!CloudComparison.MODE.isEmpty()) {
+                String file=CloudComparison.sample(name,stableFrames-1,SAMPLES/4);
+                if (file!=null) {
+                    PENDING.incrementAndGet();
+                    Screenshot.grab(mc.gameDirectory,file,mc.gameRenderer.mainRenderTarget(),1,
+                            result -> PENDING.decrementAndGet());
+                }
+            }
             if (scene == Scene.EDIT && (stableFrames == SAMPLES/4 || stableFrames == 3*SAMPLES/4)) {
                 var server = mc.getSingleplayerServer();
                 boolean light = stableFrames == SAMPLES/4;
