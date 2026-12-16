@@ -1,0 +1,27 @@
+#include "tensors.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+
+// Project the latent channels to all-order directional radiance and
+// the logit of the upper hemisphere's share of boundary illumination.
+vec2 readOutput(ivec2 q) {
+    ivec2 uv=q+ivec2(p[6],p[7]);
+    int base=DST+pixel(uv,W)*2;
+    vec2 v=unpackHalf2x16(data[p[9]].x);
+    for(int j=0;j<4;++j) {
+        vec4 x=load4(base,j);
+        v+=vec2(dot(x,load4(p[8],j)),dot(x,load4(p[8]+2,j)));
+    }
+    return vec2(max(0.,v.x),1./(1.+exp(-v.y)));
+}
+void main() {
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if(q.x>=p[3] || q.y>=p[4]) return;
+    int n=p[3]*p[4];
+    int i=q.y*p[3]+q.x;
+    // A positive binary16 subnormal still marks a hit, even on devices
+    // where unpackHalf2x16 flushes it to zero.
+    uint coverage=values[6*(i+n*p[13])+2]&0xffffu;
+    vec2 response=vec2(0.);
+    if(!inactiveLayer() && coverage>0u && coverage<0x7c00u) response=readOutput(q);
+    values[(12+p[13])*n+i]=packHalf2x16(response);
+}

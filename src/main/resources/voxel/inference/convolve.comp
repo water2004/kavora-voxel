@@ -1,0 +1,98 @@
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#pragma use_vulkan_memory_model
+#include "tensors.glsl"
+
+// Each subgroup covers 16 pixels. Tile shape, subgroup width and channel
+// count specialize at pipeline creation. Offsets in the SSBO count uvec4s.
+layout(local_size_x_id=0) in;
+layout(constant_id=1) const int M=16;
+layout(constant_id=2) const int N=16;
+layout(constant_id=3) const int K=16;
+layout(constant_id=4) const int C=16;
+const int ROWS=16/M, COLS=C/N;
+#define A coopmat<float16_t,gl_ScopeSubgroup,M,K,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,K,N,gl_MatrixUseB>
+#define ACC coopmat<float,gl_ScopeSubgroup,M,N,gl_MatrixUseAccumulator>
+shared float tile[16*C];
+
+// A pair of lanes normalizes one pixel across all channels. Retain the
+// accumulators in FP32 through bias, RMSNorm, SiLU and residual addition.
+void storePixel(ivec2 first,int lane) {
+    vec4 lo[C/16],hi[C/16];
+    float n2=0.;
+    for(int j=0;j<C/16;++j) {
+        int off=(lane/2)*C+(lane&1)*8+16*j;
+        vec4 x=vec4(tile[off],tile[off+1],tile[off+2],tile[off+3]);
+        vec4 y=vec4(tile[off+4],tile[off+5],tile[off+6],tile[off+7]);
+        if(p[8]>=0) {
+            uvec4 bias=data[p[8]+2*j+(lane&1)];
+            x+=decode4(bias.xy);
+            y+=decode4(bias.zw);
+        }
+        n2+=dot(x,x)+dot(y,y);
+        lo[j]=x;
+        hi[j]=y;
+    }
+    float scale=sqrt(float(C)/max(1e-24,n2+subgroupShuffleXor(n2,1)));
+    ivec2 xy=first+ivec2(lane/2,0);
+    if(xy.x>=W) return;
+    int addr=pixel(xy,W)*(C/8)+(lane&1);
+    for(int j=0;j<C/16;++j) {
+        vec4 x=lo[j], y=hi[j];
+        if(p[9]>=0) {
+            uvec4 gain=data[p[9]+2*j+(lane&1)];
+            x*=scale*decode4(gain.xy);
+            y*=scale*decode4(gain.zw);
+            x=x/(1.+exp(-x));
+            y=y/(1.+exp(-y));
+        }
+        if(p[10]>=0) {
+            uvec4 skip=data[p[10]+addr+2*j];
+            x+=decode4(skip.xy);
+            y+=decode4(skip.zw);
+        }
+        if(p[11]!=0) { x*=2.; y*=2.; }
+        data[DST+addr+2*j]=uvec4(encode4(x),encode4(y));
+    }
+}
+
+void main() {
+    if(inactiveLayer()) return;
+    ivec2 first=ivec2(gl_WorkGroupID.x*16,gl_WorkGroupID.y);
+    int k=p[12], step=k==2 ? 2 : 1;
+    int base=pixel(first*step-ivec2(k==3 ? 1 : 0),W*step);
+    int a=p[4], b=p[6], weights=p[7];
+    ACC acc[ROWS*COLS];
+    for(int j=0;j<ROWS*COLS;++j) acc[j]=ACC(0.);
+    // Read taps directly from the bordered feature maps. A second input
+    // implements a skip concatenation without materializing a tensor.
+    for(int v=0;v<k;++v) {
+        for(int u=0;u<k;++u) {
+            for(int block=0;block<a+b;block+=K/8) {
+                int stride=block<a ? a : b;
+                int start=block<a ? p[3] : p[5]-a;
+                for(int i=0;i<ROWS;++i) {
+                    A x;
+                    coopMatLoad(x,data,start+(base+u+i*M*step)*stride+block,step*stride,gl_CooperativeMatrixLayoutRowMajor);
+                    for(int j=0;j<COLS;++j) {
+                        B y;
+                        coopMatLoad(y,data,weights+(N/8)*j,C/8,gl_CooperativeMatrixLayoutRowMajor);
+                        int q=i*COLS+j;
+                        acc[q]=coopMatMulAdd(x,y,acc[q]);
+                    }
+                }
+                weights+=K*(C/8);
+            }
+        }
+        base+=pitch(W*step);
+    }
+    for(int i=0;i<ROWS;++i)
+        for(int j=0;j<COLS;++j)
+            coopMatStore(acc[i*COLS+j],tile,i*M*C+j*N,C,gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for(int lane=int(gl_SubgroupInvocationID);lane<32;lane+=int(gl_SubgroupSize))
+        storePixel(first,lane);
+}

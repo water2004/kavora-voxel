@@ -1,0 +1,19 @@
+#include "tensors.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+
+void main() {
+    if(inactiveLayer()) return;
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if(q.x>=W||q.y>=H) return;
+    ivec2 uv=q-ivec2(p[6],p[7]);
+    if(p[5]!=0) {
+        // The panorama has one repeated longitude at each side.
+        int period=p[3]-2;
+        uv.x=1+(uv.x-1+period)%period;
+    } else uv.x=clamp(uv.x,0,p[3]-1);
+    uv.y=clamp(uv.y,0,p[4]-1);
+    int i=6*((uv.y+p[13]*p[4])*p[3]+uv.x);
+    int base=DST+pixel(q,W)*2;
+    data[base]=uvec4(values[i],values[i+1],values[i+2],values[i+3]);
+    data[base+1]=uvec4(values[i+4],values[i+5],0,0);
+}

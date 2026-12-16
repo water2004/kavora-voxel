@@ -1,6 +1,7 @@
 #include "tensors.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 void main() {
+    if(inactiveLayer()) return;
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
     if(q.x>=W||q.y>=H) return;
     int c=p[4], outAt=DST+pixel(q,W)*c;

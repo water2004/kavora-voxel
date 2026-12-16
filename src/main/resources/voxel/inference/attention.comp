@@ -1,15 +1,18 @@
 #include "tensors.glsl"
-layout(local_size_x=256) in;
+// Process a pair of heads per workgroup. Stay below the Vulkan minimum
+// shared memory limit and write complete eight-channel vectors.
+layout(local_size_x=128) in;
 const int MAX_KV=152; // 8 memory keys, then a 12 x 12 window including its two-pixel halo
-shared vec4 keys[4*MAX_KV], vals[4*MAX_KV], result[256];
-void main(){
+shared vec4 keys[2*MAX_KV], vals[2*MAX_KV], result[128];
+void main() {
+    if(inactiveLayer()) return;
     int tid=int(gl_LocalInvocationIndex);
-    int lane=tid%64,head=tid/64;
+    int lane=tid%64,pair=int(gl_WorkGroupID.z),head=pair*2+tid/64;
     int b=p[4], w=b+4, n=8+w*w;
     ivec2 base=ivec2(gl_WorkGroupID.xy)*b;
     ivec2 extent=ivec2(gl_NumWorkGroups.xy)*b;
     for(int i=lane;i<n;i+=64) {
-        int dest=head*MAX_KV+i;
+        int dest=(tid/64)*MAX_KV+i;
         if(i<8){
             keys[dest]=load4(p[5],8*head+i);
             vals[dest]=load4(p[5],32+8*head+i);
@@ -28,7 +31,7 @@ void main(){
     if(lane<b*b && q.x<W && q.y<H){
         vec4 query=load4(p[3]+pixel(q,W)*6,head)*.5;
         float peak=-1e30;
-        int start=MAX_KV*head;
+        int start=MAX_KV*(tid/64);
         for(int i=0;i<n;++i) peak=max(peak,dot(query,keys[start+i]));
         float total=0.;
         vec4 sum=vec4(0.);
@@ -40,8 +43,7 @@ void main(){
         result[tid]=sum/total;
     }
     barrier();
-    if(head<2 && lane<b*b && q.x<W && q.y<H){
-        int offset=128*head+lane;
-        data[DST+pixel(q,W)*2+head]=uvec4(encode4(result[offset]),encode4(result[offset+64]));
+    if(tid<64 && lane<b*b && q.x<W && q.y<H){
+        data[DST+pixel(q,W)*2+pair]=uvec4(encode4(result[lane]),encode4(result[lane+64]));
     }
 }

@@ -1,6 +1,8 @@
 // All offsets count eight FP16 values. The activation heap follows the weights.
 layout(std430, binding=101) buffer Heap { uvec4 data[]; };
+layout(std430, binding=100) buffer CloudIO { uint layerMask; uint values[]; };
 layout(push_constant) uniform Arguments { int p[16]; };
+bool inactiveLayer() { return (layerMask & (1u<<p[13]))==0u; }
 #define W p[0]
 #define H p[1]
 #define DST p[2]

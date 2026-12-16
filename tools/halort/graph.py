@@ -1,39 +1,27 @@
 """Lower the trained 12-channel directional network to a packed Vulkan execution plan."""
 from collections import defaultdict
 from dataclasses import dataclass
-import struct
 
 import numpy as np
 
 
-def ceil(n, k):
-    return (n+k-1)//k
-
-
 @dataclass(eq=False)
 class Map:
-    width: int
-    height: int
+    divisor: int
     channels: int
-
-    @property
-    def size(self):
-        # One zero texel on each side. Strided convolutions read 16
-        # positions at a time even at the smallest levels of the U-Net.
-        return (32*ceil(self.width, 32)+2)*(self.height+2)*(self.channels//8)
+    slot: int | None = None
 
 
 class Plan:
-    def __init__(self, state, width, height, mode):
+    def __init__(self, state):
+        if state["init_conv.weight"].shape[1] != 12 or state["final_conv.weight"].shape != (2,16,1,1):
+            raise ValueError("Expected the joint 12-input direct and boundary model")
         self.state = state
         self.params = bytearray()
         self.commands = []
-        scale = 2 if mode == "half" else 1
-        grid = 256 if mode == "full" else 64
-        w, h = ceil(width, scale*grid)*grid, ceil(height, scale*grid)*grid
-        screen = [width, height, scale, (w-width//scale)//2, (h-height//scale)//2]
-        x = Map(w, h, 16)
-        self.add("nv_prepare", w, h, 8, 8, w, h, x, *screen)
+        self.slots = []
+        x = Map(1, 16)
+        self.add("prepare", x, 0, 0, 0, 0, 0)
         root = x = self.conv("init_conv", x)
         skips = []
         for i in range(7):
@@ -51,18 +39,18 @@ class Plan:
             x = self.block(layer+".0", x, skips.pop())
             x = self.parallel(layer, x, skips.pop())
             if i < 6:
-                y = Map(x.width*2, x.height*2, x.channels)
-                self.add("nv_transform", y.width, y.height, 8, 8, y.width, y.height, y, x, x.channels//8, -1)
+                y = Map(x.divisor//2, x.channels)
+                self.add("transform", y, x, x.channels//8, -1)
                 x = self.conv(layer+".3.1", y)
             else:
                 x = self.conv(layer+".3", x)
         x = self.block("final_res_block", x, root)
-        self.add("nv_finish", width, height, 8, 8, w, h, x, *screen,
+        self.add("finish", x, 0, 0, 0, 0, 0,
                  self.pack(state["final_conv.weight"]), self.pack(state["final_conv.bias"]))
         self.allocate()
 
-    def add(self, op, w, h, dx, dy, *args):
-        self.commands.append((op, ceil(w, dx), ceil(h, dy), args))
+    def add(self, op, *args):
+        self.commands.append((op, (0, 0, *args)))
 
     def pack(self, x):
         offset = len(self.params)//16
@@ -80,11 +68,11 @@ class Plan:
             weight = weight.reshape(oc, ic//4, 2, 2)
             k = 2
         assert weight.shape[1] == a.channels + (b.channels if b else 0)
-        assert not b or (a.width,a.height) == (b.width,b.height)
+        assert not b or a.divisor == b.divisor
         step = 2 if down else 1
-        y = Map(a.width//step, a.height//step, oc)
+        y = Map(a.divisor*step, oc)
         bias = self.state.get(name+".bias")
-        self.add(f"nv_conv{oc}", y.width, y.height, 16, 1, y.width, y.height, y, a, a.channels//8,
+        self.add(f"conv{oc}", y, a, a.channels//8,
                  b or -1, b.channels//8 if b else 0, self.pack(weight.transpose(2,3,1,0)),
                  self.pack(bias) if bias is not None else -1,
                  self.pack(self.state[norm]) if norm else -1, skip or -1, int(double), k)
@@ -102,50 +90,29 @@ class Plan:
         return self.attention(name+".2", x, 8) if attention else x
 
     def attention(self, name, x, tile):
-        w, h = x.width, x.height
-        unit = Map(w, h, x.channels)
-        self.add("nv_transform", w, h, 8, 8, w, h, unit, x, x.channels//8, self.pack(self.state[name+".norm.g"]))
+        unit = Map(x.divisor, x.channels)
+        self.add("transform", unit, x, x.channels//8, self.pack(self.state[name+".norm.g"]))
         qkv = self.conv(name+".to_qkv", unit)
-        y = Map(w, h, 16)
+        y = Map(x.divisor, 16)
         memory = self.state[name+".mem_kv"]
         assert memory.shape == (2,4,8,4)
-        self.add("nv_attention", w, h, tile, tile, w, h, y, qkv, tile, self.pack(memory))
+        self.add("attention", y, qkv, tile, self.pack(memory))
         return self.conv(name+".to_out", y, skip=x)
 
     def allocate(self):
         # Recycle only identically shaped tensors, preserving the zero borders.
-        last = {x:i for i, (_,_,_,args) in enumerate(self.commands) for x in args if isinstance(x, Map)}
+        last = {x:i for i, (_, args) in enumerate(self.commands) for x in args if isinstance(x, Map)}
         available = defaultdict(list)
-        offset = len(self.params)//16
-        self.jobs = []
-        for i, (op, gx, gy, args) in enumerate(self.commands):
-            maps = {x for x in args if isinstance(x, Map)}
+        for i, (_, args) in enumerate(self.commands):
+            maps = dict.fromkeys(x for x in args if isinstance(x, Map))
             for x in maps:
-                if not hasattr(x, 'base'):
-                    pool = available[x.width,x.height,x.channels]
-                    if pool:
-                        x.base = pool.pop()
+                if x.slot is None:
+                    key = x.divisor, x.channels//8
+                    if available[key]:
+                        x.slot = available[key].pop()
                     else:
-                        x.base = offset
-                        offset += x.size
-            self.jobs.append((op, gx, gy, [x.base if isinstance(x, Map) else x for x in args]))
+                        x.slot = len(self.slots)
+                        self.slots.append(key)
             for x in maps:
                 if last[x] == i:
-                    available[x.width,x.height,x.channels].append(x.base)
-        self.bytes = offset*16
-
-
-def export(checkpoint, path, w, h):
-    import torch
-    state = {k:v.numpy() for k,v in torch.load(checkpoint, map_location="cpu", weights_only=True).items()}
-    plans = [Plan(state, w, h, m) for m in ("full","local","half")]
-    weights = plans[0].params
-    assert all(p.params == weights for p in plans)
-    with path.open("wb") as f:
-        f.write(struct.pack("<5i", 0x31564e48, w, h, max(p.bytes for p in plans), len(weights)))
-        f.write(weights)
-        for p in plans:
-            f.write(struct.pack("<i", len(p.jobs)))
-            for op, gx, gy, args in p.jobs:
-                f.write(struct.pack("<16sii16i", op.encode("ascii"), gx, gy, *args, *([0]*(16-len(args)))))
-    print(w, h, len(plans[0].jobs), "ops. Arena MiB", [round(p.bytes/2**20,1) for p in plans], flush=True)
+                    available[x.divisor, x.channels//8].append(x.slot)
