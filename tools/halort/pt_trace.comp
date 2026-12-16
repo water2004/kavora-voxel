@@ -1,0 +1,138 @@
+// Offline reference, directional illumination only. No beam/sky response
+// textures, heuristic sky fill or learned source participates in these paths.
+#include "formation.glsl"
+#include "cloud_model.glsl"
+#include "pt_limits.glsl"
+layout(binding=102) uniform sampler3D mediumGrid;
+
+struct PathRecord {
+    vec4 depth;
+    vec4 medium;
+    vec4 angles;
+    vec4 integral; // multiple, first, interaction probability, second moment
+};
+layout(std430, binding=100) buffer Samples { PathRecord pixels[]; };
+layout(std430, binding=103) readonly buffer PhaseSampler {
+    uint iteration;
+    uint seed;
+    float inverseMu[];
+};
+
+uint rng;
+float uniform01() {
+    rng = rng*747796405u+2891336453u;
+    uint word = ((rng >> ((rng>>28u)+4u))^rng)*277803737u;
+    return (float(((word>>22u)^word)>>9u)+.5)/8388608.;
+}
+
+vec3 turn(vec3 axis) {
+    float u = uniform01()*float(inverseMu.length()-1);
+    int i = int(u);
+    float mu = mix(inverseMu[i],inverseMu[i+1],fract(u));
+    vec3 t = normalize(cross(axis,abs(axis.z)<.99 ? vec3(0,0,1) : vec3(1,0,0)));
+    float phi = 6.28318530718*uniform01();
+    return axis*mu + sqrt(max(0.,1.-mu*mu))*(cos(phi)*t+sin(phi)*cross(axis,t));
+}
+
+// Analogue delta tracking. The frozen density is bounded by one, including
+// under trilinear interpolation. A shadow ray is visible iff it escapes.
+bool collide(inout vec3 p,vec3 d) {
+    vec3 start = p;
+    float t = 0.;
+    for (;;) {
+        t += -log(uniform01())/CLOUD_EXTINCTION;
+        vec3 q = start+t*d;
+        if (q.y<0. || q.y>=CLOUD_EXTENT || any(greaterThanEqual(abs(q.xz),vec2(CLOUD_RANGE)))) return false;
+        vec2 uv = .5 + q.xz/(8192.+sqrt(vec2(8192.*8192.)+4.*(CLOUD_RANGE-8192.)*abs(q.xz)));
+        float pad = .5/float(textureSize(mediumGrid,0).z);
+        float rho = textureLod(mediumGrid,vec3(uv,clamp(q.y/CLOUD_EXTENT,pad,1.-pad)),0.).r;
+        if (uniform01() < rho) {
+            p = q;
+            return true;
+        }
+    }
+}
+
+// The primary ray samples the exact piecewise-constant optical intervals
+// of the game, conditioned on a collision. Secondary rays use the 3D grid.
+vec3 primary(vec3 d,float optical,float firstShell) {
+    vec3 origin = cloudOrigin();
+    vec2 threshold = cloudThreshold(weather);
+    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    vec2 limits = cloudLimits(origin.y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
+    float shell = firstShell;
+    while (shell-CLOUD_BIAS<limits.y) {
+        float a = max(shell-CLOUD_BIAS,limits.x);
+        shell *= exp2(CLOUD_STEP);
+        float b = min(shell-CLOUD_BIAS,limits.y);
+        float ds = b-a, t = .5*(a+b);
+        vec3 p = origin+t*d;
+        p.y += t*t*curvature;
+        float footprint;
+        float rho = cloudCell(p,d,ds,threshold,footprint);
+        if (rho<.00002) continue;
+        float mass = ds*CLOUD_EXTINCTION*rho;
+        if (optical <= mass) {
+            float at = a+ds*optical/mass;
+            vec3 hit = origin+at*d;
+            hit.y += at*at*curvature;
+            return hit;
+        }
+        optical -= mass;
+    }
+    return vec3(0.,-1.,0.);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(volumeImage);
+    if (any(greaterThanEqual(p,size))) return;
+    int index = p.y*size.x+p.x;
+    float tau = pixels[index].medium.x;
+    if (tau<=0.) return;
+    vec2 uv = (vec2(p)+.5)/vec2(size);
+    vec3 d = viewRay(uv-jitterPixels.xy/vec2(screen));
+    vec3 light = solar.y<-.07 ? -solar : solar;
+    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    vec2 limits = cloudLimits(cloudOrigin().y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
+    float shell = firstCloudShell(limits.x);
+    float S = 1.-exp(-tau);
+    vec4 sum = iteration == 0u ? vec4(0.) : pixels[index].integral;
+    rng = uint(index) ^ (iteration*0x9e3779b9u) ^ seed;
+    for (int sampleIndex = 0; sampleIndex < PT_SPP; ++sampleIndex) {
+        float u = (float(sampleIndex)+uniform01())/float(PT_SPP);
+        vec3 x = primary(d,-log(max(1.-S*u,1e-8)),shell);
+        if (x.y<0.) continue;
+        vec2 L = vec2(0.);
+        vec3 shadow = x;
+        if (!collide(shadow,light)) L.y = phaseLookup(clamp(dot(d,light),-1.,1.),false,true);
+        vec3 dir = d;
+        for (int bounce = 1; bounce<PT_DEPTH; ++bounce) {
+            // Two proposals for the *next* collision's sun connection.
+            // A reciprocal phase sample resolves the narrow forward lobe.
+            // The ordinary phase path alone continues to higher orders.
+            for (int k=0;k<2;k++) {
+                vec3 w = turn(k==0 ? light : dir);
+                vec3 q = x;
+                bool hit = collide(q,w);
+                if (hit) {
+                    shadow = q;
+                    if (!collide(shadow,light)) {
+                        float a = phaseLookup(clamp(dot(w,dir),-1.,1.),false,false);
+                        float b = phaseLookup(clamp(dot(w,light),-1.,1.),false,false);
+                        float solarPhase = phaseLookup(clamp(dot(w,light),-1.,1.),false,true);
+                        L.x += a*solarPhase/(a+b);
+                    }
+                }
+                if (k==1) {
+                    dir = w;
+                    x = hit ? q : vec3(0.,-1.,0.);
+                }
+            }
+            if (x.y<0.) break;
+        }
+        sum += vec4(L*S,0.,L.x*L.x*S*S);
+    }
+    sum.z = S;
+    pixels[index].integral = sum;
+}

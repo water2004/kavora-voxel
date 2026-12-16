@@ -1,0 +1,207 @@
+"""Prepare the isolated test client. The normal mod and shader bundle stay untouched."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from phase import write_inverse
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+WORK = ROOT / ".dev" / "halo" / "project"
+VK = WORK / "src/main/java/dev/voxel/vk"
+SHADERS = WORK / "src/main/resources/voxel"
+CAMERAS = ("cloud_rim,cloud_face,cloud_noon,cloud_bands,cloud_west,clouddawn,cloud_top,cloud_rain,"
+           "cloud_sea,cloud_above,highnoon,cloud_over,pines,dusk,cloud_deck,clouddusk")
+VERIFICATION = "cloud_rim,cloud_noon,cloud_rain,clouddawn"
+DEEPER = "cloud_rim,cloud_noon,cloud_rain,cloud_face,cloud_above"
+
+
+def replace(path, before, after):
+    src = path.read_text(encoding="utf8")
+    if src.count(before) != 1:
+        raise RuntimeError(f"Review the HaloRT hook for {path.name} near {before!r}")
+    path.write_text(src.replace(before, after), encoding="utf8")
+
+
+def training_views():
+    # Disjoint positions from the screenshot list. Cover forward, side and
+    # back lighting at different heights on one level, in both kinds of weather.
+    views = []
+    for x, z in ((1374, -887), (-2056, -2170), (2561, 1640), (89, 2779)):
+        for altitude, pitch in ((135, -28), (1150, -12), (2840, 24)):
+            for yaw in (-88, 36, 98):
+                i = len(views)
+                tick = (630, 2100, 5270, 8790, 11180, 11930, 9970)[(5*i) % 7]
+                views.append(f"FIT{i}({x}, {altitude}, {z}, {yaw}, {pitch}, {tick}),")
+    # Include low and negative solar elevations and a range of daylight
+    # directions under overcast skies. Keep this set away from the test views.
+    for x, z in ((-905, -2422), (1982, 703), (981, 2605), (-3668, 408)):
+        for j, yaw in enumerate((-95, 96, -63, 110, 69, -108)):
+            i = len(views)
+            tick = ((23800, 12350, 23400, 12750, 12950, 23100) if i < 48
+                    else (1320, 2680, 5140, 7640, 9360, 11100))[j]
+            views.append(f"FIT{i}({x}, {162 + 319*(j%4)}, {z}, {yaw}, {-16-8*(i%5)}, {tick}),")
+    return views
+
+
+def prepare(mode, spp=32, depth=48):
+    if (WORK / "src").resolve() != ROOT / ".dev/halo/project/src":
+        raise RuntimeError("Refusing to overwrite redirected experiment sources")
+    WORK.mkdir(parents=True, exist_ok=True)
+    for name in ("gradle.properties", "settings.gradle", "build.gradle"):
+        shutil.copy2(ROOT / name, WORK)
+    # Replace only our generated sources. Never copy a game instance or a user config.
+    if (WORK / "src").exists():
+        shutil.rmtree(WORK / "src")
+    shutil.copytree(ROOT / "src", WORK / "src")
+    if mode == "baseline":
+        return
+    java = VK / "HybridCompute.java"
+    shutil.copy2(HERE / "HaloProbe.java", VK)
+    replace(java, "private GpuProfile profile;", "private GpuProfile profile;\n    private HaloProbe halo;")
+    replace(java, "releaseImages();\n        int hdr", "releaseImages();\n        halo = new HaloProbe(device,s,w,h);\n        int hdr")
+    replace(java, "int bytes = copyWorld(cmd, stack);", "halo.begin(cmd,stack);\n            int bytes = copyWorld(cmd, stack);")
+    replace(java, "kernels.descriptors(s,100);", "kernels.descriptors(s,101);\n        halo.bind(sets.get(100),s);")
+    replace(java, "private void releaseImages() {", """private void releaseImages() {
+        if (halo != null) halo.release(encoder);
+        halo = null;""")
+    if mode in ("capture", "renderer", "pt"):
+        shutil.copy2(HERE / "halo_profile.comp", SHADERS)
+        if mode in ("renderer", "pt"):
+            scenes = WORK / "src/testmod/java/dev/voxel/test/Scene.java"
+            replace(scenes, "enum Scene {", "enum Scene {\n    " + "\n    ".join(training_views()))
+            wet = ", ".join(f"FIT{i}" for i in [33, 34, 35, *range(48, 60)])
+            replace(scenes, "case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,",
+                    f"case {wet}, PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,")
+            flags = "#define HALO_RENDERER\n" if mode == "renderer" else ""
+            replace(SHADERS / "halo_profile.comp", '#include "sky.glsl"',
+                    flags + '#define HALO_TRAINING\n#include "sky.glsl"')
+        if mode == "pt":
+            shutil.copy2(HERE / "pt_field.comp", SHADERS)
+            sky = (SHADERS / "sky.glsl").read_text(encoding="utf8")
+            (SHADERS / "pt_limits.glsl").write_text(
+                sky[sky.index("vec2 cloudLimits("):sky.index("vec4 cloudySky(")], encoding="utf8")
+            src = (HERE / "pt_trace.comp").read_text(encoding="utf8")
+            (SHADERS / "pt_trace.comp").write_text(
+                f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
+            replace(java, "kernels.descriptors(s,101);",
+                    "kernels.descriptors(s,104);\n        halo.bindPhase(sets.get(103),s);")
+            replace(java, "halo = new HaloProbe(device,s,w,h);", """halo = new HaloProbe(device,s,w,h);
+        create(cmd, s, 101, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
+            replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
+            replace(java, "case VOLUME -> {", """case PT_FIELD -> {
+                        if (daylight && halo.first()) kernels.run(cmd,pass,sets,1024,1024,96);
+                    }
+                    case HALO_PROFILE -> {
+                        if (daylight && halo.first()) kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);
+                    }
+                    case PT_TRACE -> {
+                        if (daylight && halo.active()) {
+                            kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);
+                            halo.capture(cmd,stack);
+                        }
+                    }
+                    case VOLUME -> {""")
+            return
+        replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, HALO_PROFILE, VOLUME,")
+        replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {
+                        if (daylight) {
+                            kernels.run(cmd, pass, sets, (width+1)/2, (height+1)/2);
+                            halo.capture(cmd,stack);
+                        }
+                    }
+                    case VOLUME -> {""")
+        return
+
+    replace(SHADERS / "volume.comp", '#include "sky.glsl"',
+            (HERE / "replay.glsl").read_text(encoding="utf8") + '\n#include "sky.glsl"')
+    if mode in ("replay", "fitted", "reference"):
+        replace(SHADERS / "sky.glsl", "float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);",
+                """#ifdef HALO_REPLAY
+        float tau = 0.;
+#else
+        float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
+#endif""")
+    replace(SHADERS / "sky.glsl", "float inward = inwardDepth(p,d,threshold);",
+            """#ifdef HALO_REPLAY
+        float inward = 0.;
+#else
+        float inward = inwardDepth(p,d,threshold);
+#endif""")
+    first_order = "angle.phase*exp(-tau)+" if mode == "multi" else ""
+    replace(SHADERS / "cloud_response.glsl", "return mix(ground,upper,sky)+beam*(solarSource/(1.+.065*solarSource));",
+            f"""#ifdef HALO_REPLAY
+    if (!ice) solarSource = {first_order}haloResponse();
+#endif
+    return mix(ground,upper,sky)+beam*(solarSource/(1.+.065*solarSource));""")
+
+
+def run(mode, verification=False, offline=False, deeper=False):
+    game = WORK / "run"
+    scenes = CAMERAS
+    if deeper:
+        scenes = DEEPER
+    elif verification:
+        scenes = VERIFICATION
+    elif mode == "pt":
+        scenes = ",".join(f"fit{i}" for i in range(len(training_views()))) + "," + scenes
+    traced = "depth128" if deeper else "verification" if verification else "paths"
+    folders = {"capture": "frames", "renderer": "pairs", "replay": "direct", "pt": traced}
+    folder = WORK.parent / folders.get(mode, mode)
+    folder.mkdir(exist_ok=True)
+    samples = 40
+    extra = []
+    if mode == "pt":
+        batches, seed = (128, 33007) if verification else (16, 11867)
+        if deeper:
+            batches = 64
+        write_inverse(folder)
+        spec = dict(spp=batches*(8 if deeper else 32), batches=batches,
+                    depth=128 if deeper else 48, seed=seed, size=[1024,1024,96])
+        (folder / "trace.json").write_text(json.dumps(spec, indent=2), encoding="utf8")
+        samples = batches+3
+        extra.extend([f"-Dvoxel.haloBatches={batches}", f"-Dvoxel.haloSeed={seed}"])
+    if offline:
+        extra.append("--offline")
+    wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    env = os.environ.copy()
+    if (ROOT / ".dev/jdk-25").is_dir():
+        env["JAVA_HOME"] = str(ROOT / ".dev/jdk-25")
+    env["GRADLE_USER_HOME"] = str(ROOT / ".dev/gradle")
+    env["TMP"] = env["TEMP"] = str(WORK.parent)
+    shots = game / "screenshots"
+    # Preserve previous results. This directory belongs solely to the generated client.
+    if shots.exists():
+        import tempfile
+        previous = Path(tempfile.mkdtemp(prefix="previous-", dir=WORK.parent))
+        shots.rename(previous / "screenshots")
+    subprocess.run([str(wrapper), "-p", str(WORK), "runScenes", f"-Pscenes={scenes}",
+                    "-Pwidth=1280", "-Pheight=720", "-Dvoxel.fixedTime=125", "-Dvoxel.distance=6",
+                    *extra, f"-Dvoxel.samples={samples}",
+                    f"-Dvoxel.haloDir={folder}", f"-Dvoxel.haloMode={'replay' if mode == 'reference' else mode}"],
+                   cwd=ROOT, env=env, check=True)
+    out = ROOT / "evidence" / "halort" / (traced if mode == "pt" else mode)
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(game / "voxel-gpu.csv", out / "voxel-gpu.csv")
+    for name in scenes.split(","):
+        if name.startswith("fit"):
+            continue
+        shutil.copyfile(shots / f"{name}.png", out / f"{name}.png")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["baseline", "capture", "renderer", "replay", "fitted", "multi", "reference", "pt"])
+    parser.add_argument("--run", action="store_true", help="Also launch the isolated Fabric scene capture")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--verify", action="store_true", help="PT only, four independent 4096 spp captures")
+    checks.add_argument("--deeper", action="store_true", help="PT only, five 128-collision captures")
+    parser.add_argument("--offline", action="store_true", help="Use existing Gradle artifacts")
+    args = parser.parse_args()
+    if (args.verify or args.deeper) and args.mode != "pt":
+        parser.error("--verify and --deeper require pt")
+    prepare(args.mode, 8 if args.deeper else 32, 128 if args.deeper else 48)
+    if args.run:
+        run(args.mode, args.verify, args.offline, args.deeper)

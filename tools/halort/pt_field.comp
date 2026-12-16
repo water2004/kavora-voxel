@@ -1,0 +1,15 @@
+#include "formation.glsl"
+
+// A frozen, camera-centred density volume. The quadratic horizontal spacing
+// gives finer samples close to the viewer without losing the distant deck.
+layout(binding=101,r16f) uniform writeonly image3D mediumGrid;
+void main() {
+    ivec3 index = ivec3(gl_GlobalInvocationID);
+    vec3 uv = (vec3(index)+.5)/vec3(imageSize(mediumGrid));
+    vec2 q = 2.*uv.xy-1.;
+    vec2 xz = q*(8192.+(CLOUD_RANGE-8192.)*abs(q));
+    float y = CLOUD_EXTENT*uv.z;
+    vec3 p = vec3(xz.x,y,xz.y);
+    float rho = cloudDensity(p,cloudThreshold(weather),0.);
+    imageStore(mediumGrid,index,vec4(clamp(rho,0.,1.)));
+}
