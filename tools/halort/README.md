@@ -1,0 +1,56 @@
+# HaloRT 低云散射实验
+
+这是给固定机位做光照对照的工具。正式模组没有 Python、CUDA 或 HaloRT 依赖。每次运行 `stage.py` 都会把当前源码复制到 `.dev/halo/project`，只在这个临时项目中挂接额外的 Vulkan 调度和读回。不要在临时项目里编辑源码，也不要同时启动多个采集实例。
+
+[论文 §4.3–4.4](https://arxiv.org/html/2611.12103v1) 和 [作者的 MIT 实现](https://github.com/rendervous/HaloRT/tree/d95833b6dac4a63879953488ff398a84b14c4869) 是方法和模型的来源。原仓库只提供推理。这里自行实现体积路径追踪、采集、微调和评估，只研究一个单位方向光。保持现有高云、天空和地面边界照明以及环境反射不变。
+
+## 复现
+
+从仓库根目录运行。需要项目现有的 Java 25 和 Fabric 开发环境。以下为本次 Windows 测试的依赖版本。其他 PyTorch 后端需要自行验证。先构建常规模组以准备 Gradle 依赖。
+
+```powershell
+./dev.ps1 build
+$dir = Join-Path $PWD '.dev/halo'
+New-Item -ItemType Directory -Force $dir | Out-Null
+$env:TEMP = $env:TMP = $dir
+$env:PIP_CACHE_DIR = Join-Path $dir 'pip'
+$env:PYTHONPYCACHEPREFIX = Join-Path $dir 'pyc'
+$env:CUDA_CACHE_PATH = Join-Path $dir 'cuda'
+git clone https://github.com/rendervous/HaloRT.git "$dir/HaloRT"
+git -C "$dir/HaloRT" checkout --detach d95833b6dac4a63879953488ff398a84b14c4869
+py -3.12 -m venv "$dir/env312"
+$py = "$dir/env312/Scripts/python.exe"
+& $py -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+& $py -m pip install numpy==2.5.4 einops==0.8.2 packaging==26.3
+```
+
+固定 1280×720 视口、6 区块视距、时间偏移 125 秒，云图 640×360。已有全部游戏资源时可以给 `stage.py` 加 `--offline`。不加 `--run` 只生成隔离源码。截图和时间戳写入 `evidence/halort/<模式>`，训练数据和权重保留在 `.dev/halo`。
+
+```powershell
+& $py tools/halort/stage.py capture --run
+& $py tools/halort/infer.py
+& $py tools/halort/stage.py replay --run
+& $py tools/halort/stage.py pt --run
+& $py tools/halort/adapt.py fitted
+& $py tools/halort/adapt.py multi
+& $py tools/halort/stage.py fitted --run
+& $py tools/halort/stage.py multi --run
+& $py tools/halort/stage.py renderer --run
+& $py tools/halort/score.py
+& $py tools/halort/stage.py pt --run --verify
+& $py tools/halort/score.py --verify
+& $py tools/halort/stage.py pt --run --deeper
+& $py tools/halort/score.py --deeper
+& $py tools/halort/stage.py reference --run
+& $py tools/halort/bench.py
+& $py tools/halort/padding.py
+```
+
+## 数据与测量边界
+
+- `capture` 的画面保留现有渲染，另一个计算通道输出原版网络所需的四个交互深度、光学厚度、各向异性、太阳可见性和反照率。用 2,000 米对应模型空间一个单位。低云反照率为 1，三个颜色通道共享一次推理。
+- `pt` 的 `.ptdata` 是唯一训练数据。前 12 个浮点数为八项特征和四项角度信息，最后四项是多次散射和、单次散射和、交互概率和多次散射平方和。采样数和种子在 `trace.json`。首次交互按游戏主光线的分段光学厚度条件采样。之后在 1024×1024×96 的半精度液态云密度场中用 delta tracking，按 OPAC 逆分布采样方向。下一次碰撞与太阳的连接混合光路方向和太阳方向的两个提议，仅光路方向继续。48 次碰撞截断、有限空间和体素插值都有偏差。独立随机种子只能帮助估计采样误差。
+- 路径采集时，屏幕仍显示普通游戏画面。`pt` 生成 512 spp 的训练和评估图。`--verify` 在逆光、正午、雨天和日出四个机位另用独立种子跑 4,096 spp。`--deeper` 在五个机位用 512 spp 检查 128 次散射的结果。用 `score.py --verify` 导出每单位入射光的条件散射值，再运行 `reference` 才能看到路径追踪参考合成。
+- `replay` 用原版权重。`fitted` 从同一原版权重开始，微调八输入的完整方向散射。`multi` 独立地从原版权重开始，额外输入散射角余弦、视线和光源方向的垂直分量及对数相函数，预测二次及以上散射，保留现有单次散射。两个模型均用 60 个训练视角和 16 个未参加梯度更新的评估视角。采用 AdamW、水平翻转、随机裁剪、论文的线性及对数 L1 组合，每步两个 256×256 裁剪，1,600 步。没有重做论文的环境光分支、随机材质或全规模训练。
+- `renderer` 的 `.pairs` 只供评估，提供现有渲染器的基准和混合方案中的单次散射。误差在大气、亮部压缩和色调映射前计算。归一化 L1 为所有绝对误差之和除以参考亮度总和。结果不代表最终截图的感知差异。
+- Vulkan 时间戳、PyTorch CUDA Events 和截图属于分开的实验。离线回放只在换机位时上传散射结果，未包含实时推理和跨接口同步。宽度对照用随机权重，只比较执行成本。局部补齐会改变边界上下文，需同时考虑误差。
