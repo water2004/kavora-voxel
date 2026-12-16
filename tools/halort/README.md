@@ -68,6 +68,16 @@ $py = "$dir/env312/Scripts/python.exe"
 
 `blind.csv` 为新机位，`original.csv` 为之前四个 640×360 云图机位。两组参考均为 4096 spp。比较同一物理量时请使用总方向光的 `*_nL1` 列。带 `_higher` 的列只和高阶参考比，`first` 只对应单次散射。`*_bias` 是相对总能量偏差。回放图片写入 `replay`。实验中 `angular` 在查看首轮盲测后追加，使用原有训练和验证划分。三组都没有在盲测集上更新权重。
 
+## 12 输入完整方向光的逐帧计时
+
+完成多天气训练后，在 Windows、CUDA 和 Vulkan 环境下运行 `& $py tools/halort/live.py --offline`。这项实验只修改隔离客户端的临时源码。它在六个固定视角用同一张 GPU 交替测量当前渲染和三个推理配置。测试期间暂时解除帧率限制，保留原有选项文件。数据写入 `.dev/halo/survey/live/<高度>`，可用 `--report` 重新汇总。
+
+每帧先在 Vulkan 生成 12 个半精度特征，提交并等待，映射回主机。独立的 PyTorch 进程用 CUDA Graph 推理，通过共享内存返回该帧结果，再由 Vulkan 合成。原型以同步方式执行，包含额外提交、读回、进程通信、上传和排队，尚未实现显存直接共享。正式模组不加载这个进程。
+
+- `current` 为原渲染，`full` 为训练评估采用的整图补齐，`local` 将额外的窗口补齐限制在注意力层，`half` 在 local 基础上将两个输入轴再各缩半。后两种配置会改变网络输出。
+- 每次切换后舍去前 12 帧和末尾 4 帧。默认每段 64 帧，每个机位依次运行 current、full、local、half、current、full。以 `interval_ms` 衡量客户端连续帧间隔。Vulkan 首尾时间戳 `gpu_frame_ms` 包括队列空闲和主机等待。
+- `halo_profile_ms`、`halo_infer_ms`、`halo_compose_ms` 分别是提取特征、跨接口推理和合成的 Vulkan 时间区间。`cuda_ms` 用 CUDA Events 记录网络及补齐、缩放和输出整理。`handoff_ms` 为逐帧用推理区间减去 CUDA 计算的差，包含传输和同步。各项百分位独立计算。
+
 ## 数据与测量边界
 
 - `capture` 的画面保留现有渲染，另一个计算通道输出原版网络所需的四个交互深度、光学厚度、各向异性、太阳可见性和反照率。用 2,000 米对应模型空间一个单位。低云反照率为 1，三个颜色通道共享一次推理。
