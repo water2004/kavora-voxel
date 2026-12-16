@@ -25,7 +25,7 @@ void addCirrus(vec3 ray,inout vec4 sky,inout float invDepth) {
     float amount = 1.-smoothstep(.24,.94,weather);
     if (amount<=0. || behind<.001) return;
 
-    float curve = max(1e-9,(1.-ray.y*ray.y)/(2.*6371000.));
+    float curve = cloudCurvature(ray.y);
     vec2 limits = cloudLimits(y,ray.y,curve,thickness,reach);
     float lengthInIce = limits.y-limits.x;
     if (lengthInIce<=0.) return;

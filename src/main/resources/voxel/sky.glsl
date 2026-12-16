@@ -79,37 +79,11 @@ float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footpr
     return tau+CLOUD_EXTINCTION*extra*smoothstep(0.,.053,light.y)*(1.-smoothstep(8.,14.,tau));
 }
 
-// Solve y(t) = y(0)+mu*t+curvature*t^2 for a bounded spherical deck.
-// Handle observers in, below or above the layer, including a tangent flight.
-vec2 cloudLimits(float y, float mu, float curvature, float thickness, float reach) {
-    vec2 delta = vec2(-y,thickness-y);
-    vec2 q = vec2(mu*mu)+4.*curvature*delta;
-    if (q.y<0. || (y>thickness && mu>=0.)) return vec2(0.);
-    vec2 roots = sqrt(max(vec2(0.),q));
-    float t0 = 0., t1 = 0.;
-    if (mu>=0.) {
-        vec2 t = 2.*delta/max(vec2(1e-7),mu+roots);
-        t0 = max(0.,t.x);
-        t1 = t.y;
-    } else {
-        t0 = max(0.,-2.*delta.y/(-mu+roots.y));
-        t1 = (-mu+roots.y)/(2.*curvature);
-        if (q.x>=0.) {
-            // At grazing incidence two intervals may intersect the shell.
-            // Keep both and let the density test discard the empty gap.
-            float again = (-mu+roots.x)/(2.*curvature);
-            if (y<0.) t0 = again;
-            else if (again>=reach) t1 = min(t1,2.*y/(-mu+roots.x));
-        }
-    }
-    return clamp(vec2(t0,t1),0.,reach);
-}
-
 vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
     meanDistance = 0.;
     vec3 air = skyAir(d,sun,rain);
     if (skyScale.x<0.) return vec4(air,1.);
-    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    float curvature = cloudCurvature(d.y);
     vec3 origin = cloudOrigin();
     vec2 threshold = cloudThreshold(rain);
     vec2 limits = cloudLimits(origin.y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);

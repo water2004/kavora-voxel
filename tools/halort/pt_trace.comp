@@ -2,7 +2,6 @@
 // textures, heuristic sky fill or learned source participates in these paths.
 #include "formation.glsl"
 #include "cloud_model.glsl"
-#include "pt_limits.glsl"
 #ifdef PT_ICE
 #include "ice_path.glsl"
 const bool isIce=true;
@@ -82,7 +81,7 @@ vec3 primary(vec3 d,float optical,float firstShell) {
 #endif
     vec3 origin = cloudOrigin();
     vec2 threshold = cloudThreshold(weather);
-    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    float curvature = cloudCurvature(d.y);
     vec2 limits = cloudLimits(origin.y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
     float shell = firstShell;
     while (shell-CLOUD_BIAS<limits.y) {
@@ -131,7 +130,7 @@ vec3 primary(vec3 d,float optical,float firstShell) {
     #else
     vec3 hit = cloudOrigin()+d*at;
     #endif
-    hit.y += at*at*max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    hit.y += at*at*cloudCurvature(d.y);
     return hit;
 }
 #endif
@@ -154,7 +153,7 @@ void main() {
     vec2 uv = (vec2(p)+.5)/vec2(size);
     vec3 d = viewRay(uv-jitterPixels.xy/vec2(screen));
     vec3 light = solar.y<-.07 ? -solar : solar;
-    float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    float curvature = cloudCurvature(d.y);
     vec2 limits = cloudLimits(cloudOrigin().y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
     float shell = firstCloudShell(limits.x);
     float S = 1.-exp(-tau);

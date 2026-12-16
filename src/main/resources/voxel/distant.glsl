@@ -223,7 +223,9 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
 
 // Continue the low-altitude part of the 124 m froxel integration over
 // long distances. Integrate a falling density profile along a linear ray.
-vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
+// A coverage fade represents extra aerial extinction. Even at zero
+// visibility it cannot expose the sky, a disc or a cloud behind the hit.
+vec3 aerialTerrain(vec3 Lout,vec3 ray,float meters,float fromHeight,float fade) {
 #ifndef SKY_BACKGROUND
     if (inEnd && meters>508.) {
         float h = fromHeight+.5*(meters+508.)*ray.y;
@@ -233,13 +235,13 @@ vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
         float mu = min(1.,dot(ray,solar));
         vec3 beam = directLight()*vec3(.47,.45,.84)*(.17*pow(1.2025-.9*mu,-1.5)
                   +.014*pow(1.6561-1.62*mu,-1.5));
-        return mix(.91*(sky+beam),Lout,exp(-tau));
+        Lout = mix(.91*(sky+beam),Lout,exp(-tau));
     }
 #endif
-    if (!terrestrial) return Lout;
+    if (!terrestrial) return fade>0. ? mix(Lout,environment(ray).rgb,fade) : Lout;
     vec3 a = airPerspective(Lout,ray,meters);
-    if (meters<=124.) return a;
-    float d = meters-124.;
+    if (meters<=124. && fade<=0.) return a;
+    float d = max(0.,meters-124.);
     float h0 = max(0.,fromHeight+124.*ray.y-64.);
     float h1 = max(0.,fromHeight+meters*ray.y-64.);
     float dh = abs(h0-h1)/132.;
@@ -247,13 +249,7 @@ vec3 aerialTerrain(vec3 Lout, vec3 ray, float meters, float fromHeight) {
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
     float transmission = exp(-mistScale.x*mass*(.00072+.0035*weather+.00065*dawn));
     vec3 source = skyAir(ray,solar,weather);
-    return mix(source,a,transmission);
-}
-
-vec3 boundaryLight(vec3 ray) {
-    if (!terrestrial) return environment(ray).rgb;
-    if (ray.y>=.001) return reflectedSky(ray,.0005);
-    return skyAir(ray,solar,weather);
+    return mix(source,a,transmission*(1.-fade));
 }
 
 // The coverage distance is measured in chunks. Use the same world-space
@@ -272,13 +268,19 @@ float knownBeyond(vec2 localXZ,vec2 dir) {
     return smoothstep(.5,3.85,margin);
 }
 
+// Hide the floor cut at the edge of the observed world over one vertical
+// section. An upward ray terminating on a tree or ridge is still occluded
+// even when there is no data on the far side of that surface.
+float coverageHaze(vec3 p,vec3 ray,float meters) {
+    float floorWeight = terrestrial ? smoothstep(0.,16.,-ray.y*meters) : 1.;
+    if (floorWeight<=0.) return 0.;
+    vec2 heading = ray.xz/max(length(ray.xz),.0001);
+    return floorWeight*(1.-knownBeyond(p.xz,heading));
+}
+
 float terrainFade(vec3 p, vec3 ray, float meters) {
     float horizontal = length(ray.xz);
-    vec2 heading = ray.xz/max(horizontal,.0001);
-    float valid = knownBeyond(p.xz,heading);
-    // Coverage is horizontal world distance. Scaling it by view angle
-    // exposes a straight chunk edge when looking down from high altitude.
-    float fade = 1.-valid;
+    float fade = coverageHaze(p,ray,meters);
     return max(fade,smoothstep(1550.,1920.,meters*horizontal));
 }
 
@@ -325,8 +327,8 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
     vec3 edge=paint*airDiffuse();
     vec3 front=(f*spec+.31*frame*edge*dielectric)*lab.ao+labEmission(lab,paint);
     float h=origin.y+float(originFrame.y);
-    vec3 lit=aerialTerrain(front,ray,glass.t,h)
-        +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h));
+    vec3 lit=aerialTerrain(front,ray,glass.t,h,0.)
+        +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h,0.));
     return mix(max(vec3(0.),lit),background,terrainFade(p,ray,glass.t));
 }
 
@@ -346,9 +348,8 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
             float f = waterFresnel(saturate(dot(far.n,-d)));
             surface = mix(surface,reflectedSky(reflect(d,far.n),.022+.022*weather),f);
         }
-        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y));
         float fade = terrainFade(p,d,far.t);
-        if (fade>.001) radiance=mix(radiance,boundaryLight(d),fade);
+        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y),fade);
         return glaze(glass,origin,d,radiance);
     }
     source = vec3(.08,.22,.95);

@@ -18,7 +18,7 @@ HaloRay iceProfile(vec3 ray,out vec4 angles) {
     }
     float t=depth[0];
     vec3 x=iceOrigin()+ray*t;
-    x.y+=max(1e-9,(1.-ray.y*ray.y)/(2.*6371000.))*t*t;
+    x.y+=cloudCurvature(ray.y)*t*t;
     float span=clamp((light.y<0. ? x.y : iceThickness-x.y)/max(.001,abs(light.y)),0.,CLOUD_RANGE);
     float tau=0.;
     for(int i=0;i<8;++i)

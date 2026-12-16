@@ -39,7 +39,7 @@ def launch(layer, env, counts, offline, dense=False):
     if ice:
         ice_field.install()
     if env:
-        replace(trace, '#include "pt_limits.glsl"', '#include "pt_limits.glsl"\n#include "environment_ray.glsl"')
+        replace(trace, '#include "cloud_model.glsl"', '#include "cloud_model.glsl"\n#include "environment_ray.glsl"')
         for path in (trace, SHADERS / "halo_profile.comp"):
             replace(path, "viewRay(uv-jitterPixels.xy/vec2(screen))", "environmentRay(p,size)")
     count = SAMPLES//per_batch*stripes

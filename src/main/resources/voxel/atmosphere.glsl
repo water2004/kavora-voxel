@@ -80,10 +80,6 @@ vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
     return disc*smoothstep(limit-.004,limit+.004,d.y);
 }
 
-vec3 fastSky(vec3 d, vec3 sun, float rain) {
-    return skyAir(d,sun,rain)+skyDiscs(d,sun,rain);
-}
-
 // Integral of the triangular ozone density profile from sea level to h.
 float ozoneColumn(float h) {
     float q = clamp(h-25.,-15.,15.);

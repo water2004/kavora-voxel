@@ -98,9 +98,6 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                     'vec4 target;\n#include "cloud_ray.glsl"')
         if mode == "pt":
             shutil.copy2(HERE / "pt_field.comp", SHADERS)
-            sky = (SHADERS / "sky.glsl").read_text(encoding="utf8")
-            (SHADERS / "pt_limits.glsl").write_text(
-                sky[sky.index("vec2 cloudLimits("):sky.index("vec4 cloudySky(")], encoding="utf8")
             src = (HERE / "pt_trace.comp").read_text(encoding="utf8")
             if survey:
                 src = f"#define PT_GROUP\n#define PT_STRIPES {stripes}\n" + src

@@ -16,7 +16,7 @@ HaloRay profile(vec3 ray,out vec4 angles) {
     angles=vec4(0.);
     HaloRay empty = HaloRay(vec4(0.),vec4(0.));
     vec3 origin = cloudOrigin();
-    float curvature = max(1e-9,(1.-ray.y*ray.y)/(2.*6371000.));
+    float curvature = cloudCurvature(ray.y);
     vec2 limits = cloudLimits(origin.y,ray.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
     if (limits.y <= limits.x || skyScale.x < 0.) return empty;
     vec2 threshold = cloudThreshold(weather);

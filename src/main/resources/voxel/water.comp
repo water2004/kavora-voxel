@@ -386,12 +386,8 @@ void main() {
     float horizontal = length(pos.xz);
     float edge = smoothstep(terrestrial ? .64 : .81,.96,horizontal/max(48.,deltaFar.w));
     if (!immersed && !openSky && !(throughPane && !water && opaqueZ<=0.)) {
-        hdr = aerialTerrain(hdr,ray,dist,positionTime.y);
-        if (edge>0.) {
-            vec2 heading = pos.xz/max(.1,horizontal);
-            float known = knownBeyond(eye.xz+pos.xz,heading);
-            if (known<.999) hdr = mix(hdr,boundaryLight(ray),edge*(1.-known));
-        }
+        float fade = edge>0. ? edge*coverageHaze(eye+pos,ray,dist) : 0.;
+        hdr = aerialTerrain(hdr,ray,dist,positionTime.y,fade);
     }
     vec3 tr = immersed ? exp(-WATER_EXTINCTION*dist) : vec3(mist.a);
     vec3 transmitted = (hdr*tr+mist.rgb)*transmissionToEye;

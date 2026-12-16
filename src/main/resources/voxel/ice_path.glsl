@@ -7,7 +7,7 @@ vec3 iceOrigin() { return vec3(0.,positionTime.y-(63.+8181.-.5*iceThickness),0.)
 float iceIntervals(vec3 ray, out vec4 bins[12], out int count) {
     count=0;
     float y=iceOrigin().y;
-    float curve=max(1e-9,(1.-ray.y*ray.y)/(2.*6371000.));
+    float curve=cloudCurvature(ray.y);
     vec2 limits=cloudLimits(y,ray.y,curve,iceThickness,CLOUD_RANGE);
     float ds=(limits.y-limits.x)/12.;
     if(ds<=0.) return 0.;
