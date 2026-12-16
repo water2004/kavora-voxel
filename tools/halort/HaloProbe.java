@@ -102,10 +102,13 @@ final class HaloProbe {
             if (pending != null) {
                 idle();
                 vmaInvalidateAllocation(gpu.vma(), host, 0, size);
-                try (var file = FileChannel.open(pending, CREATE, WRITE, TRUNCATE_EXISTING)) {
+                Path part = pending.resolveSibling(pending.getFileName() + ".part");
+                try (var file = FileChannel.open(part, CREATE, WRITE, TRUNCATE_EXISTING)) {
                     data.clear();
                     while (data.hasRemaining()) file.write(data);
                 }
+                Files.move(part, pending, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 pending = null;
             }
             String next = System.getProperty("voxel.scene", "warmup");

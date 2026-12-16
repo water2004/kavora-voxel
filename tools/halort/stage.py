@@ -46,7 +46,7 @@ def training_views():
     return views
 
 
-def prepare(mode, spp=32, depth=48):
+def prepare(mode, spp=32, depth=48, survey=False):
     if (WORK / "src").resolve() != ROOT / ".dev/halo/project/src":
         raise RuntimeError("Refusing to overwrite redirected experiment sources")
     WORK.mkdir(parents=True, exist_ok=True)
@@ -69,12 +69,13 @@ def prepare(mode, spp=32, depth=48):
         halo = null;""")
     if mode in ("capture", "renderer", "pt"):
         shutil.copy2(HERE / "halo_profile.comp", SHADERS)
-        if mode in ("renderer", "pt"):
+        if mode in ("renderer", "pt") and not survey:
             scenes = WORK / "src/testmod/java/dev/voxel/test/Scene.java"
             replace(scenes, "enum Scene {", "enum Scene {\n    " + "\n    ".join(training_views()))
             wet = ", ".join(f"FIT{i}" for i in [33, 34, 35, *range(48, 60)])
             replace(scenes, "case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,",
                     f"case {wet}, PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,")
+        if mode in ("renderer", "pt"):
             flags = "#define HALO_RENDERER\n" if mode == "renderer" else ""
             replace(SHADERS / "halo_profile.comp", '#include "sky.glsl"',
                     flags + '#define HALO_TRAINING\n#include "sky.glsl"')
@@ -84,6 +85,8 @@ def prepare(mode, spp=32, depth=48):
             (SHADERS / "pt_limits.glsl").write_text(
                 sky[sky.index("vec2 cloudLimits("):sky.index("vec4 cloudySky(")], encoding="utf8")
             src = (HERE / "pt_trace.comp").read_text(encoding="utf8")
+            if survey:
+                src = "#define PT_GROUP\n" + src
             (SHADERS / "pt_trace.comp").write_text(
                 f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
             replace(java, "kernels.descriptors(s,101);",
@@ -104,6 +107,9 @@ def prepare(mode, spp=32, depth=48):
                         }
                     }
                     case VOLUME -> {""")
+            if survey:
+                replace(java, "                            kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);",
+                        "                            kernels.run(cmd,pass,sets,8*((width+1)/2),8*((height+1)/2));")
             return
         replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, HALO_PROFILE, VOLUME,")
         replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {

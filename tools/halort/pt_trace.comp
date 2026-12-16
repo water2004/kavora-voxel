@@ -55,7 +55,17 @@ bool collide(inout vec3 p,vec3 d) {
 
 // The primary ray samples the exact piecewise-constant optical intervals
 // of the game, conditioned on a collision. Secondary rays use the 3D grid.
+#ifdef PT_GROUP
+const int maxIntervals = 2+int(ceil(log2(1.+CLOUD_RANGE/CLOUD_BIAS)/CLOUD_STEP));
+shared vec4 intervals[maxIntervals];
+shared int intervalCount;
+shared vec4 contributions[64];
+void buildPrimary(vec3 d,float firstShell) {
+    float total = 0.;
+    intervalCount = 0;
+#else
 vec3 primary(vec3 d,float optical,float firstShell) {
+#endif
     vec3 origin = cloudOrigin();
     vec2 threshold = cloudThreshold(weather);
     float curvature = max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
@@ -72,6 +82,11 @@ vec3 primary(vec3 d,float optical,float firstShell) {
         float rho = cloudCell(p,d,ds,threshold,footprint);
         if (rho<.00002) continue;
         float mass = ds*CLOUD_EXTINCTION*rho;
+#ifdef PT_GROUP
+        intervals[intervalCount++] = vec4(total,total+mass,a,ds/mass);
+        total += mass;
+        if (total>20.) break;
+#else
         if (optical <= mass) {
             float at = a+ds*optical/mass;
             vec3 hit = origin+at*d;
@@ -79,12 +94,36 @@ vec3 primary(vec3 d,float optical,float firstShell) {
             return hit;
         }
         optical -= mass;
+#endif
     }
+#ifndef PT_GROUP
     return vec3(0.,-1.,0.);
+#endif
 }
 
+#ifdef PT_GROUP
+vec3 primary(vec3 d,float optical,float firstShell) {
+    int low=0, high=intervalCount;
+    while (low<high) {
+        int mid = (low+high)/2;
+        if (intervals[mid].y < optical) low=mid+1;
+        else high=mid;
+    }
+    if (low==intervalCount) return vec3(0.,-1.,0.);
+    vec4 bin = intervals[low];
+    float at = bin.z + (optical-bin.x)*bin.w;
+    vec3 hit = cloudOrigin()+d*at;
+    hit.y += at*at*max(1e-9,(1.-d.y*d.y)/(2.*6371000.));
+    return hit;
+}
+#endif
+
 void main() {
+#ifdef PT_GROUP
+    ivec2 p = ivec2(gl_WorkGroupID.xy);
+#else
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+#endif
     ivec2 size = imageSize(volumeImage);
     if (any(greaterThanEqual(p,size))) return;
     int index = p.y*size.x+p.x;
@@ -97,9 +136,20 @@ void main() {
     vec2 limits = cloudLimits(cloudOrigin().y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
     float shell = firstCloudShell(limits.x);
     float S = 1.-exp(-tau);
+#ifdef PT_GROUP
+    // One workgroup per pixel. Reuse the exact primary extinction
+    // intervals across all conditional paths, never the scattering paths.
+    int lane = int(gl_LocalInvocationIndex);
+    if (lane == 0) buildPrimary(d,shell);
+    barrier();
+    vec4 sum = vec4(0.);
+    rng = (64u*uint(index)+uint(lane)) ^ (iteration*0x9e3779b9u) ^ seed;
+    for (int sampleIndex = lane; sampleIndex < PT_SPP; sampleIndex+=64) {
+#else
     vec4 sum = iteration == 0u ? vec4(0.) : pixels[index].integral;
     rng = uint(index) ^ (iteration*0x9e3779b9u) ^ seed;
     for (int sampleIndex = 0; sampleIndex < PT_SPP; ++sampleIndex) {
+#endif
         float u = (float(sampleIndex)+uniform01())/float(PT_SPP);
         vec3 x = primary(d,-log(max(1.-S*u,1e-8)),shell);
         if (x.y<0.) continue;
@@ -133,6 +183,17 @@ void main() {
         }
         sum += vec4(L*S,0.,L.x*L.x*S*S);
     }
+#ifdef PT_GROUP
+    contributions[lane] = sum;
+    barrier();
+    for (int i=32;i>0;i/=2) {
+        if (lane<i) contributions[lane] += contributions[lane+i];
+        barrier();
+    }
+    if (lane!=0) return;
+    sum = contributions[0];
+    if (iteration!=0u) sum += pixels[index].integral;
+#endif
     sum.z = S;
     pixels[index].integral = sum;
 }
