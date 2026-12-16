@@ -43,13 +43,11 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     return blend*vec2(extinct,mist*(.28+.72*beam));
 }
 
-// One visible sample in a 2x2 footprint requests background radiance.
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,imageSize(volumeImage)))) return;
     vec2 uv = (vec2(p)+.5)/vec2(imageSize(volumeImage));
-    vec4 depths = textureGather(solidDepth,(vec2(p)*2.+1.)/vec2(screen),0);
-    if (all(greaterThan(depths,vec4(0.)))) {
+    if (!visibleCloudRay(p,imageSize(volumeImage))) {
         imageStore(volumeImage,p,vec4(0.));
         imageStore(lightImage,p,vec4(0.));
         return;

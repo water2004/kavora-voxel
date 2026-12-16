@@ -19,8 +19,7 @@ void main() {
         imageStore(environmentImage,p,vec4(voidSky(dir,.015,false),1.));
         return;
     }
-    float theta = uv.y*(.4+.6*uv.y)*1.5707963;
-    vec3 d = vec3(cos(phi)*cos(theta),sin(theta),sin(phi)*cos(theta));
+    vec3 d=environmentRay(p,ivec2(res));
     float invDepth;
     vec4 sky = layeredSky(d,true,invDepth);
     float visibility = sky.a*stellarVisibility(d);

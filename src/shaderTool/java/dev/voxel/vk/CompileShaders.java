@@ -12,7 +12,14 @@ public final class CompileShaders {
         Path output = Files.createDirectories(Path.of(args[1]));
         var kernels = new HashSet<Path>();
         try (var compiler = new ShaderCompiler()) {
+            for (var op : CloudModel.Op.values()) {
+                String name=op.shader();
+                Path target=output.resolve("inference_"+name+".spv");
+                if(kernels.add(target)) Files.write(target,compiler.compile(name+".comp",Pass.inference(source,name),
+                        org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader));
+            }
             for (Pass pass : Pass.ORDER) {
+                if (pass.inference()) continue;
                 if (pass == Pass.SURFACES) {
                     for (String file : new String[]{"surface.vert","surface.frag"}) {
                         var code = compiler.compile(file, Files.readString(source.resolve(file))

@@ -13,8 +13,9 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Device-only pipeline construction. No command pools, uploads, UI or game state on this thread. */
 public final class PipelineJob implements AutoCloseable {
-    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab) {
+    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, CloudPipelines clouds) {
         void destroy() {
+            if (clouds != null) clouds.destroy();
             if (lab != null) lab.destroy();
             if (terrain != null) terrain.destroy();
             kernels.destroy();
@@ -31,7 +32,10 @@ public final class PipelineJob implements AutoCloseable {
 
     public PipelineJob(GpuDevice gpu, boolean terrain) {
         VkDevice device = ((VulkanDevice)((DeviceAccess)gpu).voxel$backend()).vkDevice();
-        total = Pass.ORDER.length - 1 + (terrain ? 2 : 0);
+        boolean matrices=device.getCapabilities().VK_KHR_cooperative_matrix;
+        int count=0;
+        for(Pass pass:Pass.ORDER) if(pass.compute(matrices)) count++;
+        total = count + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
         progress = new Progress(0, total, "");
         result = CompletableFuture.supplyAsync(() -> build(device, terrain),
                 task -> Thread.ofPlatform().daemon().name("Kavora Voxel pipeline compiler").start(task));
@@ -45,9 +49,11 @@ public final class PipelineJob implements AutoCloseable {
 
     private Ready build(VkDevice device, boolean terrain) {
         ComputeKernels kernels = null;
+        CloudPipelines clouds = null;
         SurfaceRaster plain = null, lab = null;
         try {
-            kernels = new ComputeKernels(device, null, null, this::advance);
+            clouds = CloudPipelines.prepare(device,this::advance);
+            kernels = new ComputeKernels(device, null, null, clouds != null, this::advance);
             if (terrain) {
                 advance("terrain");
                 plain = new SurfaceRaster(device, false);
@@ -56,8 +62,9 @@ public final class PipelineJob implements AutoCloseable {
             }
             progress = new Progress(total, total, "");
             LOG.info("Prepared {} Vulkan pipelines in {} ms", total, (System.nanoTime()-started)/1_000_000);
-            return new Ready(kernels, plain, lab);
+            return new Ready(kernels, plain, lab, clouds);
         } catch (Throwable error) {
+            if (clouds != null) clouds.destroy();
             if (lab != null) lab.destroy();
             if (plain != null) plain.destroy();
             if (kernels != null) kernels.destroy();

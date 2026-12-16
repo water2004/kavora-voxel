@@ -44,6 +44,13 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
 
 #include "cloud_response.glsl"
 
+// A ray is needed if any pixel in its footprint can see background.
+bool visibleCloudRay(ivec2 p,ivec2 extent) {
+    if(all(equal(extent,screen))) return texelFetch(solidDepth,p,0).r<=0.;
+    vec4 depths=textureGather(solidDepth,(vec2(p)*2.+1.)/vec2(screen),0);
+    return any(lessThanEqual(depths,vec4(0.)));
+}
+
 // Six growing intervals resolve the optical skin of the local cloud.
 // Beyond it, use the same macro volume with a softer reconstruction.
 float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footprint) {
@@ -70,20 +77,6 @@ float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footpr
         a = b;
     }
     return tau+CLOUD_EXTINCTION*extra*smoothstep(0.,.053,light.y)*(1.-smoothstep(8.,14.,tau));
-}
-
-// As in Kavora, query the optical length ahead of the interaction
-// along the view direction, independently of the distance to the light.
-float inwardDepth(vec3 p,vec3 ray,vec2 threshold) {
-    float height = ray.y>=0. ? CLOUD_EXTENT-p.y : p.y;
-    float span = min(height/max(abs(ray.y),.0001),CLOUD_EXTENT/max(.5,abs(ray.y)));
-    float stepSize = span/9.;
-    float sum = 0.;
-    for (int i=0;i<3;i++) {
-        float t = float(i)+.5;
-        sum += 2.*t*cloudDensity(p+ray*(t*t*stepSize),threshold,0.);
-    }
-    return stepSize*sum*CLOUD_EXTINCTION;
 }
 
 // Solve y(t) = y(0)+mu*t+curvature*t^2 for a bounded spherical deck.
@@ -124,7 +117,11 @@ vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
 
     vec3 lightDir = sun.y < -0.07 ? -sun : sun;
     float c = clamp(dot(d, lightDir), -1.0, 1.0);
-    CloudAngle angle = cloudAngle(c,d.y,false);
+#ifdef CLOUD_PREDICTION
+    vec2 source=predictedSource(0);
+#else
+    float phase = phaseLookup(c,false,true);
+#endif
     vec3 baseLight = airLight(7);
     vec3 topLight = airLight(8);
     vec3 upper = airLight(4);
@@ -156,10 +153,12 @@ vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
         vec2 column;
         float rho = cloudCell(p,d,ds,threshold,footprint,column);
         if (rho<.00002) continue;
-        float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
         vec3 beam = mix(baseLight,topLight,clamp(p.y/CLOUD_EXTENT,0.,1.));
-        float inward = inwardDepth(p,d,threshold);
-        vec3 scatter = cloudSource(p.xz,p.y/CLOUD_EXTENT,column,tau,inward,angle,false,upper,beam);
+#ifndef CLOUD_PREDICTION
+        float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
+        vec2 source=twoStream(column,tau,phase,d.y,false);
+#endif
+        vec3 scatter=cloudSource(column,false,upper,beam,source);
         float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
         radiance += tr*alpha*scatter;
         dist += tr*alpha*t;
@@ -179,6 +178,8 @@ vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
     vec3 color = mix(air,radiance+tr*air,visibility)-air*shade*(1.-clear);
     return vec4(color,clear);
 }
+
+#include "environment_ray.glsl"
 
 vec4 environment(vec3 d) {
     if (inNether) return vec4(0.);

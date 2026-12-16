@@ -1,0 +1,54 @@
+#include "sky.glsl"
+
+// Follow unjittered rays over the full view. The network needs the cloud
+// field behind silhouettes for its convolutions and attention windows.
+layout(std430,binding=100) buffer Features { uint layerMask; uint values[]; };
+#include "cloud_ray.glsl"
+
+bool encodeRay(ivec2 p,int layer) {
+#ifdef CLOUD_MAP
+    ivec2 size=imageSize(environmentImage);
+#else
+    ivec2 size=imageSize(volumeImage);
+#endif
+    if(any(greaterThanEqual(p,size))) return false;
+#ifdef CLOUD_MAP
+    vec3 ray=environmentRay(p,size);
+#else
+    vec2 uv=(vec2(p)+.5)/vec2(size);
+    vec3 ray=viewRay(uv-jitterPixels.xy/vec2(screen));
+#endif
+    vec4 angles;
+    HaloRay hit;
+    if(layer==0) hit=profile(ray,angles);
+    else hit=iceProfile(ray,angles);
+    vec4 q=hit.depth/2000.;
+    vec4 depth=vec4(log(1.+.2*q.x),sqrt(sqrt(max(q.yzw-q.xyz,vec3(0.)))));
+    vec4 medium=hit.medium;
+    if(medium.x<=0.) angles=vec4(0.);
+    medium.x=1.-exp(-.2*medium.x);
+    int i=6*((p.y+layer*size.y)*size.x+p.x);
+    values[i]=packHalf2x16(depth.xy);
+    values[i+1]=packHalf2x16(depth.zw);
+    values[i+2]=packHalf2x16(medium.xy);
+    values[i+3]=packHalf2x16(medium.zw);
+    values[i+4]=packHalf2x16(angles.xy);
+    values[i+5]=packHalf2x16(angles.zw);
+    if (medium.x<=0.) return false;
+#ifndef CLOUD_MAP
+    // Never crop the U-Net input at silhouettes. The depth test only
+    // decides whether an entire layer can safely skip inference.
+    if(!visibleCloudRay(p,size)) return false;
+#endif
+    return true;
+}
+
+shared uint visible;
+void main() {
+    if(gl_LocalInvocationIndex==0u) visible=0u;
+    barrier();
+    uint layer=gl_WorkGroupID.z;
+    if(encodeRay(ivec2(gl_GlobalInvocationID.xy),int(layer))) atomicOr(visible,1u);
+    barrier();
+    if(gl_LocalInvocationIndex==0u && visible!=0u) atomicOr(layerMask,1u<<layer);
+}

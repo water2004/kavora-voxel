@@ -11,7 +11,7 @@
 // No camera highlights or secondary reflected images appear in screen hits.
 void main() {
     ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(tile,imageSize(volumeImage)))) return;
+    if (any(greaterThanEqual(tile,(screen+1)/2))) return;
     ivec2 p = tile*2;
     float z = texelFetch(solidDepth,p,0).r;
     float r = texelFetch(lightTex,p,0).a;

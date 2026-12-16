@@ -59,11 +59,17 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     if mode == "baseline":
         return
     java = VK / "HybridCompute.java"
+    # The offline probe owns bindings 100..103. Skip real-time inference
+    # while tracing and keep the visible game on its analytic path.
+    replace(java, "int step=settings.on(Option.FULL_CLOUDS) ? 1 : 2;", "int step=2;")
+    replace(java, "boolean detail=daylight && settings.on(Option.CLOUDS) && settings.on(Option.CLOUD_RENDERING);",
+            "boolean detail=false;")
+    replace(java, "case CLOUD_COMPOSE, VOLUME -> {", "case CLOUD_COMPOSE -> {}\n                    case VOLUME -> {")
     shutil.copy2(HERE / "HaloProbe.java", VK)
     replace(java, "private GpuProfile profile;", "private GpuProfile profile;\n    private HaloProbe halo;")
     replace(java, "releaseImages();\n        int hdr", "releaseImages();\n        halo = new HaloProbe(device,s,w,h);\n        int hdr")
     replace(java, "int bytes = copyWorld(cmd, stack);", "halo.begin(cmd,stack);\n            int bytes = copyWorld(cmd, stack);")
-    replace(java, "kernels.descriptors(s,100);", "kernels.descriptors(s,101);\n        halo.bind(sets.get(100),s);")
+    replace(java, "kernels.descriptors(s,CloudPipelines.ARENA+1);", "kernels.descriptors(s,101);\n        halo.bind(sets.get(100),s);")
     replace(java, "private void releaseImages() {", """private void releaseImages() {
         if (halo != null) halo.release(encoder);
         halo = null;""")
@@ -76,9 +82,20 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
             replace(scenes, "case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,",
                     f"case {wet}, PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,")
         if mode in ("renderer", "pt"):
-            flags = "#define HALO_RENDERER\n" if mode == "renderer" else ""
             replace(SHADERS / "halo_profile.comp", '#include "sky.glsl"',
-                    flags + '#define HALO_TRAINING\n#include "sky.glsl"')
+                    '#define HALO_TRAINING\n#include "sky.glsl"')
+        if mode == "renderer":
+            replace(SHADERS / "cloud_ray.glsl", "accum += dtau;\n                if (accum > 20.)",
+                    """float sun = cloudBeamDepth(p,rho,light,threshold,footprint);
+                float phase = phaseLookup(c,false,true);
+                float firstOrder = phase*exp(-sun);
+                float higher = twoStream(column,sun,phase,ray.y,false).x-firstOrder;
+                float weight = exp(-accum)*(1.-exp(-dtau));
+                target += weight*vec4(higher,firstOrder,1.,t);
+                accum += dtau;
+                if (accum > 20.)""")
+            replace(SHADERS / "cloud_features.comp", '#include "cloud_ray.glsl"',
+                    'vec4 target;\n#include "cloud_ray.glsl"')
         if mode == "pt":
             shutil.copy2(HERE / "pt_field.comp", SHADERS)
             sky = (SHADERS / "sky.glsl").read_text(encoding="utf8")
@@ -93,7 +110,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                     "kernels.descriptors(s,104);\n        halo.bindPhase(sets.get(103),s);")
             replace(java, "halo = new HaloProbe(device,s,w,h);", """halo = new HaloProbe(device,s,w,h);
         create(cmd, s, 101, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
-            replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
+            replace(VK / "Pass.java", "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
             replace(java, "case VOLUME -> {", """case PT_FIELD -> {
                         if (daylight && halo.first()) kernels.run(cmd,pass,sets,1024,1024,96);
                     }
@@ -112,7 +129,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                         "                            kernels.run(cmd,pass,sets,8*((width+1)/2),"
                         f"8*Math.ceilDiv((height+1)/2,{stripes}));")
             return
-        replace(VK / "Pass.java", "INTEGRATE, VOLUME,", "INTEGRATE, HALO_PROFILE, VOLUME,")
+        replace(VK / "Pass.java", "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, HALO_PROFILE, VOLUME,")
         replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {
                         if (daylight) {
                             kernels.run(cmd, pass, sets, (width+1)/2, (height+1)/2);
@@ -131,18 +148,12 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
 #else
         float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
 #endif""")
-    replace(SHADERS / "sky.glsl", "float inward = inwardDepth(p,d,threshold);",
-            """#ifdef HALO_REPLAY
-        float inward = 0.;
-#else
-        float inward = inwardDepth(p,d,threshold);
+    first_order = "phase*exp(-tau)+" if mode == "multi" else ""
+    replace(SHADERS / "sky.glsl", "vec2 source=twoStream(column,tau,phase,d.y,false);",
+            f"""vec2 source=twoStream(column,tau,phase,d.y,false);
+#ifdef HALO_REPLAY
+        source.x={first_order}haloResponse();
 #endif""")
-    first_order = "angle.phase*exp(-tau)+" if mode == "multi" else ""
-    replace(SHADERS / "cloud_response.glsl", "return mix(ground,upper,sky)+beam*(solarSource/(1.+.065*solarSource));",
-            f"""#ifdef HALO_REPLAY
-    if (!ice) solarSource = {first_order}haloResponse();
-#endif
-    return mix(ground,upper,sky)+beam*(solarSource/(1.+.065*solarSource));""")
 
 
 def run(mode, verification=False, offline=False, deeper=False):

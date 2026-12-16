@@ -14,6 +14,7 @@ public enum Option {
 
     TAA(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE),
     LAB_PBR(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE, true),
+    FULL_CLOUDS(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
     FULL_SKY(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
     SHADOW_TEXELS(Page.QUALITY, 8, 2, 16, 1, Unit.PX),
     PARTICLES(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE),
@@ -27,6 +28,7 @@ public enum Option {
     EMISSIVE(Page.LIGHT, 100, 0, 250, 5, Unit.PCT),
     GLASS_TINT(Page.LIGHT, 100, 0, 150, 5, Unit.PCT),
     CLOUDS(Page.SKY, 1, 0, 1, 1, Unit.TOGGLE),
+    CLOUD_RENDERING(Page.SKY, 1, 0, 1, 1, Unit.TOGGLE),
     COVER(Page.SKY, 100, 0, 200, 5, Unit.PCT),
     CLOUD_SHADOW(Page.SKY, 100, 0, 100, 5, Unit.PCT),
     GALAXY(Page.SKY, 100, 0, 300, 5, Unit.PCT),
@@ -88,6 +90,7 @@ public enum Option {
     }
 
     public Component format(int value) {
+        if(this==CLOUD_RENDERING) return Component.translatable(value==0 ? "kv.cloud.standard" : "kv.cloud.detailed");
         return switch (unit) {
             case TOGGLE -> Component.translatable(value == 0 ? "options.off" : "options.on");
             case PCT -> Component.literal(value + "%");
@@ -119,7 +122,7 @@ public enum Option {
     public boolean available(Settings value) {
         return switch (this) {
             case MODEL_DETAIL -> value.on(HORIZON) && value.on(MODELS);
-            case COVER, CLOUD_SHADOW -> value.on(CLOUDS);
+            case FULL_CLOUDS, COVER, CLOUD_SHADOW, CLOUD_RENDERING -> value.on(CLOUDS);
             case SHAFTS -> value.get(FOG) > 0;
             default -> true;
         };

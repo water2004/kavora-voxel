@@ -33,11 +33,11 @@ final class ComputeKernels {
     private final String[] sources = new String[Pass.ORDER.length];
 
     ComputeKernels(VkDevice device, Path directory, ComputeKernels previous,
-                   java.util.function.Consumer<String> stage) throws IOException {
+                   boolean prediction, java.util.function.Consumer<String> stage) throws IOException {
         this.device = device;
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                if (pass == Pass.SURFACES) continue; // Vulkan graphics pipeline
+                if (!pass.compute(prediction)) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 byte[] code;
@@ -62,7 +62,7 @@ final class ComputeKernels {
         // encoder retires the replaced objects once in-flight commands finish.
         if (previous != null) {
             for (int i = 0; i < pipelines.length; i++) {
-                if (pipelines[i] != 0 || i == Pass.SURFACES.ordinal()) continue;
+                if (pipelines[i] != 0 || previous.pipelines[i]==0) continue;
                 pipelines[i] = previous.pipelines[i];
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];

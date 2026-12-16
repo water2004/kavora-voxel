@@ -42,6 +42,10 @@ final class ShaderOptionWidget extends AbstractWidget {
     void refresh(Settings draft) {
         active = option.available(draft);
         number = draft.get(option);
+        if (option==Option.CLOUD_RENDERING && !dev.voxel.HybridRenderer.INSTANCE.cloudInferenceAvailable()) {
+            active=false;
+            number=0;
+        }
         value = option.format(number);
     }
 
@@ -52,7 +56,7 @@ final class ShaderOptionWidget extends AbstractWidget {
             IrisWidgets.drawSlider(gui, font, value, getX(), getY(), width, height, isFocused(), dragging, position);
         } else {
             IrisWidgets.drawOption(gui, font, getMessage(), value, getX(), getY(), width, height,
-                    isHoveredOrFocused(), active, number != Settings.saved().get(option), position);
+                    isHoveredOrFocused(), active, active && number != Settings.saved().get(option), position);
         }
     }
 

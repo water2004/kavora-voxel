@@ -8,8 +8,12 @@ void main() {
     vec3 uv = (vec3(index)+.5)/vec3(imageSize(mediumGrid));
     vec2 q = 2.*uv.xy-1.;
     vec2 xz = q*(8192.+(CLOUD_RANGE-8192.)*abs(q));
+#ifdef PT_ICE
+    float rho = iceDensity(xz,0.)*(1.-smoothstep(.24,.94,weather));
+#else
     float y = CLOUD_EXTENT*uv.z;
     vec3 p = vec3(xz.x,y,xz.y);
     float rho = cloudDensity(p,cloudThreshold(weather),0.);
+#endif
     imageStore(mediumGrid,index,vec4(clamp(rho,0.,1.)));
 }

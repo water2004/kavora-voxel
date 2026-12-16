@@ -52,30 +52,16 @@ final class CloudFields {
         }
     }
 
-    // Two FP32 banks, each bias-first and input-major. Align each bank
-    // to a vec4 before appending the six binary16 OPAC phase rows.
-    private static final int BANK = (17*96 + 3*97*96 + 97)*4;
-    private static final int STRIDE = (BANK+15)&~15;
-    static final int NETWORK_BYTES = 2*STRIDE + 6*512*2;
+    static final int PHASE_BYTES = 6*512*2;
 
-    static void uploadNetwork(VulkanCommandEncoder encoder, VkCommandBuffer cmd, long buffer, long offset)
+    static void uploadPhase(VulkanCommandEncoder encoder, VkCommandBuffer cmd, long buffer, long offset)
             throws IOException {
-        var data = MemoryUtil.memAlloc(NETWORK_BYTES);
+        var data = MemoryUtil.memAlloc(PHASE_BYTES);
         try (var stack = MemoryStack.stackPush()) {
-            try (var in = CloudFields.class.getResourceAsStream("/sky/clouds/cloud_neural_lighting.bin")) {
-                if (in == null) throw new IOException("Missing cloud lighting weights");
-                for (int i=0;i<2;i++) {
-                    byte[] bank = in.readNBytes(BANK);
-                    if (bank.length!=BANK) throw new IOException("Truncated cloud network");
-                    data.position(i*STRIDE).put(bank);
-                    while ((data.position()&15)!=0) data.putFloat(0);
-                }
-                if (in.read()!=-1) throw new IOException("Unexpected cloud network size");
-            }
-            data.put(read("phase",6*512*2));
+            data.put(read("phase",PHASE_BYTES));
             var src = encoder.transientMemory().uploadStaging(data.flip(),4,GpuBuffer.USAGE_COPY_SRC);
             var copy = org.lwjgl.vulkan.VkBufferCopy.calloc(1,stack);
-            copy.srcOffset(src.offset()).dstOffset(offset).size(NETWORK_BYTES);
+            copy.srcOffset(src.offset()).dstOffset(offset).size(PHASE_BYTES);
             vkCmdCopyBuffer(cmd,((VulkanGpuBuffer)src.buffer()).vkBuffer(),buffer,copy);
         } finally {
             MemoryUtil.memFree(data);

@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import torch
+import joint
 
 from adapt import compress, examples, student
 from survey import DATA, SAMPLES
@@ -30,6 +31,8 @@ def paths(data, split):
 
 
 def prepare_data(files, mode):
+    if mode == "joint":
+        return joint.prepare(files)
     # Keep the actual target and interaction probability in FP32. One
     # resident tensor avoids decoding maps or running IO in the training loop.
     data = None
@@ -50,10 +53,14 @@ def prepare_data(files, mode):
 
 
 def errors(net, images):
-    x, truth, interaction = images[:, :-2], images[:, -2:-1], images[:, -1:]
-    prediction = net(x.contiguous(memory_format=torch.channels_last)).float() * interaction
+    if images.shape[1] == 16:
+        prediction, truth, interaction, boundary, _ = joint.metrics(net, images)
+    else:
+        x, truth, interaction = images[:, :-2], images[:, -2:-1], images[:, -1:]
+        prediction = net(x.contiguous(memory_format=torch.channels_last)).float() * interaction
+        boundary = 0.
     linear = (prediction-truth).abs()
-    error = .6*linear + .4*(compress(prediction)-compress(truth)).abs()
+    error = .6*linear + .4*(compress(prediction)-compress(truth)).abs() + .25*boundary
     return error.sum(), interaction.sum(), prediction, truth
 
 
@@ -126,10 +133,14 @@ def train(args, mode):
     data = args.folder.resolve()
     dest = data / mode
     dest.mkdir(exist_ok=True)
-    files = paths(data, "train")
-    validation = paths(data, "valid")
+    select = (lambda split: joint.inputs(paths,data,split)) if mode=="joint" else (lambda split: paths(data,split))
+    files = select("train")
+    validation = select("valid")
     digest = hashlib.sha256()
-    for f in [data / "trace.json", data / "views.json", *files, *validation]:
+    manifests = [root/name for root in sorted({f.parent for f in files}) for name in ("trace.json","views.json")]
+    if mode=="joint":
+        manifests.append(DATA/"angular/weights.pt")
+    for f in [*manifests, *files, *validation]:
         digest.update(f.read_bytes())
     settings = dict(digest=digest.hexdigest(), mode=mode, batch=args.batch, patience=args.patience,
                     tolerance=args.tolerance, lr=args.lr, floor=args.floor, decay=args.decay, seed=SEED)
@@ -137,7 +148,7 @@ def train(args, mode):
     rng = random.Random(SEED)
     torch.manual_seed(SEED)
     print(mode, settings, torch.cuda.get_device_name(), flush=True)
-    net = student(mode != "fitted").train()
+    net = (joint.build() if mode=="joint" else student(mode != "fitted")).train()
     ema = copy.deepcopy(net).requires_grad_(False).eval()
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, fused=True)
     epoch, step, stale = 0, 0, 0
@@ -228,7 +239,7 @@ def train(args, mode):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--folder", type=Path, default=DATA)
-    p.add_argument("--mode", choices=["multi", "fitted", "angular", "all"], default="all")
+    p.add_argument("--mode", choices=["multi", "fitted", "angular", "joint", "all"], default="all")
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--patience", type=int, default=5)
     p.add_argument("--tolerance", type=float, default=.002)
@@ -243,3 +254,5 @@ if __name__ == "__main__":
     with torch.cuda.stream(torch.cuda.Stream()):
         for name in (["multi", "fitted", "angular"] if args.mode == "all" else [args.mode]):
             train(args, name)
+            if name=="joint":
+                joint.report(args.folder.resolve(),paths)

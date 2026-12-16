@@ -20,13 +20,6 @@ Kavora
 Copyright (c) 2026 Kavora contributors
 https://github.com/water2004/kavora
 
-cloud_neural_lighting.bin contains the solar and sky
-weights from kavora-runtime/src/dxvk/rtx_render/clouds. See the Apache
-2.0 cloud training workflow under kavora-runtime/training/cloud-scattering.
-The layout and inference algorithms are adapted from the Kavora MIT
-cloud_neural_* shaders and pack_weights.py. Kavora Voxel uses ordinary
-Vulkan compute with shared FP32 activations and its own light caches.
-
 MIT License
 
 Copyright (c) 2026 Kavora contributors
@@ -48,3 +41,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+transport.bin uses the HaloRT directional network (MIT, see HaloRT-MIT.txt).
+https://github.com/rendervous/HaloRT/tree/d95833b6dac4a63879953488ff398a84b14c4869
+Fine-tuned on 4096-spp path samples from both liquid and ice clouds in
+camera and reflection views, with four additional angular inputs and a
+second output for upper/lower boundary transport. Pack the checkpoint
+using tools/halort/package_cloud.py.

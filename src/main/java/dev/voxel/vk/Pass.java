@@ -10,20 +10,41 @@ import java.util.regex.Pattern;
 /** Execution order is also the order of the timestamp columns. */
 enum Pass {
     HIZ, SPAN, BRDF, GEODESIC, TRANSMITTANCE, MULTISCATTER, SKYVIEW, CLOUD_NOISE, CLOUD_SPECTRUM, CLOUD_WEATHER, CLOUD_PROFILE,
-    CLOUD_BEAM, CLOUD_SKYLIGHT, CLOUD_SHADOW, CLOUD_ROWS, CLOUD_COLUMNS, ENVIRONMENT, STARLIGHT,
+    CLOUD_SHADOW, CLOUD_ROWS, CLOUD_COLUMNS, MAP_FEATURES, MAP_SCATTER, MAP_COMPOSE, ENVIRONMENT, STARLIGHT,
     BOUNDS, RIDGE, THERMAL, SHADOW, SUNLIGHT, IRRADIANCE, PANELS, FILTER,
     WIND_ROWS, WIND_COLUMNS, CAUSTIC_CLEAR, CAUSTIC_TRACE, CAUSTIC_FILTER,
-    FROXEL, INTEGRATE, VOLUME, SURFACES, HORIZON, GALAXY, ISLANDS, WEATHER_CLEAR, PRECIPITATION,
+    FROXEL, INTEGRATE, CLOUD_FEATURES, CLOUD_SCATTER, CLOUD_COMPOSE, VOLUME,
+    SURFACES, HORIZON, GALAXY, ISLANDS, WEATHER_CLEAR, PRECIPITATION,
     LIGHTING, GLOSS, POLISH, WATER, TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
 
     static final Pass[] ORDER = values();
     private static final Pattern INCLUDE = Pattern.compile("#include \"([a-z_0-9]+[.]glsl)\"");
     final String name = name().toLowerCase(Locale.ROOT);
 
+    boolean inference() { return this==CLOUD_SCATTER || this==MAP_SCATTER; }
+    boolean predicted() { return this==CLOUD_FEATURES || this==CLOUD_COMPOSE || this==MAP_FEATURES || this==MAP_COMPOSE; }
+    boolean compute(boolean matrices) { return this!=SURFACES && !inference() && (matrices || !predicted()); }
+
+    private static final String HEADER="#version 450\n#extension GL_GOOGLE_cpp_style_line_directive : enable\n";
+
+    static String inference(Path directory, String shader) throws IOException {
+        StringBuilder out=new StringBuilder(HEADER);
+        append(out,directory.resolve("inference"),shader+".comp");
+        return out.toString();
+    }
+
     String load(Path directory) throws IOException {
-        StringBuilder out = new StringBuilder("#version 450\n#extension GL_GOOGLE_cpp_style_line_directive : enable\n");
+        StringBuilder out = new StringBuilder(HEADER);
+        if(this==CLOUD_COMPOSE || this==MAP_COMPOSE) out.append("#define CLOUD_PREDICTION\n");
+        if(this==MAP_FEATURES || this==MAP_COMPOSE) out.append("#define CLOUD_MAP\n");
         append(out, directory, "frame.glsl");
-        append(out, directory, name + ".comp");
+        Pass source=switch(this) {
+            case MAP_COMPOSE -> ENVIRONMENT;
+            case MAP_FEATURES -> CLOUD_FEATURES;
+            case CLOUD_COMPOSE -> VOLUME;
+            default -> this;
+        };
+        append(out, directory, source.name + ".comp");
         return out.toString();
     }
 

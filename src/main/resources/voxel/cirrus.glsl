@@ -46,13 +46,19 @@ void addCirrus(vec3 ray,inout vec4 sky,inout float invDepth) {
     vec3 sun = mix(airLight(10),airLight(angle<0. ? 9 : 11),abs(angle));
     vec3 moon = airLight(12);
     bool lunar = solar.y<-.07;
-    CloudAngle phase = cloudAngle(lunar ? -c : c,ray.y,true);
     vec3 upper = airLight(4);
     upper = mix(upper,vec3(luminance(upper)),.42);
     float h = saturate((y+t*(ray.y+curve*t))/thickness);
     float vertical = tau*thickness/max(lengthInIce,1.);
-    float slant = vertical*(1.-h)/max(.055,cloudLightY());
-    vec3 source = cloudSource(ray.xz*t,h,vertical*vec2(1.-h,h),slant,.5*tau,phase,true,upper,lunar ? moon : sun);
+    vec2 column=vertical*vec2(1.-h,h);
+#ifdef CLOUD_PREDICTION
+    vec2 response=predictedSource(1);
+#else
+    float slant=column.x/max(.055,cloudLightY());
+    float phase=phaseLookup(lunar ? -c : c,true,true);
+    vec2 response=twoStream(column,slant,phase,ray.y,true);
+#endif
+    vec3 source=cloudSource(column,true,upper,lunar ? moon : sun,response);
 
     // Only replace the sky radiance originating above the ice layer.
     // Most of the solar aureole comes from lower-altitude aerosols.

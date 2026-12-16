@@ -5,7 +5,7 @@
 // Gather radiance, not reflected colour. Neighbouring floor tiles may have
 // very different tints. Restrict the footprint to the same receiver plane.
 vec4 samplePlane(ivec2 tile,vec3 n,float plane) {
-    if (any(greaterThanEqual(uvec2(tile),uvec2(textureSize(volumeTex,0))))) return vec4(0.);
+    if (any(greaterThanEqual(uvec2(tile),uvec2((screen+1)/2)))) return vec4(0.);
     vec4 tap = texelFetch(volumeTex,tile,0);
     if (tap.a<=0.) return vec4(0.);
     ivec2 p = tile*2;

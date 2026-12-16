@@ -79,6 +79,9 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public boolean cloudInferenceAvailable() {
+        return compute!=null ? compute.cloudInferenceAvailable() : HybridCompute.hasCloudMatrices(RenderSystem.getDevice());
+    }
     public boolean replacesSediment() { return history && !disabled; }
     public boolean hasKeyLight() { return skybox != Skybox.NONE; }
     public float sunAngle() { return sunAngle; }
