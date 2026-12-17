@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import dev.voxel.terrain.ActorMotion;
+import dev.voxel.terrain.ActorGeometry;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -54,11 +55,14 @@ abstract class MotionOwnerMixin {
     private void voxel$entity(EntityRenderDispatcher renderer, EntityRenderState state, CameraRenderState camera,
                               double x, double y, double z, PoseStack stack, SubmitNodeCollector collector, Operation<Void> call) {
         var motion = ActorMotion.INSTANCE;
+        var geometry=ActorGeometry.current();
+        var owner=geometry==null?null:geometry.push(ActorGeometry.Owner.entity(state));
         Object prior = motion.push(state instanceof ActorMotion.Identity id ? id.voxel$uuid() : null);
         try {
             call.call(renderer,state,camera,x,y,z,stack,collector);
         } finally {
             motion.push(prior);
+            if (geometry!=null) geometry.push(owner);
         }
     }
 
@@ -67,12 +71,15 @@ abstract class MotionOwnerMixin {
     private void voxel$block(BlockEntityRenderDispatcher renderer, BlockEntityRenderState state,
                              PoseStack stack, SubmitNodeCollector collector, CameraRenderState camera, Operation<Void> call) {
         var motion = ActorMotion.INSTANCE;
+        var geometry=ActorGeometry.current();
+        var owner=geometry==null?null:geometry.push(ActorGeometry.Owner.block(state));
         Object prior = motion.push(motion.active() ? new ActorMotion.BlockOwner(state.blockPos.asLong(),
                 state.blockEntityType) : null);
         try {
             call.call(renderer,state,stack,collector,camera);
         } finally {
             motion.push(prior);
+            if (geometry!=null) geometry.push(owner);
         }
     }
 }
@@ -135,6 +142,8 @@ abstract class MotionStagingMixin {
     @Inject(method="uploadDrawsToBuffers", at=@At("HEAD"))
     private void voxel$upload(GpuDevice device, List<StagedVertexBuffer.Draw> draws, GpuBuffer vertexBuffer,
                               GpuBuffer indexBuffer, int vertexSize, int indexSize, CallbackInfo ci) {
+        var geometry=ActorGeometry.current();
+        if (geometry!=null) geometry.upload(draws);
         ActorMotion.INSTANCE.upload(device,draws,vertexBuffer,vertexSize);
     }
 }

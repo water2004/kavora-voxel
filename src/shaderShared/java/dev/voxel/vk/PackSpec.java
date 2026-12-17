@@ -116,6 +116,7 @@ public final class PackSpec {
     public boolean replaceSky, replaceWater, replaceWeather;
     public String scene;
     public WorldGrid sections,region;
+    public double actorRadius;
     public record BiomeRule(String[] match,Boolean precipitation,int value) {}
     public BiomeRule[] biomes={};
     public float[][] jitter = {};
@@ -213,6 +214,8 @@ public final class PackSpec {
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
             add(value.binding,input.port());
         }
+        if (!Double.isFinite(actorRadius) || actorRadius<0 || (actorRadius!=0 && !reads(Input.actors)))
+            throw new IOException("actorRadius requires scene.actors and a nonnegative finite distance");
         if ((reads(Input.shadowView) || reads(Input.actorDepth)) && (capture==null || capture.shadow==null))
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)

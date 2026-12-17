@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
  * shader root, with api/ reserved for loader-provided headers. */
 final class ShaderSources {
     private static final Pattern INCLUDE = Pattern.compile("#include\\s+\"([a-z0-9_]+(?:/[a-z0-9_]+)*\\.glsl)\"");
+    private static final Pattern ID=Pattern.compile("\\bKV_ID\\(\\s*\"([a-z0-9_.-]+:[a-z0-9_./-]+)\"\\s*\\)");
     private static final String LINES = "#extension GL_GOOGLE_cpp_style_line_directive : enable\n";
     private final Path directory;
     private final HashMap<String, String[]> cache = new HashMap<>();
@@ -131,6 +132,8 @@ final class ShaderSources {
         } else {
             source = Files.readString(PackSpec.resolve(directory,file));
         }
+        // Resource names are compile-time literals, never runtime strings in GLSL.
+        source=ID.matcher(source).replaceAll(m->Integer.toUnsignedString(m.group(1).hashCode())+"u");
         lines = source.split("\\R");
         cache.put(file, lines);
         return lines;

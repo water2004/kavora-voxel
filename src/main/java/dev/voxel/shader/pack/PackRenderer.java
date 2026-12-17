@@ -2,6 +2,7 @@ package dev.voxel.shader.pack;
 
 import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneCapture;
+import dev.voxel.terrain.DynamicScene;
 
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.shader.spi.PackAdapter;
@@ -43,6 +44,7 @@ public final class PackRenderer implements PackAdapter {
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
+    private final DynamicScene dynamic;
     private final dev.voxel.terrain.TerrainGeometry geometry;
     private final java.util.List<Sample> samples;
     private final boolean capture,useDistant;
@@ -58,6 +60,7 @@ public final class PackRenderer implements PackAdapter {
         samples=spec==null?java.util.List.of():java.util.Arrays.stream(spec.jitter)
                 .map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=spec==null?null:new WorldInputs(spec);
+        dynamic=new DynamicScene(spec);
         geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges));
         capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
@@ -206,7 +209,7 @@ public final class PackRenderer implements PackAdapter {
             if (job == null || !job.done()) return;
             if (job.failed()) { disabled = true; return; }
             try {
-                compute = new GraphExecutor(plan,worldInputs,geometry,useDistant,job);
+                compute = new GraphExecutor(plan,worldInputs,geometry,dynamic.streams(),useDistant,job);
                 preparing = null;
                 LOG.info("Shader pack {} initialized on {}", spec.id,device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {
@@ -220,6 +223,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void endFrame() {
+        dynamic.endFrame();
         if (compute != null) compute.endFrame();
     }
 
@@ -259,6 +263,8 @@ public final class PackRenderer implements PackAdapter {
         sunAngle=(float)plan.sun.get();
         if (spec.replaceSky) state.cloudColor=0;
         if (capture) scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
+        else if (spec.reads(Input.lights)) scene.held.begin(level);
+        dynamic.beginFrame(renderer);
         return true;
     }
 
@@ -267,6 +273,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void shade(GameRenderer renderer, ShaderFrame output) {
+        dynamic.finish(plan);
         if(capture) scene.end();
         var world = scene.localWorld();
         var terrain = scene.terrain;
@@ -324,7 +331,6 @@ public final class PackRenderer implements PackAdapter {
             }
         }
 
-        if (!capture && spec.reads(Input.lights)) held.begin(level);
         var mobile=spec.reads(Input.lights)?world.collectLights(held,renderer):null;
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
@@ -428,6 +434,7 @@ public final class PackRenderer implements PackAdapter {
         started=false;
         closeDistant();
         if (compute != null) compute.close();
+        dynamic.close();
         scene.close();
         if (capture) dev.voxel.terrain.SceneShaders.retire();
         compute = null;

@@ -31,7 +31,7 @@ public final class HeldLights {
     private ByteBuffer data = ByteBuffer.allocateDirect(0);
     private ClientLevel level;
     private ItemLights items;
-    private SubmitNodeCollector probe;
+    private SubmitNodeCollector probe, prepared;
     private FirstPersonHandsAndItemsRenderState hands;
     private Vec3 main, off;
     private final ByteBuffer view = ByteBuffer.allocateDirect(2 * 32).order(ByteOrder.nativeOrder());
@@ -40,6 +40,8 @@ public final class HeldLights {
         poses.clear();
         view.clear().limit(0);
         hands = null;
+        prepared = null;
+        main = off = null;
         if (level != this.level) {
             previous.clear();
             items = null;
@@ -64,6 +66,13 @@ public final class HeldLights {
         poses.put(key(id, arm), center(item, pose));
     }
 
+    public void preparing(FirstPersonHandsAndItemsRenderState state,SubmitNodeCollector collector) {
+        hands=state;
+        prepared=collector;
+        main=off=null;
+    }
+
+    public boolean sampling(SubmitNodeCollector collector) { return collector==prepared || probing(collector); }
     public boolean probing(SubmitNodeCollector collector) { return collector == probe; }
 
     public void sample(ItemStackRenderState item, PoseStack pose) {
@@ -120,18 +129,18 @@ public final class HeldLights {
             if (a == null && b == null) continue;
             Vec3 origin = local ? eye : player.getEyePosition(tick);
             if (local) {
-                main = off = null;
                 if (animated && avatar.avatarRenderState != null) {
-                    // World lighting precedes render3dHud. Evaluate the game's current
-                    // equip/swing pose without emitting draws into the real collector.
-                    PoseStack pose = new PoseStack();
-                    pose.mulPose(camera.viewRotationMatrix.invert(new Matrix4f()));
-                    probe = new SubmitNodeStorage();
-                    try {
-                        renderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(
-                                camera.cameraEntityPartialTicks, pose, probe, avatar, hands);
-                    } finally {
-                        probe = null;
+                    if (prepared==null) {
+                        // Packs requesting only lights have no early view-model frame.
+                        PoseStack pose = new PoseStack();
+                        pose.mulPose(camera.viewRotationMatrix.invert(new Matrix4f()));
+                        probe = new SubmitNodeStorage();
+                        try {
+                            renderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(
+                                    camera.cameraEntityPartialTicks, pose, probe, avatar, hands);
+                        } finally {
+                            probe = null;
+                        }
                     }
                     view.clear();
                     viewLamp(main, a);

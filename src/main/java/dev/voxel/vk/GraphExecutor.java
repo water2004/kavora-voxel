@@ -2,6 +2,8 @@ package dev.voxel.vk;
 
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.world.WorldInputs;
+import dev.voxel.world.SceneStream;
+import java.util.Map;
 import dev.voxel.terrain.TerrainGeometry;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.terrain.SceneCapture.Layers;
@@ -54,7 +56,8 @@ public final class GraphExecutor implements AutoCloseable {
     private RayScene rayScene;
     private boolean closed, fresh=true, distantDirty;
 
-    public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,TerrainGeometry geometry,boolean horizon,PipelineJob preparation) throws IOException {
+    public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,TerrainGeometry geometry,
+                         Map<Input,SceneStream> dynamic,boolean horizon,PipelineJob preparation) throws IOException {
         this.geometry=geometry;
         this.plan=plan;
         spec=plan.spec;
@@ -73,6 +76,7 @@ public final class GraphExecutor implements AutoCloseable {
         mappedSurfaces=ready.lab();
         var streams=new java.util.HashMap<>(worldInputs.streams());
         if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
+        streams.putAll(dynamic);
         resources=new PackResources(plan,capabilities,encoder,streams);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {

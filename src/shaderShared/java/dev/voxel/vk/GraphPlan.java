@@ -31,6 +31,7 @@ public final class GraphPlan {
         for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
+                "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
                 "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         vars.set("regionPages",spec.region==null ? 0 : spec.region.pages());

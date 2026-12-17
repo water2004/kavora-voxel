@@ -8,6 +8,14 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.terrain.ActorPass;
+import dev.voxel.terrain.DynamicScene;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import static dev.voxel.KavoraVoxel.SHADERS;
 import net.minecraft.client.renderer.GameRenderer;
@@ -31,6 +39,27 @@ abstract class GameRendererMixin {
     @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;"))
     private Matrix4f voxel$projection(Matrix4f matrix) {
         return SHADERS.beginWorld((GameRenderer)(Object)this, matrix);
+    }
+
+    @Inject(method="renderLevel",at=@At(value="INVOKE",target=
+            "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"))
+    private void voxel$prepare(CallbackInfo ci,@Local PoseStack bob) {
+        DynamicScene.prepare((GameRenderer)(Object)this,bob);
+    }
+
+    @WrapOperation(method="renderItemInHand",at=@At(value="INVOKE",target=
+            "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;)V"))
+    private void voxel$submit(FirstPersonHandsAndItemsRenderer renderer,float time,PoseStack pose,
+                              SubmitNodeCollector nodes,PlayerRenderState player,FirstPersonHandsAndItemsRenderState hands,
+                              Operation<Void> call) {
+        if (!DynamicScene.hasViewFrame()) call.call(renderer,time,pose,nodes,player,hands);
+    }
+
+    @WrapOperation(method="renderItemInHand",at=@At(value="INVOKE",target=
+            "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;prepareFrame(Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;"))
+    private FeatureRenderDispatcher.PreparedFrame voxel$prepared(FeatureRenderDispatcher dispatcher,
+            SubmitNodeStorage storage,Operation<FeatureRenderDispatcher.PreparedFrame> call) {
+        return DynamicScene.hasViewFrame()?DynamicScene.takeViewFrame():call.call(dispatcher,storage);
     }
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",

@@ -1,0 +1,196 @@
+package dev.voxel.terrain;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.voxel.mixin.FeatureBufferAccess;
+import dev.voxel.mixin.MotionDrawAccess;
+import dev.voxel.vk.GraphPlan;
+import dev.voxel.vk.Input;
+import dev.voxel.vk.PackSpec;
+import dev.voxel.world.SceneStream;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.StagedVertexBuffer;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame;
+import net.minecraft.world.level.GameType;
+import org.joml.Matrix4f;
+
+/** Two independent, opt-in streams. View models use the HUD projection and
+ * are never implicitly merged into the world or into an acceleration structure. */
+public final class DynamicScene implements AutoCloseable {
+    private static DynamicScene active;
+    private final ActorGeometry actors, hands;
+    private final NearbyActors nearby;
+    private final Projection projection=new Projection();
+    private final Matrix4f handVP=new Matrix4f();
+    private final SubmitNodeStorage viewNodes=new SubmitNodeStorage();
+    private AuxiliaryBuffer staging;
+    private FeatureRenderDispatcher dispatcher;
+    private PreparedFrame prepared;
+
+    public DynamicScene(PackSpec spec) {
+        actors=spec!=null && spec.reads(Input.actors)?new ActorGeometry():null;
+        nearby=spec!=null && spec.actorRadius>0?new NearbyActors(spec.actorRadius):null;
+        hands=spec!=null && spec.reads(Input.hands)?new ActorGeometry():null;
+    }
+
+    public Map<Input,SceneStream> streams() {
+        var inputs=new HashMap<Input,SceneStream>();
+        if (actors!=null) inputs.put(Input.actors,actors.data);
+        if (hands!=null) inputs.put(Input.hands,hands.data);
+        return inputs;
+    }
+
+    public void beginFrame(GameRenderer renderer) {
+        if (actors==null && hands==null) return;
+        active=this;
+        if (actors!=null) actors.begin();
+        if (hands!=null) {
+            hands.begin();
+            var game=renderer.gameRenderState();
+            var camera=game.levelRenderState.cameraRenderState;
+            // Match GameRenderer.render3dHud. Arm bob and hurt are in the vertices.
+            projection.setupPerspective(.05f,camera.depthFar,camera.hudFov,
+                    game.windowRenderState.width,game.windowRenderState.height);
+            projection.getMatrix(handVP).mul(camera.viewRotationMatrix).get(hands.data.append(64));
+        }
+    }
+
+    public static void prepare(GameRenderer renderer,PoseStack bob) {
+        if (active==null) return;
+        if (active.nearby!=null || active.hands!=null) active.prepareAuxiliary(renderer,bob);
+        if (active.actors!=null) active.actors.select(ActorGeometry.Phase.WORLD);
+    }
+
+    private void prepareAuxiliary(GameRenderer renderer,PoseStack bob) {
+        var state=renderer.gameRenderState().levelRenderState;
+        var matrices=RenderSystem.getModelViewStack();
+        matrices.pushMatrix().mul(state.cameraRenderState.viewRotationMatrix);
+        try {
+            if (nearby!=null) {
+                actors.select(ActorGeometry.Phase.SECONDARY);
+                var nodes=nearby.collect(state,actors);
+                if (nodes!=null) assemble(renderer,nodes);
+            }
+            if (hands!=null) {
+                hands.select(ActorGeometry.Phase.HAND);
+                prepareHands(renderer,bob);
+                hands.finish();
+            }
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    // Secondary-only batches never need a sorted index buffer, GPU vertex
+    // buffer or a second upload. Only our own dispatcher uses this staging.
+    private static final class AuxiliaryBuffer extends StagedVertexBuffer {
+        ActorGeometry secondary;
+
+        AuxiliaryBuffer() { super(()->"Dynamic geometry",65536); }
+
+        @Override public void upload() {
+            if (secondary==null) {
+                super.upload();
+                return;
+            }
+            var staging=(FeatureBufferAccess.Staging)(Object)this;
+            staging.voxel$finish();
+            var draws=staging.voxel$draws();
+            try {
+                secondary.upload(draws);
+            } finally {
+                for (var draw:draws) ((MotionDrawAccess)draw).voxel$release();
+            }
+        }
+    }
+
+    private FeatureRenderDispatcher dispatcher(GameRenderer renderer) {
+        if (dispatcher==null) {
+            var client=Minecraft.getInstance();
+            dispatcher=new FeatureRenderDispatcher(renderer.renderBuffers(),client.getModelManager(),
+                    client.getAtlasManager(),client.font,renderer.gameRenderState());
+            staging=new AuxiliaryBuffer();
+            ((FeatureBufferAccess)dispatcher).voxel$staging(staging);
+        }
+        return dispatcher;
+    }
+
+    private void assemble(GameRenderer renderer,SubmitNodeStorage nodes) {
+        var features=dispatcher(renderer);
+        staging.secondary=actors;
+        try {
+            features.prepareFrame(nodes).close();
+        } finally {
+            staging.secondary=null;
+        }
+    }
+
+    // Keep the original draw point, HUD depth and blending. Only assembly
+    // moves forward. Minecraft permits one live frame per dispatcher, so
+    // the pending hand frame needs independent staging until render3dHud.
+    private void prepareHands(GameRenderer renderer,PoseStack bob) {
+        var client=Minecraft.getInstance();
+        var game=renderer.gameRenderState();
+        var level=game.levelRenderState;
+        var camera=level.cameraRenderState;
+        var player=level.playerRenderState;
+        var state=player.firstPersonHandsAndItems;
+        if (state==null || !player.hasPlayer || camera.isPanoramicMode
+                || !game.optionsRenderState.cameraType.isFirstPerson() || camera.entityRenderState.isSleeping
+                || game.guiRenderState.isHudHidden || client.gameMode.getPlayerMode()==GameType.SPECTATOR) return;
+        if (player.avatarRenderState!=null) hands.push(ActorGeometry.Owner.entity(player.avatarRenderState));
+        PoseStack pose=new PoseStack();
+        pose.mulPose(camera.viewRotationMatrix.invert(new Matrix4f()));
+        pose.mulPose(bob.last().pose());
+        SceneCapture.INSTANCE.held.preparing(state,viewNodes);
+        renderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(
+                camera.cameraEntityPartialTicks,pose,viewNodes,player,state);
+        prepared=dispatcher(renderer).prepareFrame(viewNodes);
+    }
+
+    public static boolean hasViewFrame() { return active!=null && active.prepared!=null; }
+
+    public static PreparedFrame takeViewFrame() {
+        var frame=active.prepared;
+        active.prepared=null;
+        return frame;
+    }
+
+    public void finish(GraphPlan plan) {
+        if (actors!=null) actors.finish();
+        publish(plan,"actor",actors);
+        publish(plan,"hand",hands);
+    }
+
+    private static void publish(GraphPlan plan,String name,ActorGeometry geometry) {
+        plan.vars.set(name+"Draws",geometry==null?0:geometry.draws());
+        plan.vars.set(name+"Vertices",geometry==null?0:geometry.vertices());
+        plan.vars.set(name+"Triangles",geometry==null?0:geometry.triangles());
+    }
+
+    public void endFrame() {
+        if (active!=this) return;
+        active=null;
+        if (actors!=null) actors.end();
+        if (hands!=null) hands.end();
+        if (prepared!=null) {
+            prepared.close();
+            prepared=null;
+        }
+        if (staging!=null) staging.endFrame();
+    }
+
+    @Override public void close() {
+        endFrame();
+        if (dispatcher!=null) {
+            dispatcher.close();
+            staging.close();
+        }
+    }
+}

@@ -24,8 +24,8 @@ abstract class FirstPersonLightMixin {
     private void voxel$item(ItemStackRenderState item, PoseStack pose, SubmitNodeCollector collector,
                             int light, int overlay, int outline, Operation<Void> submit) {
         var lights = SceneCapture.INSTANCE.held;
-        if (lights.probing(collector)) lights.sample(item, pose);
-        else submit.call(item, pose, collector, light, overlay, outline);
+        if (lights.sampling(collector)) lights.sample(item, pose);
+        if (!lights.probing(collector)) submit.call(item, pose, collector, light, overlay, outline);
     }
 }
 
