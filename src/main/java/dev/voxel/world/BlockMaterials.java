@@ -1,6 +1,6 @@
 package dev.voxel.world;
 
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.MaterialSpec;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -16,17 +16,18 @@ import java.util.Map;
 /** Match on first encounter of a baked state, never per cell or per frame.
  * Pack order is significant. Optional mod identifiers need not be installed. */
 final class BlockMaterials {
-    record Entry(int id, int tint, float power, float transmission) {}
-    private static final Entry DEFAULT = new Entry(0,-1,1,1);
+    record Entry(int id, int tint, float power, int row) {}
+    private static final Entry DEFAULT = new Entry(0,-1,1,0);
     private record Rule(Identifier block, TagKey<Block> tag, Map<String,String> state, Entry entry) {}
     private final List<Rule> rules = new ArrayList<>();
 
-    BlockMaterials(PackSpec.BlockRule[] source) {
+    BlockMaterials(MaterialSpec.Rule[] source) {
+        int row=0;
         for (var rule:source) {
             int tint = rule.emissionColor()==null ? -1 :
                     Integer.reverseBytes(Integer.parseInt(rule.emissionColor().substring(1),16))>>>8;
             var entry = new Entry(rule.id(),tint,rule.emissionPower()==null ? 1 : rule.emissionPower(),
-                    rule.transmission()==null ? 1 : rule.transmission());
+                    ++row);
             for (String name:rule.blocks()) {
                 boolean tag = name.startsWith("#");
                 var id = Identifier.parse(tag ? name.substring(1) : name);

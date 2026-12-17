@@ -114,7 +114,7 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
         if (k == 4u) {
             float alpha = surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a;
             stop = !visibility && alpha>.48;
-            h.trans *= mix(vec3(1.),vec3(.48,.80,.30)*worldTransmission(v),visibility ? alpha : 0.);
+            h.trans *= mix(vec3(1.),vec3(.48,.80,.30)*worldAttribute(v,KV_ATTR_TRANSMISSION),visibility ? alpha : 0.);
         }
         if (k>=5u && (k!=7u || (!visibility && worldEmission(v)>.1))) {
             if (shapeHit(v,origin-vec3(p),inv,min(float(limit),t),h)) {

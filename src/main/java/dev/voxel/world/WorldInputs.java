@@ -1,6 +1,7 @@
 package dev.voxel.world;
 
 import dev.voxel.vk.WorldGrid;
+import dev.voxel.vk.MaterialSpec;
 import dev.voxel.vk.PackSpec;
 import dev.voxel.vk.Input;
 
@@ -15,15 +16,17 @@ public final class WorldInputs {
     private final HashMap<Input,Range> ranges = new HashMap<>();
     private int bytes;
     final WorldGrid grid;
-    final PackSpec.BlockRule[] rules;
+    final MaterialSpec.Rule[] rules;
+    final ByteBuffer attributes;
     public final boolean captureCells;
     public final boolean active;
 
     public WorldInputs(PackSpec spec) {
-        rules = spec.rules;
+        rules = spec.materials.rules;
+        attributes = spec.reads(Input.blockModels) ? spec.materials.table() : null;
         grid = spec.sections!=null ? spec.sections : new WorldGrid(1,1,1);
         add(spec,Input.voxels,VoxelWorld.bytes(grid));
-        add(spec,Input.blockModels,OpticalPalette.BYTES);
+        if (attributes!=null) add(spec,Input.blockModels,Math.addExact(OpticalPalette.BYTES,attributes.remaining()));
         add(spec,Input.voxelIndex,VoxelBricks.bytes(grid));
         add(spec,Input.precipitation,RainColumns.bytes(grid));
         add(spec,Input.areaSources,LavaSurfaces.bytes(grid));

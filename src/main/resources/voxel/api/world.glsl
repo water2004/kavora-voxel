@@ -104,7 +104,18 @@ ModelSheet modelSheet(uint id,int i) {
 }
 uint worldMaterial(uvec2 v) { return palette[worldModel(v)].material.x; }
 float worldPower(uvec2 v) { return modelPower(worldModel(v)); }
-float worldTransmission(uvec2 v) { return uintBitsToFloat(palette[worldModel(v)].material.z); }
+#ifdef KV_ATTRIBUTE_COUNT
+float modelAttribute(uint id,int column) {
+    return modelAttributes[int(palette[id].material.z)*KV_MATERIAL_STRIDE+column];
+}
+float worldAttribute(uvec2 v,int column) { return modelAttribute(worldModel(v),column); }
+float worldFaceAttribute(uvec2 v,int face,int column) {
+#if KV_MATERIAL_STRIDE > KV_ATTRIBUTE_COUNT
+    column+=(1+face)*KV_ATTRIBUTE_COUNT;
+#endif
+    return worldAttribute(v,column);
+}
+#endif
 float worldVanillaEmission(uvec2 v) { return float(palette[worldModel(v)].material.w)/15.; }
 vec3 worldTint(uvec2 v) { return modelTint(worldModel(v)); }
 vec3 worldAlbedo(uvec2 v) { return unpackUnorm4x8(palette[worldModel(v)].info.w).rgb; }

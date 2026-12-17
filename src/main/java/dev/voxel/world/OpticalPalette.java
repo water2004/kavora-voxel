@@ -54,7 +54,6 @@ final class OpticalPalette {
         data.putInt(0, 0x808080);
         data.putInt(12, 0x808080);
         data.putFloat(100,1f);
-        data.putFloat(104,1f);
         // Slot zero has no shape. Share the pack's snow colour with
         // snow-capped distant treetops, including coarse pages without IDs.
         var snow = models.get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite();
@@ -198,7 +197,7 @@ final class OpticalPalette {
         flags |= planes << 22;
         int level = state.getLightEmission();
         data.putInt(start+96, rule.id()).putFloat(start+100, rule.power())
-                .putFloat(start+104, rule.transmission()).putInt(start+108, level);
+                .putInt(start+104, rule.row()).putInt(start+108, level);
         if (level>0 && rule.tint()!=-1) optical = rule.tint();
         // The LabPBR mask controls visible radiance per texel. Its coverage
         // (e.g. a flame on a mostly transparent sprite) cannot replace the

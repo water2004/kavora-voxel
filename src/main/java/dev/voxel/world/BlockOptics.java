@@ -1,7 +1,7 @@
 package dev.voxel.world;
 
 import net.minecraft.core.BlockPos;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.MaterialSpec;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -22,7 +22,7 @@ final class BlockOptics {
     static final int SHEETS = 1 << 16;
     final OpticalPalette palette = new OpticalPalette();
     private final BlockMaterials materials;
-    BlockOptics(PackSpec.BlockRule[] rules) { materials = new BlockMaterials(rules); }
+    BlockOptics(MaterialSpec.Rule[] rules) { materials = new BlockMaterials(rules); }
     private final IdentityHashMap<BlockState, Integer> cache = new IdentityHashMap<>();
 
     int distantSlot(BlockState state) {

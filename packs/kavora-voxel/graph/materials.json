@@ -1,14 +1,17 @@
-[
-  {"blocks":["torch","wall_torch","lantern","fire","campfire","jack_o_lantern","#minecraft:candles"],"id":1,"emissionColor":"#ff7628"},
-  {"blocks":["soul_torch","soul_wall_torch","soul_lantern","soul_fire","soul_campfire"],"id":2,"emissionColor":"#32deff"},
-  {"blocks":["end_rod"],"id":3,"emissionColor":"#b9eaff","emissionPower":0.20},
-  {"blocks":["sea_lantern"],"id":4,"emissionColor":"#b9eaff"},
-  {"blocks":["magma_block","lava","lava_cauldron"],"id":5,"emissionColor":"#ff4208"},
-  {"blocks":["redstone_torch","redstone_wall_torch","redstone_ore","deepslate_redstone_ore"],"state":{"lit":"true"},"id":6,"emissionColor":"#ff1608"},
-  {"blocks":["furnace","blast_furnace","smoker"],"state":{"lit":"true"},"id":7,"emissionColor":"#ff7628"},
-  {"blocks":["nether_portal","respawn_anchor","amethyst_cluster","large_amethyst_bud","medium_amethyst_bud","small_amethyst_bud"],"id":8,"emissionColor":"#9654ff"},
-  {"blocks":["glowstone","redstone_lamp","shroomlight","ochre_froglight","light"],"id":9,"emissionColor":"#ffad57"},
-  {"blocks":["glow_lichen","sculk_sensor","calibrated_sculk_sensor","sculk_catalyst","copper_torch","copper_wall_torch","copper_lantern","copper_fire"],"id":10,"emissionColor":"#62f5c8"},
-  {"blocks":["copper_bulb","exposed_copper_bulb","weathered_copper_bulb","oxidized_copper_bulb","waxed_copper_bulb","waxed_exposed_copper_bulb","waxed_weathered_copper_bulb","waxed_oxidized_copper_bulb"],"id":11,"emissionColor":"#62f5c8"},
-  {"blocks":["#minecraft:leaves"],"id":12,"transmission":0.54}
-]
+{
+  "defaults": {"transmission":1.0},
+  "rules": [
+    {"blocks":["torch","wall_torch","lantern","fire","campfire","jack_o_lantern","#minecraft:candles"],"id":1,"emissionColor":"#ff7628"},
+    {"blocks":["soul_torch","soul_wall_torch","soul_lantern","soul_fire","soul_campfire"],"id":2,"emissionColor":"#32deff"},
+    {"blocks":["end_rod"],"id":3,"emissionColor":"#b9eaff","emissionPower":0.20},
+    {"blocks":["sea_lantern"],"id":4,"emissionColor":"#b9eaff"},
+    {"blocks":["magma_block","lava","lava_cauldron"],"id":5,"emissionColor":"#ff4208"},
+    {"blocks":["redstone_torch","redstone_wall_torch","redstone_ore","deepslate_redstone_ore"],"state":{"lit":"true"},"id":6,"emissionColor":"#ff1608"},
+    {"blocks":["furnace","blast_furnace","smoker"],"state":{"lit":"true"},"id":7,"emissionColor":"#ff7628"},
+    {"blocks":["nether_portal","respawn_anchor","amethyst_cluster","large_amethyst_bud","medium_amethyst_bud","small_amethyst_bud"],"id":8,"emissionColor":"#9654ff"},
+    {"blocks":["glowstone","redstone_lamp","shroomlight","ochre_froglight","light"],"id":9,"emissionColor":"#ffad57"},
+    {"blocks":["glow_lichen","sculk_sensor","calibrated_sculk_sensor","sculk_catalyst","copper_torch","copper_wall_torch","copper_lantern","copper_fire"],"id":10,"emissionColor":"#62f5c8"},
+    {"blocks":["copper_bulb","exposed_copper_bulb","weathered_copper_bulb","oxidized_copper_bulb","waxed_copper_bulb","waxed_exposed_copper_bulb","waxed_weathered_copper_bulb","waxed_oxidized_copper_bulb"],"id":11,"emissionColor":"#62f5c8"},
+    {"blocks":["#minecraft:leaves"],"id":12,"attributes":{"transmission":0.54}}
+  ]
+}

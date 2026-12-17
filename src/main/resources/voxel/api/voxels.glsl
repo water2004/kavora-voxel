@@ -12,6 +12,9 @@ layout(std430,binding=KV_INPUT_WORLD_CELLS) readonly buffer World {
 struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; uvec4 material; };
 layout(std430,binding=KV_INPUT_WORLD_MODELS) readonly buffer BlockModels {
     Optical palette[32768];
+#ifdef KV_ATTRIBUTE_COUNT
+    float modelAttributes[];
+#endif
 };
 #endif
 #ifdef KV_INPUT_WORLD_BRICKS

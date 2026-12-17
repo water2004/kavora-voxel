@@ -30,6 +30,13 @@ final class ShaderSources {
             header.append("#define KV_PAGE_COUNT ").append(size.pages()).append('\n');
         }
         if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
+        var materials=spec.materials;
+        if (!materials.defaults.isEmpty()) {
+            define(header,"KV_","attributeCount",materials.defaults.size());
+            define(header,"KV_","materialStride",materials.stride());
+            int column=0;
+            for (var key:materials.defaults.keySet()) define(header,"KV_ATTR_",key,column++);
+        }
         // Pack aliases and the shared headers live in distinct namespaces.
         // Headers resolve by semantic path, even if a pack chooses a different alias.
         spec.data.imports.forEach((alias,binding) -> define(header,"KV_BIND_",alias,binding.binding()));

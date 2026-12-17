@@ -12,19 +12,6 @@ public final class PackSpec {
     public static final String MANIFEST = "pack.json";
     private static final Gson JSON = new Gson();
     record Import(String source,int binding) {}
-    public record BlockRule(String[] blocks, Map<String,String> state, int id, String emissionColor,
-                            Float emissionPower, Float transmission) {
-        private void validate() throws IOException {
-            if (blocks==null || blocks.length==0 || id<0
-                    || emissionPower!=null && !(Float.isFinite(emissionPower) && emissionPower>=0)
-                    || transmission!=null && !(transmission>=0 && transmission<=1)
-                    || emissionColor!=null && !emissionColor.matches("#[a-fA-F0-9]{6}"))
-                throw new IOException("Invalid material for block group " + id);
-            for (String name:blocks) if (name==null || !name.matches("#?([a-z0-9_.-]+:)?[a-z0-9_./-]+"))
-                throw new IOException("Invalid block selector " + name);
-            if (state!=null && state.containsValue(null)) throw new IOException("Missing state value in group " + id);
-        }
-    }
     public record Option(String key, int initial, int min, int max, int step, int[] choices,
                          String unit, String[] labels, String enabled, String capability,
                          boolean deferred, boolean preserveHistory) {
@@ -132,7 +119,7 @@ public final class PackSpec {
     public float[][] jitter = {};
     public transient SceneSpec capture;
     public String graph, resources, options, frame, prelude, blockMaterials;
-    public transient BlockRule[] rules = {};
+    public transient MaterialSpec materials = new MaterialSpec();
     public transient Path root;
     public transient Controls controls;
     public transient Frame params;
@@ -187,8 +174,8 @@ public final class PackSpec {
         spec.controls.validate();
         if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
         spec.params=spec.frame==null ? new Frame() : read(root,spec.frame,Frame.class);
-        if (spec.blockMaterials!=null) spec.rules=read(root,spec.blockMaterials,BlockRule[].class);
-        for (BlockRule rule:spec.rules) rule.validate();
+        if (spec.blockMaterials!=null) spec.materials=read(root,spec.blockMaterials,MaterialSpec.class);
+        spec.materials.validate();
         spec.validate();
         return spec;
     }

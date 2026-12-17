@@ -120,6 +120,8 @@ public final class VoxelWorld {
         optics = new BlockOptics(inputs.rules);
         upload = inputs.writer(Input.voxels, submit);
         modelsUpload = inputs.writer(Input.blockModels, submit);
+        if (modelsUpload!=null && inputs.attributes.hasRemaining())
+            modelsUpload.accept(OpticalPalette.BYTES,inputs.attributes.duplicate());
         rainUpload = inputs.writer(Input.precipitation, submit);
         areaUpload = inputs.writer(Input.areaSources, submit);
         brickUpload = inputs.writer(Input.emitterBricks, submit);
