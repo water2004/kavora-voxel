@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.*;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -29,6 +30,7 @@ import net.minecraft.world.item.Item;
 public final class ActorGeometry {
     private static final int DRAW_BYTES=64, VERTEX_BYTES=36;
     public final SceneStream data=new SceneStream();
+    private final ModelTextures textures;
     private final SceneStream records=new SceneStream();
     enum Phase { WORLD, SECONDARY, HAND }
     private Phase phase;
@@ -39,6 +41,8 @@ public final class ActorGeometry {
     private Owner owner;
     private SubmitNode node;
     private int draws, vertices, triangles;
+
+    ActorGeometry(ModelTextures textures) { this.textures=textures; }
 
     public int draws() { return draws; }
     public int vertices() { return vertices; }
@@ -110,11 +114,12 @@ public final class ActorGeometry {
 
     // Vertex offsets are in the final draw, across every restart of the shared
     // builder. A material switch can return to a previously started draw.
-    private record Part(SubmitNode node,RenderType type,int first) {}
-    public void bind(Draw draw,VertexConsumer consumer,RenderType type) {
+    private record Part(SubmitNode node,RenderType type,int first,PreparedRenderType material) {}
+    public void bind(Draw draw,VertexConsumer consumer,RenderType type,PreparedRenderType material) {
         // Independent feature renderers can still use the game's batched
         // surface path without exposing per-node provenance.
         if (!(consumer instanceof MotionBuilderAccess b)) return;
+        textures.request(material);
         var parts=batches.computeIfAbsent(draw,k->new ArrayList<>());
         int first=((MotionDrawAccess)draw).voxel$vertexCount()+b.voxel$count();
         if (!parts.isEmpty()) {
@@ -122,7 +127,7 @@ public final class ActorGeometry {
             if (last.node==node && last.type==type && b.voxel$count()!=0) return;
             if (first==last.first) parts.removeLast();
         }
-        parts.add(new Part(node,type,first));
+        parts.add(new Part(node,type,first,material));
     }
 
     private static int id(Identifier id) { return id==null?0:id.toString().hashCode(); }
@@ -169,6 +174,7 @@ public final class ActorGeometry {
     // its slices. The fast path copies the original entity vertex bytes intact.
     public void upload(List<Draw> order) {
         if (batches.isEmpty()) return;
+        textures.prepare();
         for (var draw:order) {
             var parts=batches.remove(draw);
             if (parts==null) continue;
@@ -216,11 +222,12 @@ public final class ActorGeometry {
         }
         int flags=(type.hasBlending()?1:0)|(p.isCull()?2:0)|(type.isOutline()?4:0)
                 |(cutoff!=null?8:0)|(phase==Phase.SECONDARY?16:0)|(feature(part.node)<<8)|(attributes<<16);
-        var out=records.append(DRAW_BYTES);
+        var out=records.append(DRAW_BYTES+textures.bytes());
         out.putInt(vertices).putInt(count).putInt(triangles).putInt(topology);
         out.putInt(source.kind).putInt(source.type).putInt(source.item).putInt(source.context);
         out.putLong(source.lo).putLong(source.hi);
         out.putInt(id(texture)).putInt(id(p.getLocation())).putInt(flags).putFloat(alpha);
+        textures.write(out,part.material);
         draws++;
         vertices+=count;
         triangles+=topology==1?count/3:topology==2?count/2:count-2;

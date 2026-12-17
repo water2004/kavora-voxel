@@ -209,7 +209,7 @@ public final class PackRenderer implements PackAdapter {
             if (job == null || !job.done()) return;
             if (job.failed()) { disabled = true; return; }
             try {
-                compute = new GraphExecutor(plan,worldInputs,geometry,dynamic.streams(),useDistant,job);
+                compute = new GraphExecutor(plan,worldInputs,geometry,dynamic,useDistant,job);
                 preparing = null;
                 LOG.info("Shader pack {} initialized on {}", spec.id,device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {

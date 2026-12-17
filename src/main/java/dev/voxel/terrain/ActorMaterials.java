@@ -24,6 +24,14 @@ final class ActorMaterials implements AutoCloseable {
     private final Set<GpuTextureView> pending = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<LabAtlas> atlases = new ArrayList<>();
 
+    void request(GpuTextureView view) {
+        if (!loaded.containsKey(view)) pending.add(view);
+    }
+
+    List<Texture> companions(GpuTextureView view) {
+        return loaded.getOrDefault(view,CLEAR).uniforms();
+    }
+
     Inputs select(GpuTextureView view, LabAtlas blocks) {
         if (!SceneShaders.targets.lab || !LabMipmaps.ENABLED) return DISABLED;
         Inputs inputs = loaded.get(view);

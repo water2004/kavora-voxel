@@ -28,6 +28,10 @@ public final class DeviceProfile {
     public interface Owner { DeviceProfile voxel$profile(); }
 
     public static final FeatureSet MATRICES = CooperativeMatrix.featureSet();
+    public static final FeatureSet TEXTURES = new FeatureSet("Kavora Voxel indexed textures",Set.of(),
+            Set.of(new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT,"runtimeDescriptorArray"),
+                    new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT,"descriptorBindingVariableDescriptorCount"),
+                    new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT,"shaderSampledImageArrayNonUniformIndexing")));
     public static final FeatureSet RAYS = new FeatureSet("Kavora Voxel ray queries",
             Set.of(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
                     VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME),
@@ -41,6 +45,7 @@ public final class DeviceProfile {
     final long storageRange, storageAlignment, allocationLimit;
     final RayLimits rayLimits;
     final int pushDescriptors;
+    private final long samplers,stageResources;
     final CooperativeMatrix matrix;
     public final List<AddonSupport> addons;
     private final boolean inputFormats, depthBlit, packedInterpolation;
@@ -66,6 +71,12 @@ public final class DeviceProfile {
             storageRange = Integer.toUnsignedLong(props.properties().limits().maxStorageBufferRange());
             storageAlignment = props.properties().limits().minStorageBufferOffsetAlignment();
             pushDescriptors = push.maxPushDescriptors();
+            var limits=props.properties().limits();
+            samplers=enabled.contains(TEXTURES) ? java.util.stream.IntStream.of(
+                    limits.maxPerStageDescriptorSamplers(),limits.maxDescriptorSetSamplers(),
+                    limits.maxPerStageDescriptorSampledImages(),limits.maxDescriptorSetSampledImages())
+                    .mapToLong(Integer::toUnsignedLong).min().orElseThrow() : 0;
+            stageResources=Integer.toUnsignedLong(limits.maxPerStageResources());
             rayLimits = as == null ? null : new RayLimits(as.minAccelerationStructureScratchOffsetAlignment(),
                     as.maxInstanceCount(), as.maxPrimitiveCount());
         }
@@ -87,10 +98,19 @@ public final class DeviceProfile {
                 RAY_QUERY, () -> rays()?1:0,
                 BATCH, () -> matrices()?1:0,
                 INPUTS, () -> exports?1:0,
+                "vulkan.indexedTextures", () -> samplers>0?1:0,
+                "limits.samplers", () -> samplers,
                 "limits.storageRange", () -> storageRange,
                 "limits.storageAlignment", () -> storageAlignment,
                 "limits.pushDescriptors", () -> pushDescriptors,
                 "limits.allocation", () -> allocationLimit);
+    }
+
+    // Keep room for the graph's own descriptors in set zero. The layout
+    // reserves a limit only. Actual allocations follow this frame's views.
+    int modelTextureLimit(PackSpec spec) {
+        if (samplers==0 || spec.modelTextures.length==0) return 0;
+        return Math.clamp(Math.min(samplers-spec.samplerCount(),stageResources-spec.bindings),0,Integer.MAX_VALUE);
     }
 
     // Unknown optional capabilities are unavailable. Never infer support from

@@ -1,6 +1,8 @@
 package dev.voxel.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.util.TextureViewAndSampler;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -36,6 +38,9 @@ final class ComputeKernels {
     private final DescriptorSets[] allocated;
     private final String[] sources;
     private final PackSpec spec;
+    private final TextureDescriptors textures;
+    private final boolean[] indexed;
+    private boolean usesTextures;
 
     ComputeKernels(PackSpec spec,DeviceProfile profile, Path directory, ComputeKernels previous,
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
@@ -48,7 +53,13 @@ final class ComputeKernels {
         resources=new Binding[count][];
         allocated=new DescriptorSets[count];
         sources=new String[count];
-        var shaders = new ShaderSources(spec,directory);
+        int limit=profile.modelTextureLimit(spec);
+        textures=limit>0?new TextureDescriptors(device,limit):null;
+        if (spec.modelTextures.length!=0)
+            dev.voxel.KavoraVoxel.LOG.info("Model texture table for {}: {} descriptors (device budget {})",
+                    spec.id,textureLimit(),limit);
+        indexed=new boolean[count];
+        var shaders = new ShaderSources(spec,directory,textureLimit()>0);
         try (var compiler=new ShaderCompiler()) {
             var cache=new KernelCache(spec,compiler);
             for (Pass pass:spec.steps) {
@@ -79,11 +90,20 @@ final class ComputeKernels {
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];
                 resources[i] = previous.resources[i];
+                indexed[i]=previous.indexed[i];
+                usesTextures|=indexed[i];
                 allocated[i] = previous.allocated[i];
                 previous.allocated[i] = null;
                 previous.pipelines[i] = previous.layouts[i] = previous.sets[i] = 0;
             }
         }
+    }
+
+    int textureLimit() { return textures==null?0:textures.limit; }
+
+    void textures(VulkanCommandEncoder encoder,java.util.List<TextureViewAndSampler> views,
+                  GpuTextureView fallback,long nearest) {
+        if (usesTextures) textures.update(encoder,views,fallback,nearest);
     }
 
     private static int descriptor(PackSpec.Port port) {
@@ -106,7 +126,7 @@ final class ComputeKernels {
             var shader = VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
             check(vkCreateShaderModule(device, shader, null, result), pass + " module");
             module = result.get(0);
-            resources[i] = reflect(s, code);
+            resources[i] = reflect(s, code,i);
             boolean push = resources[i].length <= maxPush;
             if (!push) {
                 allocated[i] = new DescriptorSets(resources[i]);
@@ -125,7 +145,8 @@ final class ComputeKernels {
                     .flags(push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0).pBindings(bindings);
             check(vkCreateDescriptorSetLayout(device, set, null, result), pass + " descriptor layout");
             sets[i] = result.get(0);
-            var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(s.longs(sets[i]));
+            var layoutsUsed=indexed[i]?s.longs(sets[i],textures.layout):s.longs(sets[i]);
+            var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(layoutsUsed);
             check(vkCreatePipelineLayout(device, layout, null, result), pass + " pipeline layout");
             layouts[i] = result.get(0);
             var pipeline = VkComputePipelineCreateInfo.calloc(1, s).sType$Default().layout(layouts[i]);
@@ -138,7 +159,7 @@ final class ComputeKernels {
         }
     }
 
-    private static Binding[] reflect(MemoryStack s, ByteBuffer code) {
+    private Binding[] reflect(MemoryStack s, ByteBuffer code,int pass) {
         var ptr = s.mallocPointer(1);
         var count = s.mallocPointer(1);
         reflectCheck(spvc_context_create(ptr));
@@ -163,9 +184,12 @@ final class ComputeKernels {
                 reflectCheck(spvc_resources_get_resource_list_for_type(list, type, ptr, count));
                 if (count.get(0) == 0) continue;
                 for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
-                    if (spvc_compiler_get_decoration(compiler, item.id(), SpvDecorationDescriptorSet) != 0)
-                        throw new IllegalArgumentException("Only descriptor set 0 is supported");
-                    out.add(new Binding(spvc_compiler_get_decoration(compiler, item.id(), SpvDecorationBinding), vkType));
+                    int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
+                    int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
+                    if (set==0) out.add(new Binding(binding,vkType));
+                    else if (set==1 && binding==0 && textureLimit()>0 && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                        indexed[pass]=usesTextures=true;
+                    else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);
                 }
             }
             return out.toArray(Binding[]::new);
@@ -243,6 +267,7 @@ final class ComputeKernels {
                 vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layouts[i],0,stack.longs(set),null);
                 encoder.queueForDestroy(() -> pool.free.add(set));
             }
+            if (indexed[i]) textures.bind(cmd,stack,layouts[i]);
             vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
         }
     }
@@ -254,5 +279,6 @@ final class ComputeKernels {
             vkDestroyPipelineLayout(device, layouts[i], null);
             vkDestroyDescriptorSetLayout(device, sets[i], null);
         }
+        if (textures!=null) textures.destroy();
     }
 }

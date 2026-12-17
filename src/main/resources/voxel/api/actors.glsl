@@ -52,7 +52,11 @@ layout(std430,binding=KV_INPUT_SCENE_ACTORS) readonly buffer ActorFrame {
     uvec4 actorCounts; // draws, vertices, triangles, draw word offset within actorWords
     uint actorWords[];
 };
-ActorDraw actorDraw(uint index) { uint i=actorCounts.w+16u*index; return KV_DRAW(actorWords,i); }
+ActorDraw actorDraw(uint index) { uint i=actorCounts.w+(16u+KV_MODEL_CHANNELS)*index; return KV_DRAW(actorWords,i); }
+uint actorTexture(uint draw,uint channel) {
+    if (draw>=actorCounts.x || channel>=KV_MODEL_CHANNELS) return 0u;
+    return actorWords[actorCounts.w+(16u+KV_MODEL_CHANNELS)*draw+16u+channel];
+}
 ActorVertex actorVertex(uint index) { uint i=9u*index; return KV_VERTEX(actorWords,i); }
 #endif
 #ifdef KV_INPUT_SCENE_HANDS
@@ -61,7 +65,11 @@ layout(std430,binding=KV_INPUT_SCENE_HANDS) readonly buffer ViewModelFrame {
     mat4 handVP; // handVP * vec4(handVertex(i).position,1), no world jitter
     uint handWords[];
 };
-ActorDraw handDraw(uint index) { uint i=handCounts.w+16u*index; return KV_DRAW(handWords,i); }
+ActorDraw handDraw(uint index) { uint i=handCounts.w+(16u+KV_MODEL_CHANNELS)*index; return KV_DRAW(handWords,i); }
+uint handTexture(uint draw,uint channel) {
+    if (draw>=handCounts.x || channel>=KV_MODEL_CHANNELS) return 0u;
+    return handWords[handCounts.w+(16u+KV_MODEL_CHANNELS)*draw+16u+channel];
+}
 ActorVertex handVertex(uint index) { uint i=9u*index; return KV_VERTEX(handWords,i); }
 #endif
 #undef KV_DRAW

@@ -2,8 +2,7 @@ package dev.voxel.vk;
 
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.world.WorldInputs;
-import dev.voxel.world.SceneStream;
-import java.util.Map;
+import dev.voxel.terrain.DynamicScene;
 import dev.voxel.terrain.TerrainGeometry;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.terrain.SceneCapture.Layers;
@@ -49,6 +48,7 @@ public final class GraphExecutor implements AutoCloseable {
     private final SurfaceRaster surfaces, mappedSurfaces;
     private final ArrayList<Upload> uploads=new ArrayList<>();
     private ComputeKernels kernels;
+    private final DynamicScene dynamic;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private long heldBuffer, heldAllocation, heldCapacity;
     private GpuProfile profile;
@@ -57,7 +57,8 @@ public final class GraphExecutor implements AutoCloseable {
     private boolean closed, fresh=true, distantDirty;
 
     public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,TerrainGeometry geometry,
-                         Map<Input,SceneStream> dynamic,boolean horizon,PipelineJob preparation) throws IOException {
+                         DynamicScene dynamic,boolean horizon,PipelineJob preparation) throws IOException {
+        this.dynamic=dynamic;
         this.geometry=geometry;
         this.plan=plan;
         spec=plan.spec;
@@ -76,7 +77,8 @@ public final class GraphExecutor implements AutoCloseable {
         mappedSurfaces=ready.lab();
         var streams=new java.util.HashMap<>(worldInputs.streams());
         if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
-        streams.putAll(dynamic);
+        streams.putAll(dynamic.streams());
+        dynamic.textureLimit(kernels.textureLimit());
         resources=new PackResources(plan,capabilities,encoder,streams);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
@@ -114,6 +116,7 @@ public final class GraphExecutor implements AutoCloseable {
         var replacement=new ComputeKernels(spec,capabilities,directory,kernels,batch!=null,ignored -> {});
         encoder.queueForDestroy(kernels::destroy);
         kernels=replacement;
+        dynamic.textureLimit(kernels.textureLimit());
         fresh=true;
     }
 
@@ -288,6 +291,7 @@ public final class GraphExecutor implements AutoCloseable {
             }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
             var sets=bindings(stack,inputs,target,layers,uniforms);
+            kernels.textures(encoder,dynamic.textures(),target.getColorTextureView(),resources.sampler("nearest"));
             if (spec.reads(Input.lights)) {
                 bytes+=mobile.remaining();
                 uploadHeld(cmd,stack,sets.get(spec.slot(Input.lights)),mobile);

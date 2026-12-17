@@ -17,6 +17,7 @@ abstract class OptionalFeaturesMixin {
         var features = new LinkedHashSet<>(original);
         features.add(DeviceProfile.MATRICES);
         features.add(DeviceProfile.RAYS);
+        features.add(DeviceProfile.TEXTURES);
         return features;
     }
 }

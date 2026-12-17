@@ -2,6 +2,7 @@ package dev.voxel.terrain;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.util.TextureViewAndSampler;
 import dev.voxel.mixin.FeatureBufferAccess;
 import dev.voxel.mixin.MotionDrawAccess;
 import dev.voxel.vk.GraphPlan;
@@ -9,6 +10,7 @@ import dev.voxel.vk.Input;
 import dev.voxel.vk.PackSpec;
 import dev.voxel.world.SceneStream;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -25,6 +27,7 @@ import org.joml.Matrix4f;
 public final class DynamicScene implements AutoCloseable {
     private static DynamicScene active;
     private final ActorGeometry actors, hands;
+    private final ModelTextures textures;
     private final NearbyActors nearby;
     private final Projection projection=new Projection();
     private final Matrix4f handVP=new Matrix4f();
@@ -34,10 +37,14 @@ public final class DynamicScene implements AutoCloseable {
     private PreparedFrame prepared;
 
     public DynamicScene(PackSpec spec) {
-        actors=spec!=null && spec.reads(Input.actors)?new ActorGeometry():null;
+        textures=new ModelTextures(spec==null?new String[0]:spec.modelTextures);
+        actors=spec!=null && spec.reads(Input.actors)?new ActorGeometry(textures):null;
         nearby=spec!=null && spec.actorRadius>0?new NearbyActors(spec.actorRadius):null;
-        hands=spec!=null && spec.reads(Input.hands)?new ActorGeometry():null;
+        hands=spec!=null && spec.reads(Input.hands)?new ActorGeometry(textures):null;
     }
+
+    public void textureLimit(int count) { textures.limit=count; }
+    public List<TextureViewAndSampler> textures() { return textures.views; }
 
     public Map<Input,SceneStream> streams() {
         var inputs=new HashMap<Input,SceneStream>();
@@ -49,6 +56,8 @@ public final class DynamicScene implements AutoCloseable {
     public void beginFrame(GameRenderer renderer) {
         if (actors==null && hands==null) return;
         active=this;
+        textures.clear();
+        textures.prepare();
         if (actors!=null) actors.begin();
         if (hands!=null) {
             hands.begin();
@@ -177,6 +186,7 @@ public final class DynamicScene implements AutoCloseable {
     public void endFrame() {
         if (active!=this) return;
         active=null;
+        textures.clear();
         if (actors!=null) actors.end();
         if (hands!=null) hands.end();
         if (prepared!=null) {

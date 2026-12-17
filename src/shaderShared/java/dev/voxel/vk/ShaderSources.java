@@ -22,8 +22,18 @@ final class ShaderSources {
     private final String bindings;
 
     ShaderSources(PackSpec spec, Path override) throws IOException {
+        this(spec,override,true);
+    }
+
+    ShaderSources(PackSpec spec,Path override,boolean indexed) throws IOException {
         this.spec=spec;
-        var header=new StringBuilder("#define KV_API ").append(spec.api).append('\n');
+        var header=new StringBuilder();
+        if (indexed && spec.modelTextures.length>0)
+            header.append("#extension GL_EXT_nonuniform_qualifier : require\n#define KV_MODEL_INDEXING 1\n");
+        header.append("#define KV_API ").append(spec.api).append('\n');
+        header.append("#define KV_MODEL_CHANNELS ").append(spec.modelTextures.length).append("u\n");
+        for (int i=0;i<spec.modelTextures.length;i++)
+            header.append("#define KV_TEXTURE_").append(spec.modelTextures[i]).append(' ').append(i).append("u\n");
         if (spec.sections!=null) {
             var size=spec.sections;
             header.append("#define KV_SECTIONS ivec3(").append(size.x()).append(',')

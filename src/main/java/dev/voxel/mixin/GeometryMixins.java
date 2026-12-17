@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -108,13 +109,24 @@ abstract class GeometryWriterMixin {
 
 @Mixin(targets="net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer$Group")
 abstract class GeometryBatchMixin {
+    @Unique private PreparedRenderType voxel$material;
+
+    // Observe the resolved views once. Calling prepare again can produce a
+    // different dynamic texture, sampler or transform, even in the same frame.
+    @ModifyExpressionValue(method="getOrAddDraw",at=@At(value="INVOKE",target=
+            "Lnet/minecraft/client/renderer/rendertype/RenderType;prepare()Lnet/minecraft/client/renderer/rendertype/PreparedRenderType;"))
+    private PreparedRenderType voxel$material(PreparedRenderType prepared) {
+        voxel$material=prepared;
+        return prepared;
+    }
+
     @WrapOperation(method="getVertexBuilder",at=@At(value="INVOKE",target=
             "Lnet/minecraft/client/renderer/StagedVertexBuffer;getVertexBuilder(Lnet/minecraft/client/renderer/StagedVertexBuffer$Draw;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
     private VertexConsumer voxel$part(StagedVertexBuffer buffer,StagedVertexBuffer.Draw draw,
                                       Operation<VertexConsumer> call,@Local(argsOnly=true) RenderType type) {
         var consumer=call.call(buffer,draw);
         var capture=ActorGeometry.current();
-        if (capture!=null) capture.bind(draw,consumer,type);
+        if (capture!=null) capture.bind(draw,consumer,type,voxel$material);
         return consumer;
     }
 }

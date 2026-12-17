@@ -19,7 +19,7 @@ public final class Terrain implements AutoCloseable {
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> LAB = new IdentityHashMap<>();
     private static boolean drawing, withLab;
     private final LabAtlas materials = new LabAtlas();
-    private final ActorMaterials actors = new ActorMaterials();
+    final ActorMaterials actors = new ActorMaterials();
     private boolean captured;
 
     public static RenderPipeline pipeline(RenderPipeline original) {
@@ -55,31 +55,33 @@ public final class Terrain implements AutoCloseable {
     }
 
     public boolean captured() { return captured; }
-    public GpuTextureView labIndex() { return captured ? materials.index : null; }
+    public GpuTextureView labIndex() { return captured && SceneShaders.targets.lab ? materials.index : null; }
     public void reset() { captured=false; }
 
     public void recordActors(GpuTextureView depth) {
         ActorPass.INSTANCE.writeData(depth);
     }
 
+    void prepareMaterials() {
+        var blocks=net.minecraft.client.Minecraft.getInstance().getAtlasManager()
+                .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
+        if (blocks.getTextureView()!=materials.atlas) actors.close();
+        materials.prepare(blocks);
+        actors.prepare(materials);
+    }
+
     public void draw(RenderTarget target, ChunkSectionLayerGroup group, Consumer<RenderPass> render) {
         boolean solid = group == ChunkSectionLayerGroup.OPAQUE;
         var targets=SceneShaders.targets;
-        if (targets.lab && LabMipmaps.ENABLED && (solid || !captured)) {
-            var blocks = net.minecraft.client.Minecraft.getInstance().getAtlasManager()
-                    .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
-            if (blocks.getTextureView()!=materials.atlas) actors.close();
-            materials.prepare(blocks);
-            actors.prepare(materials);
-        }
-        if (solid || !captured) targets.begin(target,materials.index!=null);
+        if (targets.lab && LabMipmaps.ENABLED && (solid || !captured)) prepareMaterials();
+        if (solid || !captured) targets.begin(target,targets.lab && materials.index!=null);
         var descriptor = RenderPassDescriptor.builder(() -> "Scene " + group)
                 .withColorAttachment(target.getColorTextureView())
                 .withDepthAttachment(target.getDepthTextureView());
         targets.attach(descriptor,solid ? targets.spec.opaque : targets.spec.translucent);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             drawing = SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
-            withLab = drawing && materials.index!=null;
+            withLab = drawing && targets.lab && materials.index!=null;
             if (withLab) pass.setUniform("u_LabIndex",materials.index,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             render.accept(pass);

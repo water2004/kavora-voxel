@@ -115,6 +115,7 @@ public final class PackSpec {
     public String id, name, exports = "COLOR";
     public boolean replaceSky, replaceWater, replaceWeather;
     public String scene;
+    public String[] modelTextures={};
     public WorldGrid sections,region;
     public double actorRadius;
     public record BiomeRule(String[] match,Boolean precipitation,int value) {}
@@ -190,6 +191,8 @@ public final class PackSpec {
     private final transient Map<Integer,Port> ports=new HashMap<>();
     Port port(int binding) { return ports.get(binding); }
 
+    int samplerCount() { return java.util.Collections.frequency(ports.values(),Port.sampler); }
+
     private void add(int binding,Port port) {
         if (binding < 0 || slots.putIfAbsent(binding,slots.size()) != null) throw new IllegalArgumentException("Invalid or duplicate binding " + binding);
         bindings=slots.size();
@@ -216,6 +219,14 @@ public final class PackSpec {
         }
         if (!Double.isFinite(actorRadius) || actorRadius<0 || (actorRadius!=0 && !reads(Input.actors)))
             throw new IOException("actorRadius requires scene.actors and a nonnegative finite distance");
+        if (modelTextures.length!=0) {
+            if (!reads(Input.actors) && !reads(Input.hands))
+                throw new IOException("Model textures require scene.actors or scene.hands");
+            var namesUsed=new java.util.HashSet<String>();
+            for (String name:modelTextures)
+                if (name==null || !name.matches("[a-zA-Z_][a-zA-Z0-9_]*") || !namesUsed.add(name))
+                    throw new IOException("Unknown or duplicate model sampler "+name);
+        }
         if ((reads(Input.shadowView) || reads(Input.actorDepth)) && (capture==null || capture.shadow==null))
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
