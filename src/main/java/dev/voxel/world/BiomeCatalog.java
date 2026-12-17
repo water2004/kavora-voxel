@@ -13,12 +13,18 @@ import java.nio.ByteBuffer;
 import java.util.IdentityHashMap;
 
 /** One registry index and one pack-defined value per Minecraft biome sample. */
-final class BiomeCatalog {
+public final class BiomeCatalog {
     static final int BYTES=64*8;
     private final IdentityHashMap<Holder<Biome>,Long> cache=new IdentityHashMap<>();
     private final PackSpec.BiomeRule[] rules;
 
-    BiomeCatalog(PackSpec.BiomeRule[] rules) { this.rules=rules; }
+    public BiomeCatalog(PackSpec.BiomeRule[] rules) { this.rules=rules; }
+
+    public int sample(ClientLevel level,net.minecraft.core.BlockPos pos) {
+        var biome=level.getBiome(pos);
+        var key=level.registryAccess().lookupOrThrow(Registries.BIOME).getKey(biome.value());
+        return value(biome,key);
+    }
 
     private int value(Holder<Biome> biome,Identifier key) {
         for (var rule:rules) {

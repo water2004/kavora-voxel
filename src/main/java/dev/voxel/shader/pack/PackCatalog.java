@@ -37,7 +37,7 @@ final class PackCatalog implements AutoCloseable {
             dev.voxel.terrain.SceneTargets.validate(spec.capture);
             var graph = new GraphPlan(spec);
             controls = new PackControls(spec,entry.settings());
-            values=new GameValues(spec.params.queries);
+            values=new GameValues(spec.params.queries,spec.biomes);
             plan = graph;
             LOG.info("Selected shader pack {} from {} ({} passes, exports {}, voxels {})",
                     spec.id,entry.file(),spec.passCount(),spec.exports,spec.voxels());
