@@ -28,8 +28,8 @@ abstract class FrameMixin implements FramePresenter {
         return windowSurface.isSuboptimal() ? original : SHADERS.present(original);
     }
 
-    @Override public void voxel$presentReal(VulkanCommandEncoder encoder, GpuTextureView frame) {
-        if (!windowSurface.isAcquired() || windowSurface.isSuboptimal()) return;
+    @Override public boolean voxel$presentExtra(VulkanCommandEncoder encoder, GpuTextureView frame) {
+        if (!windowSurface.isAcquired() || windowSurface.isSuboptimal()) return false;
         windowSurface.blitFromTexture(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder(),frame);
         ((FramePresenter.Batch)(Object)encoder).voxel$flushSurfaceBlit();
         windowSurface.present();
@@ -40,8 +40,10 @@ abstract class FrameMixin implements FramePresenter {
                 dev.voxel.KavoraVoxel.LOG.info("Presented interpolated + real frame via {}",
                         windowSurface.currentConfiguration().orElseThrow().presentMode());
             }
+            return !windowSurface.isSuboptimal();
         } catch (SurfaceException changed) {
             surfaceIsInvalid = windowSurfaceNeedsReconfiguring = true;
+            return false;
         }
     }
 

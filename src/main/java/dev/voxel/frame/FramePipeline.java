@@ -54,9 +54,9 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private final Foreground foreground = new Foreground();
     private final ArrayList<StorageImage> images = new ArrayList<>();
     private RenderTarget main;
-    private TextureTarget reduced, middle, deferred, packLayer;
+    private TextureTarget reduced, packLayer;
+    private PresentationBatch batch;
     private boolean layerReady;
-    private boolean queued, due;
     private StorageImage hdr, depth, motion, mask, resolved, clean, generated;
     private NativeEffect sr, fg;
     private GpuFence generationFence;
@@ -97,8 +97,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
 
     void startFrame() {
         foreground.reset();
-        due = queued;
-        queued = false;
+        if (batch != null) batch.startFrame();
         previousRendered = rendered;
         rendered = inputsReady = middleReady = inWorld = layerReady = false;
     }
@@ -232,8 +231,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             int format = plan.interpolation() == 2 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
             clean = allocate(plan.width(),plan.height(),format);
             generated = allocate(plan.width(),plan.height(),format);
-            deferred = new TextureTarget("Real frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
-            middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
+            batch = new PresentationBatch(presenter,encoder,plan.width(),plan.height());
         }
         for (int i = firstNew; i < images.size(); i++) images.get(i).initialize(cmd,s,false);
         return views;
@@ -260,7 +258,18 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         resource(packet,mask);
         resource(packet,output);
         try {
-            effect.dispatch();
+            int count = effect == fg ? batch.targets().size() : 1;
+            for (int index = 1; index <= count; index++) {
+                effect.dispatch(count,index);
+                if (effect == fg && !reset) {
+                    VulkanCommandEncoder.memoryBarrier(cmd,s);
+                    var target = batch.targets().get(index-1);
+                    blit(cmd,s,output.image(),((VulkanGpuTexture)target.getColorTexture()).vkImage(),
+                            plan.width(),plan.height(),false);
+                }
+                // All indices reuse a single SDK output after copying it.
+                if (index != count) VulkanCommandEncoder.memoryBarrier(cmd,s);
+            }
             return true;
         } catch (IOException error) {
             LOG.warn("Disabling {} until the settings or window size change",effect.name,error);
@@ -326,16 +335,12 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         inWorld = false;
     }
 
-    // In steady state the sequence is middle(n-1,n), real(n),
-    // middle(n,n+1). The next world's lighting runs between the two
-    // presents without a CPU sleep or an extra game tick.
-    @Override public VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack s) {
-        if (!due || camera.reset || fg == null) return cmd;
-        due = false;
+    @Override public VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack s, int pass, int total, boolean preferred) {
+        if (batch == null || camera.reset || !batch.due(pass,total,preferred)) return cmd;
         VulkanCommandEncoder.memoryBarrier(cmd,s);
         check(vkEndCommandBuffer(cmd),"early world");
         encoder.execute(cmd);
-        presenter.voxel$presentReal(encoder,deferred.getColorTextureView());
+        batch.presentNext();
         var next = encoder.allocateAndBeginTransientCommandBuffer();
         VulkanCommandEncoder.memoryBarrier(next,s);
         return next;
@@ -343,15 +348,19 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
 
     void generate(boolean allowed) {
         // A short pack may have no useful mid-frame checkpoint.
-        if (due && inputsReady && !camera.reset) {
-            due = false;
-            presenter.voxel$presentReal(encoder,deferred.getColorTextureView());
-        }
+        if (inputsReady && !camera.reset) batch.drain();
         if (!inputsReady || !allowed) {
             consecutive = false;
             return;
         }
         inputsReady = false;
+        int requested = VideoSettings.current().get(VideoOption.FG_MULTIPLIER);
+        int multiplier = Math.min(requested,profile.maxMultiplier(plan.interpolation()));
+        if (batch.targets().size() != multiplier-1) {
+            batch.resize(multiplier-1);
+            consecutive = false;
+            LOG.info("{} using {}x ({} intermediate frames, requested {}x)",fg.name,multiplier,multiplier-1,requested);
+        }
         try (var s = MemoryStack.stackPush()) {
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             VulkanCommandEncoder.memoryBarrier(cmd,s);
@@ -369,17 +378,12 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             if (plan.interpolation() == 2) generationFence = encoder.createFence();
             if (!consecutive) fg = null;
             middleReady = consecutive && !reset;
-            if (middleReady) {
-                // Flip the SDK output once. Overlay draws use the same viewport,
-                // destination blending and depth rules as the real image.
-                blit(cmd,s,generated.image(),((VulkanGpuTexture)middle.getColorTexture()).vkImage(),
-                        plan.width(),plan.height(),false);
-                VulkanCommandEncoder.memoryBarrier(cmd,s);
-            }
             check(vkEndCommandBuffer(cmd),"generate frame");
             encoder.execute(cmd);
-            if (middleReady) com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
-                    .clearDepthTexture(middle.getDepthTexture(),0.0);
+            if (middleReady) {
+                var clear = com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder();
+                for (var target : batch.targets()) clear.clearDepthTexture(target.getDepthTexture(),0.0);
+            }
         }
     }
 
@@ -388,28 +392,28 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         layerReady=false;
         var view=packLayer.getColorTextureView();
         Foreground.composite(main,view);
-        if (middleReady) Foreground.composite(middle,view);
+        if (middleReady) for (var target : batch.targets()) Foreground.composite(target,view);
     }
 
     GpuTextureView foregroundTarget(GpuTextureView original) {
-        if (!middleReady || due || original != main.getColorTextureView()) return original;
+        if (!middleReady || original != main.getColorTextureView()) return original;
         // The previous real frame has already been presented. Its storage is
         // free until compose() saves the completed frame for the next present.
-        return foreground.begin(deferred);
+        return foreground.begin(batch.scratch());
     }
 
-    void finishForeground() { foreground.finish(main, middle); }
+    void finishForeground() {
+        if (middleReady) foreground.finish(main,batch.targets());
+    }
 
-    RenderTarget overlayTarget(GpuTextureView destination) {
-        return middleReady && destination == main.getColorTextureView() ? middle : null;
+    java.util.List<? extends RenderTarget> overlayTargets(GpuTextureView destination) {
+        return middleReady && destination == main.getColorTextureView() ? batch.targets() : java.util.List.of();
     }
 
     GpuTextureView compose(GpuTextureView original) {
         if (!middleReady) return original;
         middleReady = false;
-        deferred.copyColorFrom(main);
-        queued = true;
-        return middle.getColorTextureView();
+        return batch.compose(main);
     }
 
     @Override public void close() {
@@ -433,15 +437,14 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             generationFence = null;
         }
         if (fg != null) encoder.queueForDestroy(fg::close);
-        if (middle != null) middle.destroyBuffers();
-        if (deferred != null) deferred.destroyBuffers();
+        if (batch != null) batch.close();
         retire(clean);
         retire(generated);
         fg = null;
-        middle = deferred = null;
+        batch = null;
         clean = generated = null;
         foreground.reset();
-        due = queued = consecutive = inputsReady = middleReady = false;
+        consecutive = inputsReady = middleReady = false;
     }
 
     private void release() {

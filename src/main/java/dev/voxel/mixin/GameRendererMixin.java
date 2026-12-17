@@ -97,8 +97,8 @@ abstract class GameRendererMixin {
             "Lnet/minecraft/client/renderer/DebugCrosshairRenderer;render(Lnet/minecraft/client/renderer/state/level/CameraRenderState;ILcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
     private void voxel$debugCrosshair(DebugCrosshairRenderer renderer, CameraRenderState camera, int scale,
                                       GpuTextureView color, GpuTextureView depth, Operation<Void> draw) {
-        var extra = SHADERS.overlayTarget(color);
-        if (extra != null) draw.call(renderer,camera,scale,extra.getColorTextureView(),extra.getDepthTextureView());
+        for (var extra : SHADERS.overlayTargets(color))
+            draw.call(renderer,camera,scale,extra.getColorTextureView(),extra.getDepthTextureView());
         draw.call(renderer,camera,scale,color,depth);
     }
 

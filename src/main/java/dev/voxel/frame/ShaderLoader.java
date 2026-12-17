@@ -123,8 +123,8 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         if (frames != null) frames.finishForeground();
     }
 
-    public RenderTarget overlayTarget(GpuTextureView destination) {
-        return frames == null ? null : frames.overlayTarget(destination);
+    public java.util.List<? extends RenderTarget> overlayTargets(GpuTextureView destination) {
+        return frames == null ? java.util.List.of() : frames.overlayTargets(destination);
     }
 
     public GpuTextureView present(GpuTextureView original) {

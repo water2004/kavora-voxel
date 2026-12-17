@@ -36,15 +36,15 @@ public interface ShaderFrame {
     /** Call before recording the world. A pack may invalidate more history than the loader. */
     Inputs acquire(VkCommandBuffer cmd, MemoryStack stack, boolean historyValid, float deltaSeconds);
 
-    /** Optional scheduling point between passes. Continue on the returned command buffer. */
-    VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack stack);
+    /** Pass boundary and optional preferred split. Continue on the returned command buffer. */
+    VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack stack, int pass, int total, boolean preferred);
 
     /** Only for LOADER. Replaces the pack's temporal resolve, before exposure and bloom. */
     void reconstruct(VkCommandBuffer cmd, MemoryStack stack);
 
     /** Publish display-size RGBA8 images, bottom-left. Zero displayImage means
      * direct rendering. Optional premultiplied foreground is applied after
-     * interpolation at both presentation times, before screen effects and HUD. */
+     * interpolation at all presentation times, before screen effects and HUD. */
     void finish(VkCommandBuffer cmd, MemoryStack stack, long displayImage, long foregroundImage);
 
     long allocatedBytes();

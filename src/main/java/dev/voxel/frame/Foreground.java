@@ -14,7 +14,7 @@ import org.joml.Vector4f;
 
 import java.util.Optional;
 
-/** One full-resolution hand and screen-effects layer for both presentation times.
+/** One full-resolution hand and screen-effects layer for all presentation times.
  * Minecraft keeps its projection, depth attachment and feature dispatcher. */
 final class Foreground {
     private static final RenderPipeline OVER = RenderPipeline.builder()
@@ -34,11 +34,11 @@ final class Foreground {
         return layer;
     }
 
-    void finish(RenderTarget real, RenderTarget generated) {
+    void finish(RenderTarget real, java.util.List<? extends RenderTarget> generated) {
         if (layer == null) return;
         try {
             composite(real,layer);
-            composite(generated,layer);
+            for (var target : generated) composite(target,layer);
         } finally {
             reset();
         }

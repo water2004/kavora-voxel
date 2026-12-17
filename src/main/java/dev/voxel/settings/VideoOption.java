@@ -17,6 +17,7 @@ public enum VideoOption {
     UPSCALER(0,0,3,1,Unit.MODE,false),
     SR_QUALITY(1,0,4,1,Unit.MODE,false),
     FRAME_GENERATION(0,0,2,1,Unit.MODE,false),
+    FG_MULTIPLIER(2,2,Integer.MAX_VALUE,1,Unit.MODE,false),
     TAA(1,Unit.TOGGLE,false);
 
     enum Unit {

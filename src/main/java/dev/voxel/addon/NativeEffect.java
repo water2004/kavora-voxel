@@ -12,7 +12,7 @@ import static java.lang.foreign.ValueLayout.*;
  * No downcall may retain a pointer to the per-frame arguments. */
 public final class NativeEffect implements AutoCloseable {
     private final Arena scope = Arena.ofShared();
-    private final MethodHandle activate, record, destroy;
+    private final MethodHandle activate, record, interpolate, destroy;
     private final MemorySegment session, frame;
     public final int width, height;
     public final String name;
@@ -36,6 +36,8 @@ public final class NativeEffect implements AutoCloseable {
                     FunctionDescriptor.of(JAVA_INT, ADDRESS));
             record = linker.downcallHandle(lib.findOrThrow("kv_record_v1"),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+            interpolate = generation ? lib.find("kv_interpolate_v1").map(symbol -> linker.downcallHandle(symbol,
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT))).orElse(null) : null;
             destroy = linker.downcallHandle(lib.findOrThrow("kv_destroy_v1"),
                     FunctionDescriptor.ofVoid(ADDRESS));
             var cfg = scope.allocateFrom(JAVA_INT, generation ? 2 : 1, quality, w, h, renderWidth, renderHeight);
@@ -70,10 +72,15 @@ public final class NativeEffect implements AutoCloseable {
         return packet.clear().putLong(commandBuffer).putLong(++sequence).putInt(reset || sequence == 1 ? 1 : 0);
     }
 
-    public void dispatch() throws IOException {
+    /** All indices of a pair share one packet and one real-frame sequence number. */
+    public void dispatch(int count, int index) throws IOException {
         if (packet.position() != frame.byteSize()) throw new IllegalStateException("Invalid native frame layout");
         try {
-            check((int)record.invokeExact(session, frame), "dispatch");
+            if (count == 1) check((int)record.invokeExact(session, frame), "dispatch");
+            else {
+                if (interpolate == null) throw new IOException("No indexed interpolation entry point");
+                check((int)interpolate.invokeExact(session, frame, count, index), "interpolation");
+            }
         } catch (Throwable failure) {
             if (failure instanceof Error error) throw error;
             throw new IOException(name + " recording failed", failure);

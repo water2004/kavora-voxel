@@ -331,10 +331,13 @@ public final class Capture {
 
     private static String interpolatedFile;
 
-    public static void captureInterpolated(com.mojang.blaze3d.pipeline.RenderTarget target) {
+    public static void captureInterpolated(java.util.List<? extends com.mojang.blaze3d.pipeline.RenderTarget> targets) {
         if (interpolatedFile == null) return;
-        PENDING.incrementAndGet();
-        Screenshot.grab(Minecraft.getInstance().gameDirectory,interpolatedFile,target,1,result -> PENDING.decrementAndGet());
+        for (int i=0;i<targets.size();i++) {
+            String prefix=targets.size()==1 ? "middle_" : "middle"+(i+1)+"_";
+            PENDING.incrementAndGet();
+            Screenshot.grab(Minecraft.getInstance().gameDirectory,prefix+interpolatedFile,targets.get(i),1,result -> PENDING.decrementAndGet());
+        }
         interpolatedFile = null;
     }
 
@@ -412,7 +415,7 @@ public final class Capture {
         if (!sequence || !PROFILE_MOTION) {
             PENDING.incrementAndGet();
             String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
-            if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = "middle_"+file;
+            if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = file;
             if (sequence) {
                 Path path = mc.gameDirectory.toPath().resolve(Screenshot.SCREENSHOT_DIR).resolve(file);
                 Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> PNG.execute(() -> {

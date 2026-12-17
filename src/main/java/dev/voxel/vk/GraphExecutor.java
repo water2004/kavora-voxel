@@ -311,7 +311,7 @@ public final class GraphExecutor implements AutoCloseable {
                             0,edge,null,null);
                     if (profile!=null) profile.mark(cmd,2+pass.index);
                 }
-                if(op.checkpoint.test()) cmd=frame.checkpoint(cmd,stack);
+                cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
                 boolean scheduled=op.scheduled(available);
                 // An unchanged acceleration structure must still be bound in

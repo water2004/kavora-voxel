@@ -5,7 +5,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 
 /** The game owns surface recovery and the device owns all submission lifetimes. */
 public interface FramePresenter {
-    void voxel$presentReal(VulkanCommandEncoder encoder, GpuTextureView frame);
+    boolean voxel$presentExtra(VulkanCommandEncoder encoder, GpuTextureView frame);
 
     interface Uploads {
         void voxel$sealUploads();

@@ -38,8 +38,8 @@ abstract class LevelRendererMixin {
             GpuTextureView colour,
             GpuTextureView depth,
             Operation<Void> draw) {
-        var extra = SHADERS.overlayTarget(colour);
-        if (extra != null) draw.call(outline,extra.getColorTextureView(),extra.getDepthTextureView());
+        for (var extra : SHADERS.overlayTargets(colour))
+            draw.call(outline,extra.getColorTextureView(),extra.getDepthTextureView());
         draw.call(outline,colour,depth);
     }
 

@@ -9,13 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(targets = "dev.voxel.frame.FramePipeline")
+@Mixin(targets = "dev.voxel.frame.PresentationBatch")
 abstract class InterpolationMixin {
-    @Shadow private TextureTarget middle;
+    @Shadow abstract java.util.List<TextureTarget> targets();
 
     @Inject(method = "compose", at = @At("RETURN"))
     private void capture(CallbackInfoReturnable<GpuTextureView> cir) {
-        if (middle != null && cir.getReturnValue() == middle.getColorTextureView())
-            Capture.captureInterpolated(middle);
+        Capture.captureInterpolated(targets());
     }
 }
