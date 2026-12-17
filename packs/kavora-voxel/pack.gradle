@@ -15,12 +15,14 @@ def shaderPack = tasks.register('shaderPack', Zip) {
     archiveBaseName = packRoot.name
     archiveVersion = project.version
     destinationDirectory = layout.buildDirectory.dir('shaderpacks')
-    from(packRoot) {
-        include 'kavora.json', 'graph/**', 'lang/**', 'shaders/**', 'sky/**'
-        exclude 'sky/clouds/revelation_maps.bin', 'sky/clouds/revelation_body.bin',
-                'sky/clouds/revelation_curl.bin', 'sky/clouds/transport.bin'
+    into('kavora') {
+        from(packRoot) {
+            include 'pack.json', 'graph/**', 'lang/**', 'programs/**', 'sky/**'
+            exclude 'sky/clouds/revelation_maps.bin', 'sky/clouds/revelation_body.bin',
+                    'sky/clouds/revelation_curl.bin', 'sky/clouds/transport.bin'
+        }
+        from(compileShaders)
     }
-    from(compileShaders)
     reproducibleFileOrder = true
     preserveFileTimestamps = false
 }

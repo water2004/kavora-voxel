@@ -67,7 +67,7 @@ loom {
             inherit client
             source sourceSets.testmod
             vmArgs "-Dvoxel.scenes=${project.findProperty('scenes') ?: 'smoke'}", '-Dvoxel.profile=true'
-            if (Boolean.getBoolean("voxel.live")) vmArgs "-Dvoxel.shaderRoot=${file('packs/kavora-voxel/shaders')}"
+            if (Boolean.getBoolean("voxel.live")) vmArgs "-Dvoxel.shaderRoot=${file('packs/kavora-voxel/programs')}"
             System.properties.findAll { k,v -> k.startsWith('voxel.') }.each { k,v -> vmArgs "-D$k=$v" }
         }
     }

@@ -1,5 +1,5 @@
 {
-  "api": 2,
+  "api": 3,
   "id": "lamplight",
   "name": "Lamplight",
   "blockMaterials": "materials.json",

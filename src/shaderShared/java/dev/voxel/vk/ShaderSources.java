@@ -29,7 +29,7 @@ final class ShaderSources {
             header.append("#define KV_BIND_").append(key).append(' ').append(binding).append('\n');
         });
         bindings=header.toString();
-        directory = override!=null ? override : spec.file("shaders");
+        directory = override!=null ? override : spec.file("programs");
     }
 
     String compute(Pass pass) throws IOException {

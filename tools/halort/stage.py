@@ -14,7 +14,7 @@ WORK = ROOT / ".dev" / "halo" / "project"
 VK = WORK / "src/main/java/dev/voxel/vk"
 PACK = WORK / "packs/kavora-voxel"
 GRAPH = PACK / "graph"
-SHADERS = PACK / "shaders"
+SHADERS = PACK / "programs"
 SHARED = WORK / "src/shaderShared/java/dev/voxel/vk"
 CAMERAS = ("cloud_rim,cloud_face,cloud_noon,cloud_bands,cloud_west,clouddawn,cloud_top,cloud_rain,"
            "cloud_sea,cloud_above,highnoon,cloud_over,pines,dusk,cloud_deck,clouddusk")

@@ -44,7 +44,7 @@ final class PackCatalog implements AutoCloseable {
             var entry=matches.getFirst();
             Path path=entry.path;
             if (!Files.isDirectory(path)) archive=FileSystems.newFileSystem(path);
-            var spec=PackSpec.open(archive==null?path:archive.getPath("/"));
+            var spec=PackSpec.open(PackSpec.resolve(archive==null?path:archive.getPath("/"),PackSpec.DIRECTORY));
             if (!entry.id.equals(spec.id)) throw new IOException("Pack changed during selection");
             PackAdapter.Exports.valueOf(spec.exports);
             var graph=new GraphPlan(spec);
@@ -72,8 +72,8 @@ final class PackCatalog implements AutoCloseable {
         if (!folder && !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) return;
         try(var fs=folder?null:FileSystems.newFileSystem(path)) {
             var root=folder?path:fs.getPath("/");
-            if (!Files.isRegularFile(root.resolve("kavora.json"))) return;
-            var spec=PackSpec.open(root);
+            if (!Files.isRegularFile(root.resolve(PackSpec.DIRECTORY).resolve(PackSpec.MANIFEST))) return;
+            var spec=PackSpec.header(PackSpec.resolve(root,PackSpec.DIRECTORY));
             if (spec.id.equals(OFF)) throw new IOException("Reserved pack ID");
             entries.add(new Entry(spec.id,spec.name,path));
         } catch (IOException | RuntimeException e) {

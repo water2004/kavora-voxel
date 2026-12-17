@@ -8,6 +8,8 @@ import java.util.*;
 
 /** Shared format reader for the client and offline compiler. All paths are pack-relative. */
 public final class PackSpec {
+    public static final String DIRECTORY = "kavora";
+    public static final String MANIFEST = "pack.json";
     private static final Gson JSON = new Gson();
     public enum Input {
         color, depth, camera, opaqueDepth, opaqueColor, forwardColor, forwardDepth, atlas, solid, translucent,
@@ -107,11 +109,15 @@ public final class PackSpec {
         if (spec.hasBatch()) spec.program=read(root,spec.data.batch.program,BatchProgram.class);
         return spec;
     }
-    static PackSpec manifest(Path root) throws IOException {
-        var spec=read(root,"kavora.json",PackSpec.class);
+    public static PackSpec header(Path root) throws IOException {
+        var spec=read(root,MANIFEST,PackSpec.class);
         spec.root=root;
-        if (spec.api!=2 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null)
+        if (spec.api!=3 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
             throw new IOException("Unsupported shader pack manifest");
+        return spec;
+    }
+    static PackSpec manifest(Path root) throws IOException {
+        var spec=header(root);
         spec.steps=read(root,spec.graph,Pass[].class);
         spec.data=read(root,spec.resources,Resources.class);
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
