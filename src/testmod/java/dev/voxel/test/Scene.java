@@ -85,6 +85,10 @@ enum Scene {
     PASSAGE(-334, 74.6, -456, 0, 6, 2100),
     SWITCH(18000),
     TORCH_BREAK(-331.5, 74, -462.5, 0, 0, 18000),
+    ACTORS(-332,74,-464,0,14,18000),
+    ACTORS_PAN(-332,74,-464,0,14,18000,new Sweep(0,0,0,92,13)),
+    ACTORS_REVERSE(-332,74,-464,180,14,18000),
+    ACTORS_CLEAR(-332,74,-464,0,14,18000),
     HAND_EMPTY(-332,74,-464,0,14,18000),
     HAND_TORCH(-332,74,-464,0,14,18000),
     HAND_SOUL(-332,74,-464,0,14,18000),
@@ -413,11 +417,15 @@ enum Scene {
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         }
+        boolean models=this==ACTORS || this==ACTORS_PAN || this==ACTORS_REVERSE;
+        if (!models) clearActors(level);
         if (held()) setupHands(level, player);
         player.teleportTo(server.getLevel(dimension()), target.x, target.y, target.z, Set.of(), yaw, pitch, true);
         switch (this) {
             case WINDOW, DARK, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, false);
             case TORCH, TORCH_BREAK -> lodge(level, true);
+            case ACTORS, ACTORS_PAN, ACTORS_REVERSE -> actors(level);
+            case ACTORS_CLEAR -> lodge(level,true);
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
@@ -527,6 +535,37 @@ enum Scene {
             var state = level.getBlockState(pos);
             state.getBlock().animateTick(state, level, pos, level.getRandom());
         }
+    }
+
+    // Test-owned UUIDs allow cleanup even when a rotating shot is followed
+    // by a different fixture, or the last run was interrupted.
+    private static UUID actorId(int side) {
+        return UUID.nameUUIDFromBytes(("scene-cow-"+side).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static void clearActors(ServerLevel level) {
+        for (int side:new int[]{-1,1}) {
+            var old=level.getEntity(actorId(side));
+            if (old!=null) old.discard();
+        }
+    }
+
+    // Two owners sharing a mesh and skin, a chest and a position-only custom callback.
+    private static void actors(ServerLevel level) {
+        lodge(level,true);
+        for (int side:new int[]{-1,1}) {
+            UUID id=actorId(side);
+            if (level.getEntity(id)==null) {
+                var cow=java.util.Objects.requireNonNull(net.minecraft.world.entity.EntityTypes.COW.create(
+                        level,net.minecraft.world.entity.EntitySpawnReason.COMMAND));
+                cow.setUUID(id);
+                cow.setNoAi(true);
+                cow.snapTo(-331.5+side*1.45,74,-459.5,180+side*18,0);
+                level.addFreshEntity(cow);
+            }
+        }
+        set(level,LODGE.offset(0,1,8),CHEST);
+        set(level,LODGE.offset(0,0,4),END_PORTAL);
     }
 
     // The room remains identical between DARK, TORCH and REMOVED.
