@@ -9,7 +9,7 @@ import java.util.HashMap;
 import java.util.regex.Pattern;
 
 /** One source snapshot per compilation. All include names are relative to the
- * shader root, both in the jar and in the live development directory. */
+ * shader root, with api/ reserved for loader-provided headers. */
 final class ShaderSources {
     private static final Pattern INCLUDE = Pattern.compile("#include\\s+\"([a-z0-9_]+(?:/[a-z0-9_]+)*\\.glsl)\"");
     private static final String LINES = "#extension GL_GOOGLE_cpp_style_line_directive : enable\n";
@@ -17,23 +17,37 @@ final class ShaderSources {
     private final HashMap<String, String[]> cache = new HashMap<>();
     private final ArrayDeque<String> stack = new ArrayDeque<>();
 
-    ShaderSources(Path directory) { this.directory = directory; }
+    private final PackSpec spec;
+    private final String bindings;
+
+    ShaderSources(PackSpec spec, Path override) throws IOException {
+        this.spec=spec;
+        var header=new StringBuilder("#define KV_API ").append(spec.api).append('\n');
+        if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
+        spec.data.inputs.forEach((input,binding)-> {
+            String key=input.name().replaceAll("([A-Z])","_$1").toUpperCase(java.util.Locale.ROOT);
+            header.append("#define KV_BIND_").append(key).append(' ').append(binding).append('\n');
+        });
+        bindings=header.toString();
+        directory = override!=null ? override : spec.file("shaders");
+    }
 
     String compute(Pass pass) throws IOException {
-        boolean query = pass == Pass.RAY_VISIBILITY || pass == Pass.RAY_LIGHTING;
-        var out = new StringBuilder(query ? "#version 460\n" : "#version 450\n").append(LINES);
-        if (query) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n");
-        if (pass == Pass.RAY_LIGHTING) out.append("#define RAY_SHADOWS\n");
-        if (pass == Pass.CLOUD_COMPOSE || pass == Pass.MAP_COMPOSE) out.append("#define CLOUD_PREDICTION\n");
-        if (pass == Pass.MAP_FEATURES || pass == Pass.MAP_COMPOSE) out.append("#define CLOUD_MAP\n");
-        append(out, "frame.glsl");
-        append(out, pass.source());
+        var out=new StringBuilder();
+        if (spec.prelude!=null) {
+            out.append(pass.extensions.length==0 ? "#version 450\n" : "#version 460\n").append(LINES);
+            for (String extension:pass.extensions) out.append("#extension ").append(extension).append(" : require\n");
+            for (String define:pass.defines) out.append("#define ").append(define).append('\n');
+            out.append(bindings);
+            append(out,spec.prelude);
+        }
+        append(out,pass.shader);
         return out.toString();
     }
 
-    String inference(String shader) throws IOException {
-        var out = new StringBuilder("#version 450\n").append(LINES);
-        append(out, "inference/" + shader + ".comp");
+    String batch(String shader) throws IOException {
+        var out=new StringBuilder("#version 450\n").append(LINES);
+        append(out,shader);
         return out.toString();
     }
 
@@ -47,13 +61,13 @@ final class ShaderSources {
         var lines = cache.get(file);
         if (lines != null) return lines;
         String source;
-        if (directory == null) {
+        if (file.startsWith("api/")) {
             try (var input = ShaderSources.class.getResourceAsStream("/voxel/" + file)) {
                 if (input == null) throw new IOException("Resource not found");
                 source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             }
         } else {
-            source = Files.readString(directory.resolve(file));
+            source = Files.readString(PackSpec.resolve(directory,file));
         }
         lines = source.split("\\R");
         cache.put(file, lines);
@@ -78,7 +92,7 @@ final class ShaderSources {
             int first = 0;
             if (out.isEmpty()) {
                 if (!lines[0].startsWith("#version ")) throw new IOException("Missing #version in " + file);
-                out.append(lines[0]).append('\n').append(LINES);
+                out.append(lines[0]).append('\n').append(LINES).append(bindings);
                 first = 1;
             }
             line(out, file, first + 1);

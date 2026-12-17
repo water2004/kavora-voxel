@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "kavora-voxel",
+  "name": "Kavora Voxel",
+  "exports": "TEMPORAL_HDR",
+  "materials": true,
+  "replaceWeather": true,
+  "replaceSky": true,
+  "replaceWater": true,
+  "prelude": "frame.glsl",
+  "graph": "graph/passes.json",
+  "resources": "graph/resources.json",
+  "options": "graph/options.json",
+  "frame": "graph/frame.json"
+}

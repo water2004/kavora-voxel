@@ -23,8 +23,8 @@ public record StorageImage(long image, long view, long allocation, long allocate
                 z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,1,1);
     }
 
-    static StorageImage sampled(VulkanDevice device, int size, int depth, int layers, int levels, int format) {
-        return create(device,size,size,depth,format,VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+    static StorageImage sampled(VulkanDevice device, int width, int height, int depth, int layers, int levels, int format) {
+        return create(device,width,height,depth,format,VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT,layers,levels);
     }
 

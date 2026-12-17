@@ -1,0 +1,61 @@
+{
+  "presets": [
+    {
+      "name": "kv.preset.0",
+      "values": {
+        "shadow_texels": 4,
+        "full_sky": 0
+      }
+    },
+    {
+      "name": "kv.preset.1",
+      "values": {
+        "shadow_texels": 8,
+        "full_sky": 0
+      }
+    },
+    {
+      "name": "kv.preset.2",
+      "values": {
+        "shadow_texels": 12,
+        "full_sky": 1
+      }
+    }
+  ],
+  "options": [
+    {"key": "full_clouds", "page": "quality", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "enabled": "clouds"},
+    {"key": "full_sky", "page": "quality", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
+    {"key": "shadow_mode", "page": "quality", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.shadow.soft", "kv.shadow.ray"], "capability": "rays", "deferred": true},
+    {"key": "shadow_texels", "page": "quality", "initial": 8, "min": 2, "max": 16, "step": 1, "unit": "PX", "deferred": true},
+    {"key": "particles", "page": "quality", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
+    {"key": "sun", "page": "light", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "sky_light", "page": "light", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "lamps", "page": "light", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},
+    {"key": "bounce", "page": "light", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT"},
+    {"key": "shadows", "page": "light", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT"},
+    {"key": "occlusion", "page": "light", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT"},
+    {"key": "emissive", "page": "light", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "glass_tint", "page": "light", "initial": 100, "min": 0, "max": 150, "step": 5, "unit": "PCT"},
+    {"key": "clouds", "page": "sky", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
+    {"key": "cloud_rendering", "page": "sky", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.cloud.standard", "kv.cloud.detailed"], "capability": "matrix", "enabled": "clouds"},
+    {"key": "cover", "page": "sky", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT", "enabled": "clouds"},
+    {"key": "cloud_shadow", "page": "sky", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT", "enabled": "clouds"},
+    {"key": "galaxy", "page": "sky", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},
+    {"key": "stars", "page": "sky", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},
+    {"key": "fog", "page": "sky", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "shafts", "page": "sky", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT", "enabled": "fog>0"},
+    {"key": "waves", "page": "water", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "absorption", "page": "water", "initial": 100, "min": 5, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "caustics", "page": "water", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT"},
+    {"key": "beams", "page": "water", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
+    {"key": "wetness", "page": "water", "initial": 100, "min": 0, "max": 150, "step": 5, "unit": "PCT"},
+    {"key": "ripples", "page": "water", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT"},
+    {"key": "auto_exposure", "page": "image", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "preserveHistory": true},
+    {"key": "exposure", "page": "image", "initial": 0, "min": -40, "max": 40, "step": 1, "unit": "EV", "preserveHistory": true},
+    {"key": "bloom", "page": "image", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT", "preserveHistory": true},
+    {"key": "vignette", "page": "image", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT", "preserveHistory": true},
+    {"key": "saturation", "page": "image", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT", "preserveHistory": true},
+    {"key": "contrast", "page": "image", "initial": 100, "min": 50, "max": 150, "step": 1, "unit": "PCT", "preserveHistory": true},
+    {"key": "warmth", "page": "image", "initial": 0, "min": -100, "max": 100, "step": 5, "unit": "PCT", "preserveHistory": true}
+  ]
+}

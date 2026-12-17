@@ -28,7 +28,7 @@ dependencies {
 
 processResources {
     inputs.property 'version', version
-    def lab = file('src/main/resources/voxel/lab_sample.glsl')
+    def lab = file('src/main/resources/voxel/api/lab_sample.glsl')
     inputs.file(lab)
     filesMatching(['assets/kavora-voxel/shaders/terrain.fsh','assets/kavora-voxel/shaders/actor.fsh']) {
         filter { line -> line == '#include "lab_sample.glsl"' ? lab.getText('UTF-8') : line }
@@ -37,10 +37,12 @@ processResources {
 }
 
 // Compile the same pure shader code into the mod and the offline tool.
-// Changing unrelated Java classes must not invalidate every SPIR-V binary.
+// The loader has no dependency on a particular shader pack.
 sourceSets {
     main.java.srcDir 'src/shaderShared/java'
     shaderTool {
+        resources.srcDir 'src/main/resources'
+        resources.include 'voxel/api/**'
         java.srcDir 'src/shaderShared/java'
         compileClasspath += configurations.compileClasspath
         runtimeClasspath += configurations.runtimeClasspath
@@ -49,22 +51,6 @@ sourceSets {
         compileClasspath += main.compileClasspath + main.output
         runtimeClasspath += main.runtimeClasspath + main.output
     }
-}
-
-// A plain shaderc build, without a display or a vendor-specific SDK.
-// The game already ships the correct LWJGL binaries for the build host.
-def kernelOutput = layout.buildDirectory.dir('generated/compute')
-def compileShaders = tasks.register('compileShaders', JavaExec) {
-    def shaders = file('src/main/resources/voxel')
-    classpath = sourceSets.shaderTool.runtimeClasspath
-    mainClass = 'dev.voxel.vk.CompileShaders'
-    jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
-    inputs.dir(shaders).withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.dir(kernelOutput)
-    args shaders.absolutePath, kernelOutput.get().asFile.absolutePath
-}
-processResources {
-    from(compileShaders) { into 'voxel' }
 }
 
 loom {
@@ -81,7 +67,7 @@ loom {
             inherit client
             source sourceSets.testmod
             vmArgs "-Dvoxel.scenes=${project.findProperty('scenes') ?: 'smoke'}", '-Dvoxel.profile=true'
-            if (Boolean.getBoolean("voxel.live")) vmArgs "-Dvoxel.shaderRoot=${file('src/main/resources/voxel')}"
+            if (Boolean.getBoolean("voxel.live")) vmArgs "-Dvoxel.shaderRoot=${file('packs/kavora-voxel/shaders')}"
             System.properties.findAll { k,v -> k.startsWith('voxel.') }.each { k,v -> vmArgs "-D$k=$v" }
         }
     }
@@ -107,3 +93,7 @@ soundCategory_master:0.0
         }
     }
 }
+
+// Optional companion project, never evaluated from installed shaderpacks.
+def companion = file('packs/kavora-voxel/pack.gradle')
+if (companion.isFile()) apply from: companion

@@ -1,9 +1,6 @@
 package dev.voxel.settings;
 
-import dev.voxel.shader.builtin.ShaderSettings;
-import dev.voxel.shader.builtin.ShaderOption;
-
-import dev.voxel.shader.builtin.HybridRenderer;
+import static dev.voxel.KavoraVoxel.SHADERS;
 
 /** Exercise the same preview path as the settings screen, without a config write. */
 public final class CloudComparison {
@@ -15,12 +12,11 @@ public final class CloudComparison {
         boolean detailed=fixed ? MODE.equals("detailed") : (frame/span&1)!=0;
         String variant=detailed ? "detailed" : "standard";
         if(frame==0 || !fixed && step==0) {
-            ShaderSettings.preview(ShaderSettings.saved().with(ShaderOption.CLOUDS,1)
-                    .with(ShaderOption.FULL_CLOUDS,Boolean.getBoolean("voxel.fullClouds") ? 1 : 0)
-                    .with(ShaderOption.CLOUD_RENDERING,detailed ? 1 : 0));
+            SHADERS.active().preview(java.util.Map.of("clouds",1,"full_clouds",Boolean.getBoolean("voxel.fullClouds") ? 1 : 0,
+                    "cloud_rendering",detailed ? 1 : 0));
             System.setProperty("voxel.scene",scene+"-"+variant);
         }
-        if(MODE.equals("moving")) HybridRenderer.INSTANCE.setCaptureOffset(step/60f);
+        if(MODE.equals("moving")) SHADERS.active().setCaptureOffset(step/60f);
         return !fixed && frame<2*span && step==span-1 ? scene+"-"+variant+".png" : null;
     }
 }

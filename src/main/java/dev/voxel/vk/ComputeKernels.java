@@ -26,42 +26,39 @@ final class ComputeKernels {
     private record Binding(int index, int type) {}
 
     private final VkDevice device;
-    private final long[] sets = new long[Pass.ORDER.length];
-    private final long[] layouts = new long[Pass.ORDER.length];
-    private final long[] pipelines = new long[Pass.ORDER.length];
-    private final Binding[][] resources = new Binding[Pass.ORDER.length][];
-    private int slots;
+    private final long[] sets, layouts, pipelines;
+    private final Binding[][] resources;
+    private final String[] sources;
+    private final PackSpec spec;
 
-    private final String[] sources = new String[Pass.ORDER.length];
-
-    ComputeKernels(DeviceProfile profile, Path directory, ComputeKernels previous,
-                   boolean prediction, java.util.function.Consumer<String> stage) throws IOException {
-        this.device = profile.backend.vkDevice();
-        var shaders = new ShaderSources(directory);
-        try (var compiler = directory == null ? null : new ShaderCompiler()) {
-            for (Pass pass : Pass.ORDER) {
-                if (!pass.shouldCompile(prediction, profile.rays(), profile.reconstruction())) continue;
+    ComputeKernels(PackSpec spec,DeviceProfile profile, Path directory, ComputeKernels previous,
+                   boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
+        this.spec=spec;
+        this.device=profile.backend.vkDevice();
+        int count=spec.steps.length;
+        sets=new long[count];
+        layouts=new long[count];
+        pipelines=new long[count];
+        resources=new Binding[count][];
+        sources=new String[count];
+        var shaders = new ShaderSources(spec,directory);
+        try (var compiler=new ShaderCompiler()) {
+            var cache=new KernelCache(spec,compiler);
+            for (Pass pass:spec.steps) {
+                if (!pass.shouldCompile(matrix, profile.rays(), profile.reconstruction())) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
-                byte[] code;
-                if (directory == null) {
-                    if (System.getProperty("voxel.shaderRoot") != null) sources[i] = shaders.compute(pass);
-                    try (var input = Pass.class.getResourceAsStream("/voxel/" + pass.name + ".spv")) {
-                        if (input == null) throw new IOException("Missing compiled shader " + pass);
-                        code = input.readAllBytes();
-                    }
-                } else {
-                    String source = sources[i] = shaders.compute(pass);
-                    if (previous != null && source.equals(previous.sources[i])) continue;
-                    code = compiler.compile(pass, source);
-                }
+                String source=sources[i]=shaders.compute(pass);
+                if (previous!=null && source.equals(previous.sources[i])) continue;
+                byte[] code=cache.compute(pass,source);
                 try {
                     createPipeline(pass, code, profile.pushDescriptors);
                 } catch (RuntimeException e) {
-                    if (!pass.rayPass()) throw e;
+                    if (pass.requires!=Pass.Feature.rays || e instanceof IllegalArgumentException) throw e;
                     profile.disableRays(e);
                 }
             }
+            dev.voxel.KavoraVoxel.LOG.info("Reused {} compiled kernels for {}",cache.hits(),spec.id);
         } catch (IOException | RuntimeException | Error e) {
             destroy();
             throw e;
@@ -76,9 +73,18 @@ final class ComputeKernels {
                 sets[i] = previous.sets[i];
                 resources[i] = previous.resources[i];
                 previous.pipelines[i] = previous.layouts[i] = previous.sets[i] = 0;
-                for (var b : resources[i]) slots = Math.max(slots, b.index + 1);
             }
         }
+    }
+
+    private static int descriptor(PackSpec.Port port) {
+        return switch(port) {
+            case sampler -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            case storage -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            case uniform -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            case buffer -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            case acceleration -> VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        };
     }
 
     private void createPipeline(Pass pass, byte[] data, int maxPush) {
@@ -98,7 +104,9 @@ final class ComputeKernels {
             var bindings = VkDescriptorSetLayoutBinding.calloc(resources[i].length, s);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
-                slots = Math.max(slots, b.index + 1);
+                var expected=spec.port(b.index);
+                if (expected==null || descriptor(expected)!=b.type)
+                    throw new IllegalArgumentException(pass+" has incompatible binding "+b.index+", declared "+expected);
                 bindings.get(j).binding(b.index).descriptorCount(1).descriptorType(b.type).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
             }
             var set = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
@@ -158,30 +166,27 @@ final class ComputeKernels {
         if (result != SPVC_SUCCESS) throw new IllegalStateException("SPIRV-Cross reflection failed " + result);
     }
 
-    VkWriteDescriptorSet.Buffer descriptors(MemoryStack stack, int supplied) {
-        if (slots > supplied) throw new IllegalStateException("Missing frame binding " + (slots - 1));
-        var sets = VkWriteDescriptorSet.calloc(supplied, stack);
-        for (int i = 0; i < supplied; ++i) sets.get(i).sType$Default().dstBinding(i).descriptorCount(1);
+    VkWriteDescriptorSet.Buffer descriptors(MemoryStack stack) {
+        var sets = VkWriteDescriptorSet.calloc(spec.bindings, stack);
+        spec.eachBinding((binding,i) -> sets.get(i).sType$Default().dstBinding(binding).descriptorCount(1));
         return sets;
     }
 
-    void run(VkCommandBuffer cmd, Pass pass, VkWriteDescriptorSet.Buffer frame, int width, int height) {
-        run(cmd, pass, frame, width, height, 1);
-    }
-
-    void run(VkCommandBuffer cmd, Pass pass, VkWriteDescriptorSet.Buffer frame, int width, int height, int depth) {
+    void run(VkCommandBuffer cmd, GraphPlan.Operation op, VkWriteDescriptorSet.Buffer frame) {
+        var pass=op.pass;
+        if (pipelines[pass.index]==0) throw new IllegalStateException("Unsupported pass " + pass);
         int i = pass.ordinal();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var writes = VkWriteDescriptorSet.malloc(resources[i].length, stack);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
-                var src = frame.get(b.index);
+                var src = frame.get(spec.slot(b.index));
                 if (src.descriptorType() != b.type) throw new IllegalStateException(pass + " incorrect binding " + b.index);
                 writes.get(j).set(src);
             }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
             vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layouts[i], 0, writes);
-            vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, depth);
+            vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
         }
     }
 

@@ -4,11 +4,9 @@ import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.world.DistantTerrain;
 
-/** One VMA buffer, five descriptor ranges. Keep the addressable world prefix
+/** One VMA buffer, three descriptor ranges. Keep the addressable world prefix
  * within the signed byte offsets used by the Java upload path. */
 record WorldLayout(int surfaceOffset, int worldBytes) {
-    // Directional transmission, three pairs of diffuse hemispheres and a working copy.
-    static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 7 * 8);
     private static final long MIB = 1L << 20;
     private static final int ALIGN = 256;
 
@@ -20,8 +18,8 @@ record WorldLayout(int surfaceOffset, int worldBytes) {
     }
 
     static WorldLayout fit(long range, long limit, int local, int terrainMiB, int modelMiB, int minSurface) {
-        long space = Math.min(Integer.MAX_VALUE, limit - FIELD_BYTES - CloudFields.PHASE_BYTES) - local;
-        if (local <= 0 || local % ALIGN != 0 || Math.max(local, FIELD_BYTES) > range || space < 2 * ALIGN)
+        long space = Math.min(Integer.MAX_VALUE, limit) - local;
+        if (local <= 0 || local % ALIGN != 0 || local > range || space < 2 * ALIGN)
             throw new IllegalStateException("World buffer does not fit: local=" + local +
                     ", maxStorageBufferRange=" + range + ", maxMemoryAllocationSize=" + limit);
 

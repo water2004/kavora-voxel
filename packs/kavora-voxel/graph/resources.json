@@ -1,0 +1,101 @@
+{
+  "inputs": {
+    "color": 0,
+    "depth": 1,
+    "voxels": 2,
+    "camera": 3,
+    "opaqueDepth": 9,
+    "opaqueColor": 12,
+    "solid": 14,
+    "translucent": 15,
+    "atlas": 27,
+    "actorDepth": 45,
+    "distant": 46,
+    "models": 84,
+    "rasterColor": 85,
+    "rasterDepth": 86,
+    "labIndex": 87,
+    "labSolid": 88,
+    "labTranslucent": 89,
+    "acceleration": 98,
+    "geometry": 99,
+    "lights": 108,
+    "hdr": 109,
+    "frameDepth": 110,
+    "motion": 111,
+    "reactive": 112
+  },
+  "output": 113,
+  "images": [
+    {"binding": 5, "format": "rgba16f", "previous": 4, "samplePrevious": true, "sampled": 35, "resolved": true},
+    {"binding": 6, "format": "r32ui"},
+    {"binding": 7, "format": "rgba16f", "size": ["cw", "ch"], "sampled": 8, "sampler": "linear"},
+    {"binding": 10, "format": "rgba16f", "sampled": 11, "sampler": "linear"},
+    {"binding": 16, "format": "rgba16f", "sampled": 17, "sampler": "linear"},
+    {"binding": 18, "format": "r32f", "size": ["(ceil(w/16))*8", "(ceil(h/16))*12"], "sampled": 19, "sampler": "nearest"},
+    {"binding": 20, "format": "rgba16f", "size": ["512", "160"], "sampled": 21, "sampler": "linear"},
+    {"binding": 22, "format": "rgba16f", "size": ["128", "256"]},
+    {"binding": 23, "format": "rgba16f", "size": ["128", "128"], "sampled": 24, "sampler": "periodic"},
+    {"binding": 25, "format": "rgba16f", "size": ["128", "128"], "sampled": 26, "sampler": "periodic"},
+    {"binding": 28, "format": "rgba16f", "size": ["256", "96"], "sampled": 29, "sampler": "linear"},
+    {"binding": 30, "format": "rgba16f", "size": ["64", "32"], "sampled": 31, "sampler": "linear"},
+    {"binding": 32, "format": "rgba16f", "size": ["192", "112"], "sampled": 33, "sampler": "linear"},
+    {"binding": 34, "format": "rgba32f", "size": ["1", "1"]},
+    {"binding": 36, "format": "rgba16f", "size": ["ceil(w/4)", "ceil(h/4)"], "sampled": 37, "sampler": "linear"},
+    {"binding": 38, "format": "rgba16f", "size": ["(ceil(w/64))*8", "(ceil(h/64))*12"], "sampled": 39, "sampler": "linear"},
+    {"binding": 40, "format": "rgba16f", "size": ["ceil(w/4)", "ceil(h/4)"], "sampled": 41, "sampler": "linear"},
+    {"binding": 42, "format": "rgba16f", "size": ["(ceil(w/8))*8", "(ceil(h/8))*6"], "sampled": 43, "sampler": "linear"},
+    {"binding": 44, "format": "rgba16ui", "size": ["sw", "sh"]},
+    {"binding": 96, "format": "r32ui", "size": ["px", "py*2"]},
+    {"binding": 97, "format": "rgba32ui", "size": ["px*8", "py*8"]},
+    {"binding": 47, "format": "r32f", "size": ["horizon?1024:1", "horizon?3136:1"]},
+    {"binding": 48, "format": "r32ui", "size": ["128", "128", "8"]},
+    {"binding": 49, "format": "r32f", "size": ["128", "128", "8"], "sampled": 50, "sampler": "periodic"},
+    {"binding": 68, "format": "rgba16f", "size": ["96", "96", "96"], "sampled": 69, "sampler": "periodic"},
+    {"binding": 70, "format": "rgba16f", "size": ["512", "512"], "sampled": 71, "sampler": "periodic"},
+    {"binding": 93, "format": "rgba16f", "size": ["32", "64", "64"], "sampled": 94, "sampler": "linear"},
+    {"binding": 72, "format": "rgba16f", "size": ["192", "192"], "sampled": 73, "sampler": "linear"},
+    {"binding": 74, "format": "rgba16f", "size": ["128", "96"], "sampled": 75, "sampler": "linear"},
+    {"binding": 76, "format": "r32ui", "size": ["512", "1024"], "sampled": 77, "sampler": "nearest"},
+    {"binding": 78, "format": "rgba16f", "size": ["40", "16", "40"], "sampled": 79, "sampler": "linear"},
+    {"binding": 80, "format": "rgba16f", "size": ["1024", "129"], "sampled": 81, "sampler": "linear"},
+    {"binding": 102, "format": "rgba16f", "when": "trace", "previous": 104},
+    {"binding": 103, "format": "rgba16f", "when": "trace", "previous": 105},
+    {"binding": 106, "format": "rgba16f", "when": "trace"},
+    {"binding": 113, "format": "r32ui", "size": ["outW", "outH"]}
+  ],
+  "textures": [
+    {"binding": 82, "file": "sky/galaxy.rg8", "format": "rg8", "size": [8192, 1024], "levels": 6, "sampler": "longitude"},
+    {"binding": 83, "file": "sky/stars.rgba8", "format": "rgba8", "size": [162, 972], "levels": 1, "sampler": "nearest"},
+    {"binding": 90, "file": "textures/maps.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 6, "sampler": "periodic", "layers": 3},
+    {"binding": 91, "file": "textures/body.rg16", "format": "rg16", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
+    {"binding": 92, "file": "textures/curl.rgba8", "format": "rgba8", "size": [64, 64, 64], "levels": 7, "sampler": "periodic"},
+    {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": "rays"}
+  ],
+  "buffers": [
+    {"binding": 13, "bytes": 10485760},
+    {"binding": 95, "bytes": 6144, "file": "sky/clouds/revelation_phase.bin"}
+  ],
+  "raster": {
+    "vertex": "surface.vert",
+    "fragment": "surface.frag"
+  },
+  "batch": {
+    "program": "graph/inference.json",
+    "input": 100,
+    "arena": 101,
+    "when": "daylight&&clouds&&cloud_rendering",
+    "spaces": {
+      "view": {
+        "size": ["cw", "ch"],
+        "mode": 0,
+        "clear": "1"
+      },
+      "sky": {
+        "size": ["512", "160"],
+        "mode": 1,
+        "clear": "updateMap"
+      }
+    }
+  }
+}

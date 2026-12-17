@@ -17,22 +17,25 @@ final class SurfaceRaster {
     private final VkDevice device;
     private long set, layout, pipeline;
 
-    SurfaceRaster(VkDevice device, boolean lab) throws IOException {
+    private final PackSpec spec;
+
+    SurfaceRaster(PackSpec spec,VkDevice device, boolean lab) throws IOException {
+        this.spec=spec;
         colorFormat = lab ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R32G32_UINT;
         this.device = device;
         long vert = 0, frag = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
-            vert = module(s,"surface.vert");
-            frag = module(s,"surface.frag");
+            vert = module(s,spec.data.raster.vertex());
+            frag = module(s,spec.data.raster.fragment());
             var handle = s.mallocLong(1);
             var bindings = VkDescriptorSetLayoutBinding.calloc(4,s);
-            bindings.get(0).binding(3).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+            bindings.get(0).binding(spec.binding(PackSpec.Input.camera)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(1).binding(27).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+            bindings.get(1).binding(spec.binding(PackSpec.Input.atlas)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-            bindings.get(2).binding(84).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+            bindings.get(2).binding(spec.binding(PackSpec.Input.models)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(3).binding(87).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+            bindings.get(3).binding(spec.binding(PackSpec.Input.labIndex)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             var desc = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
                     .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
@@ -75,9 +78,9 @@ final class SurfaceRaster {
     }
 
     private long module(MemoryStack s, String name) throws IOException {
-        try (var input = SurfaceRaster.class.getResourceAsStream("/voxel/"+name+".spv")) {
-            if (input==null) throw new IOException("Missing shader "+name);
-            var bytes = input.readAllBytes();
+        try (var compiler = new ShaderCompiler()) {
+            var bytes=compiler.compile(name,new ShaderSources(spec,null).surface(name),
+                    org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_infer_from_source);
             var code = MemoryUtil.memAlloc(bytes.length).put(bytes).flip();
             try {
                 var handle = s.mallocLong(1);
@@ -108,10 +111,10 @@ final class SurfaceRaster {
             vkCmdSetViewport(cmd,0,VkViewport.calloc(1,s).width(width).height(height).maxDepth(1));
             vkCmdSetScissor(cmd,0,rect);
             var writes = VkWriteDescriptorSet.malloc(4,s);
-            writes.get(0).set(frame.get(3));
-            writes.get(1).set(frame.get(27));
-            writes.get(2).set(frame.get(84));
-            writes.get(3).set(frame.get(87));
+            writes.get(0).set(frame.get(spec.slot(PackSpec.Input.camera)));
+            writes.get(1).set(frame.get(spec.slot(PackSpec.Input.atlas)));
+            writes.get(2).set(frame.get(spec.slot(PackSpec.Input.models)));
+            writes.get(3).set(frame.get(spec.slot(PackSpec.Input.labIndex)));
             vkCmdPushDescriptorSetKHR(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,writes);
             vkCmdDraw(cmd,4,count,0,0);
             vkCmdEndRenderingKHR(cmd);

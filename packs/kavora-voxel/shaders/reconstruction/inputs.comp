@@ -1,0 +1,25 @@
+#include "reconstruction/motion.glsl"
+#include "edited.glsl"
+#include "mobile.glsl"
+
+#include "api/temporal.glsl"
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    vec4 light = texelFetch(lightTex,p,0);
+    Reprojection m = reprojectPixel(p,pixelUv(p),light.w);
+    float z = texelFetch(depthTex,p,0).r;
+    if (light.w>=5. || light.w < -1.) {
+        vec3 hit = light.w>=5. ? m.position : normalize(m.position)*(4096./(-1.-light.w));
+        vec4 clip = vp*vec4(hit,1.);
+        z = clip.w>0. ? clamp(clip.z/clip.w,0.,1.) : 0.;
+    } else if (m.sky) z=0.;
+    bool valid = m.inFront && eyeHistory.w!=0. && all(lessThan(abs(m.pixels),vec2(screen)));
+    float mask = m.liquid ? .45 : light.w==4. ? .3 : 0.;
+    if (!m.sky) {
+        mask=max(mask,movingChange(eye+m.position));
+        if ((m.actor && !m.tracked) || (eyeHistory.w<0. && editedSection(ivec3(floor(eye+m.position))))) mask=1.;
+    }
+    kvStoreFrame(p,light.rgb,z,m.pixels,mask,valid);
+}

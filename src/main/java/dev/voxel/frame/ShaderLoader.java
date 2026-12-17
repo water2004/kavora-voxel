@@ -15,12 +15,20 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 
 /** One pack adapter and one presentation pipeline per game renderer. */
-public final class ShaderLoader implements AutoCloseable {
-    private final PackAdapter pack;
+public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable {
+    private P pack, pending;
     private FramePipeline frames;
     private boolean enabled, rendering;
 
-    public ShaderLoader(PackAdapter pack) { this.pack = pack; }
+    public ShaderLoader(P pack) { this.pack = pack; }
+
+    public P active() { return pack; }
+
+    /** Never change the frame contract between beginWorld and presentation. */
+    public void replace(P ready) {
+        if (pending!=null) pending.close();
+        pending=ready;
+    }
 
     public PackAdapter.Exports exports() { return pack.exports(); }
     public void openOptions(Screen parent) { pack.openOptions(parent); }
@@ -35,7 +43,7 @@ public final class ShaderLoader implements AutoCloseable {
 
     /** Shader and SDK compilation run independently. Only the loader waits for both. */
     public Compilation prepare() {
-        if (!VideoSettings.current().on(VideoOption.ENABLED) || pipeline() == null) return null;
+        if (!pack.installed() || !VideoSettings.current().on(VideoOption.ENABLED) || pipeline() == null) return null;
         frames.prewarm(Minecraft.getInstance().gameRenderer.mainRenderTarget());
         var shaders = pack.preparePipelines();
         if (!frames.preparing()) return shaders;
@@ -55,9 +63,14 @@ public final class ShaderLoader implements AutoCloseable {
     }
 
     public void beginFrame() {
+        if (pending!=null) {
+            retire();
+            pack=pending;
+            pending=null;
+        }
         rendering = false;
         if (frames != null) frames.startFrame();
-        enabled = VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
+        enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
         pack.beginFrame(enabled);
     }
 
@@ -108,6 +121,12 @@ public final class ShaderLoader implements AutoCloseable {
     public void endFrame() { pack.endFrame(); }
 
     @Override public void close() {
+        if (pending!=null) pending.close();
+        pending=null;
+        retire();
+    }
+
+    private void retire() {
         try {
             pack.close();
         } finally {

@@ -9,10 +9,8 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.Arrays;
 
-/** Storage for one option schema. A writer only touches the keys it owns.
- * The built-in shader and renderer can keep the existing file without
- * sharing drafts, preset/reset operations or live state. */
-public final class ConfigFile<K extends Enum<K> & ConfigFile.Key> {
+/** Storage for one option schema, ordered by declaration. */
+public final class ConfigFile<K extends ConfigFile.Key> {
     public interface Key {
         Field field();
     }
@@ -37,15 +35,15 @@ public final class ConfigFile<K extends Enum<K> & ConfigFile.Key> {
         int[] values = Arrays.stream(keys).mapToInt(k -> k.field().initial).toArray();
         try {
             var json = read();
-            for (K key : keys) {
-                var field = key.field();
+            for (int i=0;i<keys.length;i++) {
+                var field = keys[i].field();
                 var entry = json.get(field.key);
                 if (entry == null || !entry.isJsonPrimitive()) continue;
                 var v = entry.getAsJsonPrimitive();
-                if (field.toggle && v.isBoolean()) values[key.ordinal()] = v.getAsBoolean() ? 1 : 0;
+                if (field.toggle && v.isBoolean()) values[i] = v.getAsBoolean() ? 1 : 0;
                 if (!field.toggle && v.isNumber()) {
                     double x = v.getAsDouble();
-                    if (x >= field.min && x <= field.max) values[key.ordinal()] = (int)Math.round(x);
+                    if (x >= field.min && x <= field.max) values[i] = (int)Math.round(x);
                 }
             }
         } catch (IOException | RuntimeException e) {
@@ -57,9 +55,9 @@ public final class ConfigFile<K extends Enum<K> & ConfigFile.Key> {
     public boolean save(int[] values) {
         try {
             var json = read();
-            for (K key : keys) {
-                var field = key.field();
-                int value = values[key.ordinal()];
+            for (int i=0;i<keys.length;i++) {
+                var field = keys[i].field();
+                int value = values[i];
                 if (field.toggle) json.addProperty(field.key,value != 0);
                 else json.addProperty(field.key,value);
             }

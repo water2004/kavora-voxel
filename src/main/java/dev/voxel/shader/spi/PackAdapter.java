@@ -21,8 +21,12 @@ public interface PackAdapter extends AutoCloseable {
         public boolean reconstruction() { return this == TEMPORAL_HDR; }
     }
 
+    default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }
     void openOptions(Screen parent);
+    default net.minecraft.network.chat.Component stage(String name) {
+        return net.minecraft.network.chat.Component.translatableWithFallback("kv.stage."+name,name);
+    }
     default Compilation preparePipelines() { return null; }
 
     interface Compilation {

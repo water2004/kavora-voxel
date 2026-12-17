@@ -21,7 +21,6 @@ final class RayScene implements AutoCloseable {
     private static final int TRACE = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     private final DeviceProfile profile;
     private final RayMemory memory;
-    private final RayHistory shadows;
     private final LinkedHashMap<Section, RayMemory.Tree> sections = new LinkedHashMap<>();
     private RayMemory.Tree top;
     private RayMemory.Buffer instances;
@@ -34,10 +33,9 @@ final class RayScene implements AutoCloseable {
         this.profile = profile;
         var backend = profile.backend;
         memory = new RayMemory(profile, encoder);
-        shadows = new RayHistory(backend, encoder);
     }
 
-    long bytes() { return memory.live + shadows.bytes(); }
+    long bytes() { return memory.live; }
     boolean expired() { return generation != RayMeshes.generation; }
 
     private static void triangles(VkAccelerationStructureGeometryKHR g, long vertices, int quads, boolean solid) {
@@ -208,18 +206,16 @@ final class RayScene implements AutoCloseable {
         RayMeshes.pending.clear();
     }
 
-    boolean bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer descriptors, int width, int height) {
+    boolean bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer descriptors, PackSpec spec) {
         try {
             update(cmd);
             if (top == null) {
-                shadows.close();
                 return false;
             }
-            shadows.bind(cmd, s, descriptors, width, height);
             var binding = VkWriteDescriptorSetAccelerationStructureKHR.calloc(s).sType$Default()
                     .pAccelerationStructures(s.longs(top.handle));
-            descriptors.get(98).descriptorType(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext(binding.address());
-            descriptors.get(99).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(
+            descriptors.get(spec.slot(PackSpec.Input.acceleration)).descriptorType(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext(binding.address());
+            descriptors.get(spec.slot(PackSpec.Input.geometry)).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(
                     VkDescriptorBufferInfo.calloc(1,s).buffer(instances.handle).range(tableBytes));
             return true;
         } catch (RuntimeException e) {
@@ -238,7 +234,6 @@ final class RayScene implements AutoCloseable {
     }
 
     @Override public void close() {
-        shadows.close();
         if (builds > 0) LOG.info("KHR shadows retired {} resident BLAS, {} builds, {} submitted triangles, {} MiB resident",
                 sections.size(), builds, triangles, memory.live >> 20);
         releaseTop();

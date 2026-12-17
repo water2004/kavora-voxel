@@ -1,10 +1,13 @@
 #ifndef KV_TEMPORAL_GLSL
 #define KV_TEMPORAL_GLSL
 
-// The adapter supplies kvDepth (r32f) and kvMotion (rg16f). A TEMPORAL_HDR
-// adapter also supplies kvColor (rgba16f) and kvReactive (r8). All are
-// write-only images. No pack-specific buffers or descriptor slots here.
-//
+layout(binding=KV_BIND_FRAME_DEPTH,r32f) uniform writeonly image2D kvDepth;
+layout(binding=KV_BIND_MOTION,rg16f) uniform writeonly image2D kvMotion;
+#ifdef KV_TEMPORAL_HDR
+layout(binding=KV_BIND_HDR,rgba16f) uniform writeonly image2D kvColor;
+layout(binding=KV_BIND_REACTIVE,r8) uniform writeonly image2D kvReactive;
+#endif
+
 // Pack coordinates use a bottom-left origin. Depth is reversed, sky = 0.
 // Motion is previous minus current position in render pixels, without jitter.
 // Invalid samples have no reusable history. A zero velocity alone is valid.

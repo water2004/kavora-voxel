@@ -9,9 +9,9 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Device-only construction. Worker tasks never submit or access the game command pool. */
 public final class PipelineJob implements AutoCloseable, Compilation {
-    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, CloudPipelines clouds) {
+    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, BatchPipelines batch) {
         void destroy() {
-            if (clouds != null) clouds.destroy();
+            if (batch != null) batch.destroy();
             if (lab != null) lab.destroy();
             if (terrain != null) terrain.destroy();
             kernels.destroy();
@@ -27,12 +27,16 @@ public final class PipelineJob implements AutoCloseable, Compilation {
 
     final DeviceProfile profile;
 
-    public PipelineJob(DeviceProfile profile, boolean terrain) {
+    final PackSpec spec;
+
+    public PipelineJob(PackSpec spec,DeviceProfile profile, boolean allowTerrain) {
+        this.spec=spec;
+        boolean terrain=allowTerrain && spec.data.raster!=null;
         this.profile = profile;
-        boolean matrices = profile.clouds();
+        boolean matrices = profile.matrices() && spec.hasBatch();
         int count=0;
-        for(Pass pass:Pass.ORDER) if(pass.shouldCompile(matrices, profile.rays(), profile.reconstruction())) count++;
-        total = count + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
+        for(Pass pass:spec.steps) if(pass.shouldCompile(matrices, profile.rays(), profile.reconstruction())) count++;
+        total = count + (terrain ? 2 : 0) + (matrices ? spec.program.kernels().length : 0);
         progress = new Progress(0, total, "");
         result = CompletableFuture.supplyAsync(() -> build(terrain),
                 task -> Thread.ofPlatform().daemon().name("Kavora Voxel pipeline compiler").start(task));
@@ -47,22 +51,22 @@ public final class PipelineJob implements AutoCloseable, Compilation {
     private Ready build(boolean terrain) {
         var device = profile.backend.vkDevice();
         ComputeKernels kernels = null;
-        CloudPipelines clouds = null;
+        BatchPipelines batch = null;
         SurfaceRaster plain = null, lab = null;
         try {
-            clouds = CloudPipelines.prepare(profile,this::advance);
-            kernels = new ComputeKernels(profile, null, null, clouds != null, this::advance);
+            batch = BatchPipelines.prepare(spec,profile,this::advance);
+            kernels = new ComputeKernels(spec,profile, null, null, batch != null, this::advance);
             if (terrain) {
                 advance("terrain");
-                plain = new SurfaceRaster(device, false);
+                plain = new SurfaceRaster(spec,device, false);
                 advance("terrain_labpbr");
-                lab = new SurfaceRaster(device, true);
+                lab = new SurfaceRaster(spec,device, true);
             }
             progress = new Progress(total, total, "");
             LOG.info("Prepared {} Vulkan pipelines in {} ms", total, (System.nanoTime()-started)/1_000_000);
-            return new Ready(kernels, plain, lab, clouds);
+            return new Ready(kernels, plain, lab, batch);
         } catch (Throwable error) {
-            if (clouds != null) clouds.destroy();
+            if (batch != null) batch.destroy();
             if (lab != null) lab.destroy();
             if (plain != null) plain.destroy();
             if (kernels != null) kernels.destroy();

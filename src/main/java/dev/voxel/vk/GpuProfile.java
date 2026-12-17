@@ -19,7 +19,7 @@ import static org.lwjgl.vulkan.VK12.*;
 /** Read timestamps only when RenderPearl retires the submission. No queue waits. */
 final class GpuProfile extends VulkanQueryPool {
     private static final int SLOT_COUNT = VulkanCommandEncoder.MAX_SUBMITS_IN_FLIGHT + 1;
-    private static final int MARKS = Pass.ORDER.length + 9;
+    private final int marks;
     private final VulkanDevice device;
     private final PrintWriter csv;
     private final StringBuilder line = new StringBuilder(192);
@@ -38,7 +38,7 @@ final class GpuProfile extends VulkanQueryPool {
     private int pending;
     int distantBytes;
 
-    static GpuProfile open(VulkanDevice device) {
+    static GpuProfile open(VulkanDevice device, PackSpec spec) {
         if (!Boolean.getBoolean("voxel.profile")) return null;
         try (MemoryStack s = MemoryStack.stackPush()) {
             var physical = device.vkDevice().getPhysicalDevice();
@@ -56,7 +56,7 @@ final class GpuProfile extends VulkanQueryPool {
             }
             boolean budget = hasMemoryBudget(physical);
             var out = new PrintWriter(Files.newBufferedWriter(Path.of("voxel-gpu.csv")));
-            return new GpuProfile(device, out, bits, localMask, budget);
+            return new GpuProfile(device, out, bits, localMask, budget,spec);
         } catch (IOException | RuntimeException e) {
             LoggerFactory.getLogger(GpuProfile.class).warn("GPU profile disabled", e);
             return null;
@@ -78,8 +78,9 @@ final class GpuProfile extends VulkanQueryPool {
         }
     }
 
-    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget) {
-        super(device, SLOT_COUNT * MARKS);
+    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget,PackSpec spec) {
+        super(device, SLOT_COUNT * (spec.steps.length+9));
+        marks=spec.steps.length+9;
         this.device = device;
         csv = out;
         validMask = -1L >>> (64 - bits);
@@ -87,7 +88,7 @@ final class GpuProfile extends VulkanQueryPool {
         memoryBudget = budget;
         periodMs = device.getDeviceInfo().timestampPeriod() * 1e-6;
         csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
-        for (Pass pass : Pass.ORDER) csv.print(pass.name + "_ms,");
+        for (Pass pass : spec.steps) csv.print(pass.name + "_ms,");
         csv.println("copy_ms,late_world_ms,frame_generation_ms,hud_ms,defer_present_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
             + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
             + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");
@@ -103,9 +104,9 @@ final class GpuProfile extends VulkanQueryPool {
         interval = cpuBegin == 0 ? 0 : now - cpuBegin;
         cpuBegin = now;
         rendered = false;
-        nextLate = MARKS - 5;
-        base = slot * MARKS;
-        vkResetQueryPool(device.vkDevice(), vkQueryPool(), base + 1, MARKS - 2);
+        nextLate = marks - 5;
+        base = slot * marks;
+        vkResetQueryPool(device.vkDevice(), vkQueryPool(), base + 1, marks - 2);
         device.createCommandEncoder().writeTimestamp(this, base);
     }
 
@@ -154,7 +155,7 @@ final class GpuProfile extends VulkanQueryPool {
     void late(int stage) {
         if (base < 0 || !rendered) return;
         var encoder = device.createCommandEncoder();
-        while (nextLate <= MARKS - 5 + stage) encoder.writeTimestamp(this,base+nextLate++);
+        while (nextLate <= marks - 5 + stage) encoder.writeTimestamp(this,base+nextLate++);
     }
 
     void end() {
@@ -163,8 +164,8 @@ final class GpuProfile extends VulkanQueryPool {
         var encoder = device.createCommandEncoder();
         int offset = base;
         base = -1;
-        encoder.writeTimestamp(this, offset + MARKS - 1);
-        int slot = offset / MARKS;
+        encoder.writeTimestamp(this, offset + marks - 1);
+        int slot = offset / marks;
         inFlight[slot] = true;
         if (!rendered) {
             encoder.queueForDestroy(() -> inFlight[slot] = false);
@@ -183,7 +184,7 @@ final class GpuProfile extends VulkanQueryPool {
                        int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending) {}
 
     private void write(int offset, Row row) {
-        var ticks = getValues(offset, MARKS);
+        var ticks = getValues(offset, marks);
         for (var value : ticks) if (value.isEmpty()) return;
         long allocated = 0, reserved = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
@@ -208,14 +209,14 @@ final class GpuProfile extends VulkanQueryPool {
                 reserved += budgets.get(i).statistics().blockBytes();
             }
         }
-        long frame = (ticks[MARKS - 1].getAsLong() - ticks[0].getAsLong()) & validMask;
+        long frame = (ticks[marks - 1].getAsLong() - ticks[0].getAsLong()) & validMask;
         line.setLength(0);
         line.append(row.id).append(',').append(row.ms).append(',').append(row.scene.replace(',', '_'))
             .append(',').append(row.width).append(',').append(row.height);
         millis(row.interval * 1e-6);
         millis(row.record * 1e-6);
         millis(frame * periodMs);
-        for (int i = 1; i < MARKS; ++i) {
+        for (int i = 1; i < marks; ++i) {
             long delta = (ticks[i].getAsLong() - ticks[i - 1].getAsLong()) & validMask;
             millis(delta * periodMs);
         }

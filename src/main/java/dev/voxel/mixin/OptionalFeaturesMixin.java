@@ -15,7 +15,7 @@ abstract class OptionalFeaturesMixin {
     @ModifyReturnValue(method="optionalFeatureSets", at=@At("RETURN"))
     private static Set<FeatureSet> voxel$optionalFeatures(Set<FeatureSet> original) {
         var features = new LinkedHashSet<>(original);
-        features.add(DeviceProfile.CLOUDS);
+        features.add(DeviceProfile.MATRICES);
         features.add(DeviceProfile.RAYS);
         return features;
     }

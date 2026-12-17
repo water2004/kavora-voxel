@@ -27,8 +27,8 @@ import static org.lwjgl.vulkan.VK12.*;
 public final class DeviceProfile {
     public interface Owner { DeviceProfile voxel$profile(); }
 
-    public static final FeatureSet CLOUDS = CloudMatrix.featureSet();
-    public static final FeatureSet RAYS = new FeatureSet("Kavora Voxel ray shadows",
+    public static final FeatureSet MATRICES = CooperativeMatrix.featureSet();
+    public static final FeatureSet RAYS = new FeatureSet("Kavora Voxel ray queries",
             Set.of(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
                     VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME),
             Set.of(new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress"),
@@ -41,10 +41,10 @@ public final class DeviceProfile {
     final long storageRange, storageAlignment, allocationLimit;
     final RayLimits rayLimits;
     final int pushDescriptors;
-    final CloudMatrix matrix;
+    final CooperativeMatrix matrix;
     public final List<AddonSupport> addons;
     private final boolean inputFormats, depthBlit, packedInterpolation;
-    private volatile Throwable rayFailure, cloudFailure;
+    private volatile Throwable rayFailure;
 
     public DeviceProfile(VulkanDevice backend, FeatureSet enabled) {
         this.backend = backend;
@@ -64,8 +64,8 @@ public final class DeviceProfile {
             rayLimits = as == null ? null : new RayLimits(as.minAccelerationStructureScratchOffsetAlignment(),
                     as.maxInstanceCount(), as.maxPrimitiveCount());
         }
-        matrix = enabled.contains(CLOUDS) ? CloudMatrix.query(gpu) : null;
-        LOG.info("Device {} | SSBO range {} MiB | max allocation {} | push descriptors {} | ray queries {} | cloud matrix {}",
+        matrix = enabled.contains(MATRICES) ? CooperativeMatrix.query(gpu) : null;
+        LOG.info("Device {} | SSBO range {} MiB | max allocation {} | push descriptors {} | ray queries {} | cooperative matrix {}",
                 backend.getDeviceInfo().name(), storageRange >> 20,
                 allocationLimit == Long.MAX_VALUE ? "outside signed range" : (allocationLimit >> 20) + " MiB",
                 pushDescriptors, rayQueries, matrix);
@@ -116,15 +116,10 @@ public final class DeviceProfile {
     }
 
     boolean rays() { return rayLimits != null && rayFailure == null; }
-    public boolean clouds() { return matrix != null && cloudFailure == null; }
+    public boolean matrices() { return matrix != null; }
 
     void disableRays(Throwable reason) {
         rayFailure = reason;
-        LOG.warn("Ray shadows unavailable on this device, switching to paged shadows", reason);
-    }
-
-    void disableClouds(Throwable reason) {
-        cloudFailure = reason;
-        LOG.warn("Cloud inference unavailable on this device, switching to two-stream illumination", reason);
+        LOG.warn("Ray queries unavailable, disabling acceleration structures", reason);
     }
 }

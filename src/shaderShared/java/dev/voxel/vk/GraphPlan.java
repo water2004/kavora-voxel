@@ -1,0 +1,130 @@
+package dev.voxel.vk;
+
+import java.nio.ByteBuffer;
+import java.util.Map;
+import dev.voxel.vk.Expressions.Value;
+
+/** A pack instance. Persistent state, cached work and dimensions belong to this
+ * instance, never to a Vulkan device or to a global registry of shader names. */
+public final class GraphPlan {
+    public final PackSpec spec;
+    public final Expressions vars = new Expressions();
+    public final Value sun, trace, particles, wetness, flags;
+    final Operation[] operations;
+    final Value enableBatch;
+    final Target[] targets;
+    private final Assignment[] reset, frame, dispatch;
+    private final Value[] parameters;
+    private int epoch;
+
+    private record Assignment(String name, Value value) {}
+    private Assignment[] assignments(Map<String,String> map) {
+        return map.entrySet().stream().map(e -> new Assignment(e.getKey(),vars.compile(e.getValue())))
+                .toArray(Assignment[]::new);
+    }
+    private void apply(Assignment[] assignments) {
+        for (var entry:assignments) vars.set(entry.name,entry.value.get());
+    }
+    public GraphPlan(PackSpec spec) {
+        this.spec=spec;
+        for (var name:("w h outW outH daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
+                "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
+                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged terrainEpoch matrix rays").split(" "))
+            vars.declare(name);
+        for(var option:spec.controls.options) {
+            vars.declare(option.key());
+            vars.set(option.key(),option.initial());
+        }
+        var p=spec.params;
+        sun=vars.compile(p.sun);
+        trace=vars.compile(p.trace);
+        particles=vars.compile(p.particles);
+        wetness=vars.compile(p.wetness);
+        p.state.keySet().forEach(vars::declare);
+        reset=assignments(p.state);
+        for (String key:p.variables.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
+        frame=assignments(p.variables);
+        parameters=vars.compile(p.parameters);
+        flags=vars.compile(p.flags);
+        targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
+        enableBatch=vars.compile(spec.hasBatch()?spec.data.batch.when():"0");
+        for (String key:p.dispatch.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
+        dispatch=assignments(p.dispatch);
+        operations=java.util.Arrays.stream(spec.steps).map(Operation::new).toArray(Operation[]::new);
+        apply(reset);
+    }
+
+    public int parameterBytes() { return parameters.length*4; }
+    public void update(ByteBuffer destination) {
+        apply(frame);
+        for (Value v:parameters) destination.putFloat((float)v.get());
+    }
+
+    void prepare(boolean fresh,boolean dirty,boolean matrix) {
+        if(fresh) {
+            apply(reset);
+            for (var op:operations) op.valid=false;
+        }
+        if (dirty) epoch++;
+        vars.set("fresh",fresh);
+        vars.set("distantDirty",dirty);
+        vars.set("terrainEpoch",epoch);
+        vars.set("matrix",matrix);
+        vars.set("rays",false);
+        apply(dispatch);
+    }
+
+    final class Target {
+        final PackSpec.Image image;
+        final Value[] size;
+        final Value when;
+        int w,h,d;
+        Target(PackSpec.Image image) {
+            this.image=image;
+            size=vars.compile(image.size);
+            when=vars.compile(image.when);
+        }
+        boolean update(boolean reconstruct) {
+            boolean on=when.test() && !(image.resolved && reconstruct);
+            int x=on?size[0].size():0, y=on?size[1].size():0, z=on&&size.length==3?size[2].size():1;
+            boolean dirty=x!=w || y!=h || z!=d;
+            w=x; h=y; d=z;
+            return dirty;
+        }
+    }
+
+    final class Operation {
+        final Pass pass;
+        final Value when, checkpoint;
+        final Value[] groups, keys;
+        final double[] previous;
+        private final Assignment[] store;
+        private boolean valid;
+        Operation(Pass pass) {
+            this.pass=pass;
+            when=vars.compile(pass.when);
+            checkpoint=vars.compile(pass.checkpoint);
+            groups=vars.compile(pass.groups);
+            keys=pass.changes==null ? new Value[0] : vars.compile(pass.changes);
+            previous=new double[keys.length];
+            for (String key:pass.store.keySet()) if (!spec.params.state.containsKey(key))
+                throw new IllegalArgumentException("Undeclared state " + key);
+            store=assignments(pass.store);
+        }
+        boolean scheduled() {
+            if (!when.test()) {
+                if (!pass.once) valid=false;
+                return false;
+            }
+            boolean changed=!valid || (!pass.once && keys.length==0);
+            for (int i=0;i<keys.length;i++) {
+                double next=keys[i].get();
+                changed |= previous[i]!=next;
+                previous[i]=next;
+            }
+            return changed;
+        }
+        int groups(int axis) { return axis<groups.length?groups[axis].size():1; }
+        void completed() { valid=true; apply(store); }
+    }
+}

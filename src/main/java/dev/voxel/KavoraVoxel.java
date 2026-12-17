@@ -5,7 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.frame.ShaderLoader;
-import dev.voxel.shader.builtin.HybridRenderer;
+import dev.voxel.shader.pack.PackRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -27,7 +27,7 @@ public final class KavoraVoxel implements ClientModInitializer {
     public static final String ID = "kavora-voxel";
     public static final Logger LOG = LoggerFactory.getLogger("Kavora Voxel");
 
-    public static final ShaderLoader SHADERS = new ShaderLoader(HybridRenderer.INSTANCE);
+    public static final ShaderLoader<PackRenderer> SHADERS = new ShaderLoader<>(new PackRenderer());
 
     public static void openShaderOptions(Screen parent) { SHADERS.openOptions(parent); }
 
