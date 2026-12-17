@@ -1,7 +1,7 @@
 package dev.voxel.vk;
 
-import dev.voxel.settings.Option;
-import dev.voxel.settings.Settings;
+import dev.voxel.settings.VideoOption;
+import dev.voxel.settings.VideoSettings;
 import dev.voxel.world.DistantTerrain;
 
 /** One VMA buffer, five descriptor ranges. Keep the addressable world prefix
@@ -13,9 +13,9 @@ record WorldLayout(int surfaceOffset, int worldBytes) {
     private static final int ALIGN = 256;
 
     static WorldLayout plan(DeviceProfile device, int local, boolean horizon) {
-        var settings = Settings.startup();
+        var settings = VideoSettings.startup();
         return fit(device.storageRange, device.allocationLimit, local,
-                horizon ? settings.get(Option.TERRAIN_MIB) : 0, settings.get(Option.MODEL_MIB),
+                horizon ? settings.get(VideoOption.TERRAIN_MIB) : 0, settings.get(VideoOption.MODEL_MIB),
                 horizon && DistantTerrain.SURFACES ? DistantTerrain.MIN_SURFACE_BYTES : 0);
     }
 

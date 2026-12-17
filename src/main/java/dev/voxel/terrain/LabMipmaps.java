@@ -1,7 +1,7 @@
 package dev.voxel.terrain;
 
-import dev.voxel.settings.Settings;
-import dev.voxel.settings.Option;
+import dev.voxel.settings.VideoSettings;
+import dev.voxel.settings.VideoOption;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.util.Arrays;
 
@@ -10,7 +10,7 @@ import java.util.Arrays;
 public enum LabMipmaps {
     NORMAL, SPECULAR;
 
-    public static final boolean ENABLED = Settings.startup().on(Option.LAB_PBR);
+    public static final boolean ENABLED = VideoSettings.startup().on(VideoOption.LAB_PBR);
 
     public interface Tag {
         void voxel$material(LabMipmaps role);

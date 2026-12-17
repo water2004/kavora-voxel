@@ -1,7 +1,7 @@
 package dev.voxel.world;
 
-import dev.voxel.settings.Settings;
-import dev.voxel.settings.Option;
+import dev.voxel.settings.VideoSettings;
+import dev.voxel.settings.VideoOption;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -11,7 +11,7 @@ import org.joml.Matrix4fc;
 
 /** Sparse GPU window. A tagged directory addresses one relocatable 3D tree per observed chunk. */
 public final class DistantWindow implements DistantTerrain.Sink {
-    public static final boolean ENABLED=Settings.startup().on(Option.HORIZON);
+    public static final boolean ENABLED=VideoSettings.startup().on(VideoOption.HORIZON);
     private static final int HEADER=32+256*16; // ring, footprint and 256 region bounds
     private static final int DATA=HEADER+65536*16; // absolute XZ, generation, page address
     private static int generation;

@@ -3,14 +3,14 @@ package dev.voxel.vk;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import dev.voxel.addon.NativeEffect;
-import dev.voxel.settings.Settings;
+import dev.voxel.settings.VideoSettings;
 import java.io.IOException;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import static dev.voxel.settings.Option.*;
+import static dev.voxel.settings.VideoOption.*;
 import static dev.voxel.vk.ComputeKernels.check;
 import static org.lwjgl.vulkan.VK12.*;
 
@@ -21,7 +21,7 @@ record FrameEffects(Plan plan, Entry sr, Entry fg) {
 
     record Plan(int width, int height, int reconstruction, int quality, int interpolation) {
         static Plan current(RenderTarget target) {
-            var options = Settings.saved();
+            var options = VideoSettings.current();
             int sr = options.get(UPSCALER);
             return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),options.get(FRAME_GENERATION));
         }

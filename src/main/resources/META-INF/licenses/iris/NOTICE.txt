@@ -14,9 +14,9 @@ Modified 2026-12-15 for Kavora Voxel:
 - dev.voxel.settings.iris.IrisWidgets adapts GuiUtil, BaseOptionElementWidget,
   and SliderElementWidget. New namespace and disabled row state.
 - dev.voxel.settings.ShaderMenuButton adapts LinkElementWidget.
-- dev.voxel.settings.ShaderOptionWidget combines the option, boolean, and
+- dev.voxel.shader.builtin.ShaderOptionWidget combines the option, boolean, and
   slider controls with Kavora Voxel numeric units and edit state.
-- dev.voxel.settings.SettingsScreen adapts the ShaderPackOptionList and
+- dev.voxel.shader.builtin.SettingsScreen adapts the ShaderPackOptionList and
   ShaderPackScreen layout and navigation to a single draft.
 - assets/kavora-voxel/textures/gui/iris_widgets.png is the unchanged Iris
   assets/iris/textures/gui/widgets.png supplied with Kavora.

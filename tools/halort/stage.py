@@ -70,8 +70,8 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     with (SHADERS / "frame.glsl").open("a", encoding="utf8") as frame:
         for name, slot in slots.items():
             frame.write(f"\n#define HALO_{name} {slot}\n")
-    replace(java, "int step=settings.on(Option.FULL_CLOUDS) ? 1 : 2;", "int step=2;")
-    replace(java, "boolean detail=daylight && settings.on(Option.CLOUDS) && settings.on(Option.CLOUD_RENDERING);",
+    replace(java, "int step=settings.on(ShaderOption.FULL_CLOUDS) ? 1 : 2;", "int step=2;")
+    replace(java, "boolean detail=daylight && settings.on(ShaderOption.CLOUDS) && settings.on(ShaderOption.CLOUD_RENDERING);",
             "boolean detail=false;")
     replace(java, "case CLOUD_COMPOSE, VOLUME -> {", "case CLOUD_COMPOSE -> {}\n                    case VOLUME -> {")
     shutil.copy2(HERE / "HaloProbe.java", VK)

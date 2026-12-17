@@ -1,7 +1,7 @@
 package dev.voxel.vk;
 
-import dev.voxel.settings.Settings;
-import dev.voxel.settings.Option;
+import dev.voxel.shader.builtin.ShaderSettings;
+import dev.voxel.shader.builtin.ShaderOption;
 import dev.voxel.terrain.Terrain;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -298,9 +298,9 @@ public final class HybridCompute implements AutoCloseable {
             // Wait for color/depth attachment stores, previous history and world reads.
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
             boolean lab = terrain.labIndex()!=null;
-            int resolution = Settings.saved().get(Option.SHADOW_TEXELS);
-            Settings settings = Settings.live();
-            int step=settings.on(Option.FULL_CLOUDS) ? 1 : 2;
+            int resolution = ShaderSettings.saved().get(ShaderOption.SHADOW_TEXELS);
+            ShaderSettings settings = ShaderSettings.live();
+            int step=settings.on(ShaderOption.FULL_CLOUDS) ? 1 : 2;
             int cw=Math.ceilDiv(target.width,step), ch=Math.ceilDiv(target.height,step);
             if (width!=target.width || height!=target.height || mapped!=lab || shadowTexels!=resolution ||
                     cloudWidth!=cw || cloudHeight!=ch || (history[0]==null)!=frames.reconstructing()) {
@@ -310,7 +310,7 @@ public final class HybridCompute implements AutoCloseable {
                 mapped = lab;
                 resize(cmd,stack,target.width,target.height);
             }
-            boolean detail=daylight && settings.on(Option.CLOUDS) && settings.on(Option.CLOUD_RENDERING);
+            boolean detail=daylight && settings.on(ShaderOption.CLOUDS) && settings.on(ShaderOption.CLOUD_RENDERING);
             if(!detail) {
                 cloudView.release();
                 cloudMap.release();
@@ -425,7 +425,7 @@ public final class HybridCompute implements AutoCloseable {
                             pageAngle = Float.NaN;
                             break;
                         }
-                        int glass = settings.get(Option.GLASS_TINT), water = settings.get(Option.ABSORPTION);
+                        int glass = settings.get(ShaderOption.GLASS_TINT), water = settings.get(ShaderOption.ABSORPTION);
                         // Page keys are world anchored. Camera motion just requests
                         // new tiles. Geometry or light changes invalidate old depths.
                         if (atmosphereDirty || distantDirty || lightAngle != pageAngle || glass != pageGlass || water != pageWater)

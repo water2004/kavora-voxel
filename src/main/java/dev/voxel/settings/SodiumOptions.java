@@ -1,59 +1,103 @@
 package dev.voxel.settings;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.KavoraVoxel;
+import dev.voxel.vk.DeviceProfile;
 import net.caffeinemc.mods.sodium.api.config.ConfigEntryPoint;
 import net.caffeinemc.mods.sodium.api.config.StorageEventHandler;
+import net.caffeinemc.mods.sodium.api.config.option.OptionFlag;
 import net.caffeinemc.mods.sodium.api.config.option.Range;
 import net.caffeinemc.mods.sodium.api.config.structure.ConfigBuilder;
 import net.caffeinemc.mods.sodium.api.config.structure.OptionBuilder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import java.util.EnumSet;
+import static dev.voxel.settings.VideoOption.*;
 
-import static dev.voxel.settings.Option.*;
-
-/** Sodium owns renderer activation and streaming resources. The link opens the quality menu. */
+/** Sodium owns the renderer transaction. The external page delegates to the current shader. */
 public final class SodiumOptions implements ConfigEntryPoint {
-    private Settings pending;
+    private enum Upscaler { OFF, DLSS, FSR, XeSS }
+    private enum Generator { OFF, DLSS, FSR }
+    private enum Quality { NATIVE_AA, QUALITY, BALANCED, PERFORMANCE, ULTRA_PERFORMANCE }
 
-    private static Identifier id(Option option) {
-        return Identifier.fromNamespaceAndPath(KavoraVoxel.ID, option.key);
+    private VideoSettings pending;
+    private final StorageEventHandler storage = () -> {
+        if (pending != null) pending.save();
+        pending = null;
+    };
+
+    private static Identifier id(VideoOption option) {
+        return Identifier.fromNamespaceAndPath(KavoraVoxel.ID,option.key);
     }
 
-    private void stage(Option option, int value) {
-        pending = (pending == null ? Settings.saved() : pending).with(option, value);
+    private void stage(VideoOption option,int value) {
+        pending = (pending == null ? VideoSettings.current() : pending).with(option,value);
+    }
+
+    private OptionBuilder control(ConfigBuilder builder,VideoOption option) {
+        if (option.field().toggle()) {
+            var b = builder.createBooleanOption(id(option)).setDefaultValue(option.initial != 0)
+                    .setBinding(value -> stage(option,value ? 1 : 0),() -> VideoSettings.current().on(option))
+                    .setStorageHandler(storage);
+            if (option.restart) b.setFlags(OptionFlag.REQUIRES_GAME_RESTART);
+            return b;
+        }
+        var b = builder.createIntegerOption(id(option)).setRange(new Range(option.min,option.max,option.step))
+                .setDefaultValue(option.initial).setValueFormatter(option::format)
+                .setBinding(value -> stage(option,value),() -> VideoSettings.current().get(option))
+                .setStorageHandler(storage);
+        if (option.restart) b.setFlags(OptionFlag.REQUIRES_GAME_RESTART);
+        return b;
+    }
+
+    private static <E extends Enum<E>> EnumSet<E> available(VideoOption option,Class<E> type) {
+        var result = EnumSet.allOf(type);
+        var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
+        result.removeIf(v -> v.ordinal()!=0 && (profile == null || !profile.supports(v.ordinal(),option==FRAME_GENERATION)));
+        return result;
+    }
+
+    private <E extends Enum<E>> OptionBuilder provider(ConfigBuilder builder,VideoOption option,Class<E> type) {
+        var values = type.getEnumConstants();
+        return builder.createEnumOption(id(option),type)
+                .setDefaultValue(values[0])
+                .setBinding(value -> stage(option,value.ordinal()),() -> {
+                    E selected = values[VideoSettings.current().get(option)];
+                    return available(option,type).contains(selected) ? selected : values[0];
+                })
+                .setAllowedValuesProvider(state -> available(option,type))
+                .setEnabledProvider(state -> available(option,type).size()>1)
+                .setElementNameProvider(value -> value.ordinal()==0
+                        ? Component.translatable("options.off") : Component.literal(value.name()))
+                .setStorageHandler(storage).setName(option.label()).setTooltip(option.hint());
     }
 
     @Override public void registerConfigLate(ConfigBuilder builder) {
         var mod = builder.registerOwnModOptions().setName("Kavora Voxel")
                 .setColorTheme(builder.createColorTheme().setBaseThemeRGB(0x75dfcf));
-        StorageEventHandler storage = () -> {
-            if (pending != null) pending.save();
-            pending = null;
-        };
-        var group = builder.createOptionGroup();
-        for (Option o : Option.values()) {
-            if (!o.video()) continue;
-            OptionBuilder control;
-            if (o.toggle()) {
-                control = builder.createBooleanOption(id(o)).setDefaultValue(o.initial != 0)
-                        .setBinding(value -> stage(o, value ? 1 : 0), () -> Settings.saved().on(o))
-                        .setStorageHandler(storage);
-            } else {
-                control = builder.createIntegerOption(id(o)).setRange(new Range(o.min, o.max, o.step))
-                        .setDefaultValue(o.initial).setValueFormatter(o::format)
-                        .setBinding(value -> stage(o, value), () -> Settings.saved().get(o))
-                        .setStorageHandler(storage);
+        var world = builder.createOptionGroup();
+        for (var option : new VideoOption[]{ENABLED,LAB_PBR,HORIZON,MODELS,MODEL_DETAIL,STREAM_US,TERRAIN_MIB,MODEL_MIB}) {
+            var b = control(builder,option);
+            if (option==MODEL_MIB || option==MODEL_DETAIL) {
+                b.setEnabledProvider(s -> s.readBooleanOption(id(HORIZON)) && s.readBooleanOption(id(MODELS)),id(HORIZON),id(MODELS));
+            } else if (option==MODELS || option==STREAM_US || option==TERRAIN_MIB) {
+                b.setEnabledProvider(s -> s.readBooleanOption(id(HORIZON)),id(HORIZON));
             }
-            if (o == MODEL_MIB) {
-                control.setEnabledProvider(state -> state.readBooleanOption(id(HORIZON)) && state.readBooleanOption(id(MODELS)),
-                        id(HORIZON), id(MODELS));
-            } else if (o == MODELS || o == STREAM_US || o == TERRAIN_MIB) {
-                control.setEnabledProvider(state -> state.readBooleanOption(id(HORIZON)), id(HORIZON));
-            }
-            group.addOption(control.setName(o.label()).setTooltip(o.hint()));
+            world.addOption(b.setName(option.label()).setTooltip(option.hint()));
         }
-        mod.addPage(builder.createOptionPage().setName(Page.VIDEO.title()).addOptionGroup(group));
-        mod.addPage(builder.createExternalPage().setName(Component.translatable("kv.link"))
-                .setScreenConsumer(SettingsScreen::open));
+        var output = builder.createOptionGroup();
+        output.addOption(provider(builder,UPSCALER,Upscaler.class));
+        output.addOption(builder.createEnumOption(id(SR_QUALITY),Quality.class).setDefaultValue(Quality.QUALITY)
+                .setElementNameProvider(value -> Component.translatable("kv.quality."+value.ordinal()))
+                .setBinding(v -> stage(SR_QUALITY,v.ordinal()),() -> Quality.values()[VideoSettings.current().get(SR_QUALITY)])
+                .setStorageHandler(storage)
+                .setEnabledProvider(s -> s.readEnumOption(id(UPSCALER),Upscaler.class)!=Upscaler.OFF,id(UPSCALER))
+                .setName(SR_QUALITY.label()).setTooltip(SR_QUALITY.hint()));
+        output.addOption(provider(builder,FRAME_GENERATION,Generator.class));
+        output.addOption(control(builder,TAA).setName(TAA.label()).setTooltip(TAA.hint())
+                .setEnabledProvider(s -> s.readEnumOption(id(UPSCALER),Upscaler.class)==Upscaler.OFF,id(UPSCALER)));
+        mod.addPage(builder.createOptionPage().setName(Component.translatable("kv.page.video")).addOptionGroup(world));
+        mod.addPage(builder.createOptionPage().setName(Component.translatable("kv.page.reconstruction")).addOptionGroup(output));
+        mod.addPage(builder.createExternalPage().setName(Component.translatable("kv.link")).setScreenConsumer(KavoraVoxel::openShaderOptions));
     }
 }

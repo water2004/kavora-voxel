@@ -1,8 +1,6 @@
 package dev.voxel.vk;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import dev.voxel.settings.Option;
-import dev.voxel.settings.Settings;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats;
@@ -46,10 +44,6 @@ public final class RayMeshes {
     public static void capture(boolean active) {
         capturing = active;
         reset();
-    }
-
-    public static boolean requested() {
-        return DeviceProfile.raysAvailable() && Settings.saved().on(Option.ENABLED) && Settings.saved().on(Option.SHADOW_MODE);
     }
 
     public static void reset() {

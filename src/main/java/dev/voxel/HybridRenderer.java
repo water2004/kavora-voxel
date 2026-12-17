@@ -38,8 +38,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 import dev.voxel.vk.PipelineJob;
-import dev.voxel.settings.Settings;
-import static dev.voxel.settings.Option.*;
+import dev.voxel.shader.builtin.ShaderSettings;
+import dev.voxel.settings.VideoOption;
+import dev.voxel.settings.VideoSettings;
+import static dev.voxel.shader.builtin.ShaderOption.*;
 import static dev.voxel.KavoraVoxel.LOG;
 
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
@@ -49,7 +51,7 @@ public final class HybridRenderer {
     // and centre the full cycle, including the wrap from frame 7 to 0.
     private static final float[] JITTER_X = {1/16f, -5/16f, 5/16f, -3/16f, 3/16f, -7/16f, 7/16f, -1/16f};
     private static final float[] JITTER_Y = {-3/16f, 5/16f, 1/16f, -5/16f, 7/16f, -1/16f, -7/16f, 3/16f};
-    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32 + 32 + Settings.UNIFORM_BYTES).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32 + 32 + ShaderSettings.UNIFORM_BYTES).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
     public final HeldLights held = new HeldLights();
@@ -70,7 +72,7 @@ public final class HybridRenderer {
     private int frame, width, height;
     private boolean wasImmersed;
     private int steadySky;
-    private Settings frameSettings;
+    private ShaderSettings frameSettings;
     private int appliedShadow;
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime;
@@ -122,7 +124,7 @@ public final class HybridRenderer {
     public void setCaptureOffset(float seconds) { captureOffset = seconds; }
 
     public PipelineJob preparePipelines() {
-        if (disabled || compute != null || !Settings.live().on(ENABLED)) return null;
+        if (disabled || compute != null || !VideoSettings.current().on(VideoOption.ENABLED)) return null;
         if (preparing == null) {
             var profile = DeviceProfile.of(RenderSystem.getDevice());
             if (profile == null) return null;
@@ -148,7 +150,8 @@ public final class HybridRenderer {
         if (disabled) return;
         // Changing the applied mode requests the meshes already resident
         // in Sodium once. No retained CPU mirror in the soft-shadow mode.
-        boolean capture = skybox == Skybox.OVERWORLD && RayMeshes.requested();
+        boolean capture = skybox == Skybox.OVERWORLD && DeviceProfile.raysAvailable()
+                && VideoSettings.current().on(VideoOption.ENABLED) && ShaderSettings.saved().on(SHADOW_MODE);
         if (levelChanged || capture != capturingMeshes) {
             capturingMeshes = capture;
             history = false;
@@ -158,14 +161,14 @@ public final class HybridRenderer {
                 if (renderer != null) renderer.reload();
             }
         }
-        Settings next = Settings.live();
-        int shadow = Settings.saved().get(SHADOW_TEXELS);
+        ShaderSettings next = ShaderSettings.live();
+        int shadow = ShaderSettings.saved().get(SHADOW_TEXELS);
         if (next != frameSettings || appliedShadow != shadow) {
             if (appliedShadow != shadow || next.invalidatesHistory(frameSettings)) history = false;
             appliedShadow = shadow;
             frameSettings = next;
         }
-        if (compute == null && level != null && Settings.live().on(ENABLED)) {
+        if (compute == null && level != null && VideoSettings.current().on(VideoOption.ENABLED)) {
             var device = RenderSystem.getDevice();
             if (DeviceProfile.of(device) == null) {
                 LOG.warn("Hybrid lighting needs Vulkan. Keeping the current renderer.");
@@ -217,7 +220,7 @@ public final class HybridRenderer {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
         var target = renderer.mainRenderTarget();
-        active = compute != null && level != null && Settings.live().on(ENABLED) && !renderer.useImprovedTransparency()
+        active = compute != null && level != null && VideoSettings.current().on(VideoOption.ENABLED) && !renderer.useImprovedTransparency()
                 && (camera.fogType == FogType.NONE || camera.fogType == FogType.WATER) && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
                 && (skybox == Skybox.OVERWORLD || (skybox == Skybox.NONE && level.dimension() == Level.NETHER)
@@ -252,7 +255,7 @@ public final class HybridRenderer {
         int sample = frame & 7;
         projection = matrix;
         if (compute.frames.begin(target)) history = false;
-        boolean taa = frameSettings.on(TAA);
+        boolean taa = VideoSettings.current().on(VideoOption.TAA);
         return compute.frames.jitter(matrix,frame,taa ? JITTER_X[sample] : 0,taa ? JITTER_Y[sample] : 0);
     }
 
@@ -439,7 +442,7 @@ public final class HybridRenderer {
                 .putFloat((float)Math.IEEEremainder(-.737368878*u-.675490294*v, 1))
                 .putFloat((float)Math.IEEEremainder(.675490294*u-.737368878*v, 1));
         world.writeEditMask(uniforms);
-        frameSettings.write(uniforms);
+        frameSettings.write(uniforms,compute.frames.reconstructing() || VideoSettings.current().on(VideoOption.TAA));
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;

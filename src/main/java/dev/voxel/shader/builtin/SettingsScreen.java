@@ -5,7 +5,7 @@
  * Adapted from Kavora's Iris UI for Kavora Voxel on 2026-12-15.
  * See META-INF/licenses/iris/NOTICE.txt.
  */
-package dev.voxel.settings;
+package dev.voxel.shader.builtin;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -18,25 +18,25 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
-import static dev.voxel.settings.Option.*;
+import dev.voxel.settings.ShaderMenuButton;
+import static dev.voxel.shader.builtin.ShaderOption.*;
 
 /** A single draft covers all folders, the exact-value editor and the unobstructed preview. */
 public final class SettingsScreen extends Screen {
     private enum Quality {
-        PERFORMANCE(4, 60, 0), BALANCED(8, 100, 0), QUALITY(12, 150, 1);
-        final int shadows, detail, sky;
-        Quality(int shadows, int detail, int sky) {
+        PERFORMANCE(4, 0), BALANCED(8, 0), QUALITY(12, 1);
+        final int shadows, sky;
+        Quality(int shadows, int sky) {
             this.shadows = shadows;
-            this.detail = detail;
             this.sky = sky;
         }
-        Settings select(Settings draft) {
-            return draft.with(SHADOW_TEXELS, shadows).with(MODEL_DETAIL, detail).with(FULL_SKY, sky);
+        ShaderSettings select(ShaderSettings draft) {
+            return draft.with(SHADOW_TEXELS, shadows).with(FULL_SKY, sky);
         }
         Component label() { return Component.translatable("kv.preset."+ordinal()); }
-        static Component current(Settings draft) {
+        static Component current(ShaderSettings draft) {
             for (Quality q : values()) {
-                if (draft.get(SHADOW_TEXELS)==q.shadows && draft.get(MODEL_DETAIL)==q.detail && draft.get(FULL_SKY)==q.sky)
+                if (draft.get(SHADOW_TEXELS)==q.shadows && draft.get(FULL_SKY)==q.sky)
                     return q.label();
             }
             return Component.translatable("kv.custom");
@@ -45,9 +45,9 @@ public final class SettingsScreen extends Screen {
 
     private final Screen parent;
     private final List<ShaderOptionWidget> controls = new ArrayList<>();
-    private Settings draft = Settings.saved();
+    private ShaderSettings draft = ShaderSettings.saved();
     private Page page;
-    private Option editing;
+    private ShaderOption editing;
     private EditBox entry;
     private ShaderMenuButton apply;
     private boolean presets, hidden, saveError;
@@ -89,9 +89,9 @@ public final class SettingsScreen extends Screen {
         button(left, 34, 54, CommonComponents.GUI_BACK, this::onClose);
         if (!presets) {
             button(right-54, 34, 54, Component.translatable("kv.reset"), () -> {
-                Settings reset = draft;
-                for (Option o : Option.values()) {
-                    if (!o.video() && (page == null || page == o.page)) reset = reset.with(o, o.initial);
+                ShaderSettings reset = draft;
+                for (ShaderOption o : ShaderOption.values()) {
+                    if (page == null || page == o.page) reset = reset.with(o, o.initial);
                 }
                 change(reset);
                 rebuildWidgets();
@@ -114,7 +114,6 @@ public final class SettingsScreen extends Screen {
             })).setTooltip(Tooltip.create(Component.translatable("kv.preset.tip")));
             int i = 0;
             for (Page category : Page.values()) {
-                if (category == Page.VIDEO) continue;
                 i++;
                 addRenderableWidget(new ShaderMenuButton(column(i), row(i), cell, category.title(), true, () -> {
                     page = category;
@@ -122,8 +121,8 @@ public final class SettingsScreen extends Screen {
                 }));
             }
         } else {
-            for (Option o : Option.values()) {
-                if (o.video() || o.page != page) continue;
+            for (ShaderOption o : ShaderOption.values()) {
+                if (o.page != page) continue;
                 int i = controls.size();
                 controls.add(addRenderableWidget(new ShaderOptionWidget(this, o, column(i), row(i), cell)));
             }
@@ -135,7 +134,7 @@ public final class SettingsScreen extends Screen {
         refresh();
     }
 
-    void edit(Option option) {
+    void edit(ShaderOption option) {
         editing = option;
         rebuildWidgets();
     }
@@ -167,17 +166,17 @@ public final class SettingsScreen extends Screen {
     }
 
     private void refresh() {
-        apply.active = !draft.same(Settings.saved());
+        apply.active = !draft.same(ShaderSettings.saved());
         for (var control : controls) control.refresh(draft);
     }
 
-    void change(Option option, int value) { change(draft.with(option, value)); }
+    void change(ShaderOption option, int value) { change(draft.with(option, value)); }
 
-    private void change(Settings value) {
+    private void change(ShaderSettings value) {
         if (draft == value) return;
         draft = value;
         saveError = false;
-        Settings.preview(draft);
+        ShaderSettings.preview(draft);
         refresh();
     }
 
@@ -201,7 +200,7 @@ public final class SettingsScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void removed() {
-        Settings.preview(Settings.saved());
+        ShaderSettings.preview(ShaderSettings.saved());
         super.removed();
     }
 
@@ -217,17 +216,17 @@ public final class SettingsScreen extends Screen {
             gui.fill(x-142, y-55, x+142, y+70, 0xff171c23);
             gui.centeredText(font, editing.label(), x, y-40, 0xffeeeeee);
             gui.fill(x-130, y-14, x+130, y+16, 0xff080b10);
-            var min = editing == MODEL_MIB ? Component.translatable("kv.enterzero") : editing.format(editing.min);
+            var min = editing.format(editing.min);
             var range = Component.translatable("kv.range", min, editing.format(editing.max));
             gui.centeredText(font, range, x, y+23, editing.parse(entry.getValue()) != null ? 0xffa9b6c4 : 0xffff9f8a);
         } else if (!hidden) {
             gui.centeredText(font, title, x, 12, 0xfff1f3f5);
             var heading = page == null ? Component.translatable(presets ? "kv.preset" : "kv.effects") : page.title();
             gui.centeredText(font, heading, x, 40, 0xffe8edf2);
-            String status = saveError ? "kv.error" : draft.qualityRestartRequired() ? "kv.restart"
-                    : !draft.same(Settings.saved()) ? "kv.changed" : null;
+            String status = saveError ? "kv.error"
+                    : !draft.same(ShaderSettings.saved()) ? "kv.changed" : null;
             if (status != null) gui.centeredText(font, Component.translatable(status), x, height-44,
-                    saveError ? 0xffff8c82 : draft.qualityRestartRequired() ? 0xffffbf70 : 0xffffc94a);
+                    saveError ? 0xffff8c82 : 0xffffc94a);
         }
         super.extractRenderState(gui, mouseX, mouseY, delta);
     }

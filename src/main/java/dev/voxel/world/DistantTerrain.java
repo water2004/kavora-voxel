@@ -1,7 +1,7 @@
 package dev.voxel.world;
 
-import dev.voxel.settings.Settings;
-import dev.voxel.settings.Option;
+import dev.voxel.settings.VideoSettings;
+import dev.voxel.settings.VideoOption;
 import dev.voxel.mixin.BiomeSeedAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -29,8 +29,8 @@ public final class DistantTerrain implements AutoCloseable {
     }
 
     public static final int MIN_SURFACE_BYTES = SurfaceWindow.minimumBytes(1);
-    static long sliceNanos() { return Settings.live().get(Option.STREAM_US)*1000L; }
-    public static final boolean SURFACES = Settings.startup().on(Option.MODELS);
+    static long sliceNanos() { return VideoSettings.current().get(VideoOption.STREAM_US)*1000L; }
+    public static final boolean SURFACES = VideoSettings.startup().on(VideoOption.MODELS);
     private static final BitSet ALL = new BitSet(256);
     static { ALL.set(0, 256); }
     private static final int MAX_PENDING = 8192;

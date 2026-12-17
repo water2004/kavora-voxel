@@ -1,7 +1,7 @@
 package dev.voxel.world;
 
-import dev.voxel.settings.Settings;
-import dev.voxel.settings.Option;
+import dev.voxel.settings.VideoSettings;
+import dev.voxel.settings.VideoOption;
 import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -175,7 +175,7 @@ public final class SurfaceWindow {
     private void rank(int x,int y,int z,int radius,int height,Matrix4fc m) {
         order.clear();
         float focal=length(m.m01(),m.m11(),m.m21());
-        float range=height*.5f*focal*Settings.live().scale(Option.MODEL_DETAIL);
+        float range=height*.5f*focal*VideoSettings.current().scale(VideoOption.MODEL_DETAIL);
         float pad=9, guard=1.12f;
         float depthPad=pad*(Math.abs(m.m03())+Math.abs(m.m13())+Math.abs(m.m23()));
         float ex=pad*(Math.abs(m.m00())+Math.abs(m.m10())+Math.abs(m.m20()));
@@ -310,9 +310,9 @@ public final class SurfaceWindow {
         // Static cameras (including temporal jitter) can reuse both the
         // selection and the draw list. Guard planes absorb subpixel motion.
         if (!dirty && !changed && !waiting && x==lastX && y==lastY && z==lastZ
-                && lastHeight==height && lastRadius==radius && detail==Settings.live().get(Option.MODEL_DETAIL)
+                && lastHeight==height && lastRadius==radius && detail==VideoSettings.current().get(VideoOption.MODEL_DETAIL)
                 && rankedView.equals(vp,.004f)) return;
-        detail=Settings.live().get(Option.MODEL_DETAIL);
+        detail=VideoSettings.current().get(VideoOption.MODEL_DETAIL);
         dirty = false;
         rankedView.set(vp);
         lastX=x; lastY=y; lastZ=z; lastHeight=height; lastRadius=radius;

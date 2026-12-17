@@ -5,7 +5,7 @@
  * Adapted from Kavora's Iris UI for Kavora Voxel on 2026-12-15.
  * See META-INF/licenses/iris/NOTICE.txt.
  */
-package dev.voxel.settings;
+package dev.voxel.shader.builtin;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voxel.settings.iris.IrisWidgets;
@@ -24,26 +24,26 @@ import java.time.Duration;
 
 final class ShaderOptionWidget extends AbstractWidget {
     private final SettingsScreen screen;
-    private final Option option;
+    private final ShaderOption option;
     private Component value;
     private int number;
     private boolean dragging;
 
-    ShaderOptionWidget(SettingsScreen screen, Option option, int x, int y, int width) {
+    ShaderOptionWidget(SettingsScreen screen, ShaderOption option, int x, int y, int width) {
         super(x, y, width, 20, option.label());
         this.screen = screen;
         this.option = option;
         var tip = option.hint().copy().append("\n").append(Component.translatable(
-                option.toggle() || option.choice() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
+                option.toggle() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
         setTooltip(Tooltip.create(tip));
         setTooltipDelay(Duration.ofMillis(500));
     }
 
-    void refresh(Settings draft) {
+    void refresh(ShaderSettings draft) {
         active = option.available(draft);
         number = draft.get(option);
-        if ((option==Option.CLOUD_RENDERING && !dev.voxel.HybridRenderer.INSTANCE.cloudInferenceAvailable()) ||
-                (option==Option.SHADOW_MODE && !dev.voxel.vk.DeviceProfile.raysAvailable())) {
+        if ((option==ShaderOption.CLOUD_RENDERING && !dev.voxel.HybridRenderer.INSTANCE.cloudInferenceAvailable()) ||
+                (option==ShaderOption.SHADOW_MODE && !dev.voxel.vk.DeviceProfile.raysAvailable())) {
             active=false;
             number=0;
         }
@@ -52,12 +52,12 @@ final class ShaderOptionWidget extends AbstractWidget {
 
     @Override protected void extractWidgetRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
-        double position = option.toggle() || option.choice() ? -1 : (double)(number-option.min)/(option.max-option.min);
-        if (!option.toggle() && !option.choice() && active && (isHoveredOrFocused() || dragging)) {
+        double position = option.toggle() ? -1 : (double)(number-option.min)/(option.max-option.min);
+        if (!option.toggle() && active && (isHoveredOrFocused() || dragging)) {
             IrisWidgets.drawSlider(gui, font, value, getX(), getY(), width, height, isFocused(), dragging, position);
         } else {
             IrisWidgets.drawOption(gui, font, getMessage(), value, getX(), getY(), width, height,
-                    isHoveredOrFocused(), active, active && number != Settings.saved().get(option), position);
+                    isHoveredOrFocused(), active, active && number != ShaderSettings.saved().get(option), position);
         }
     }
 
@@ -68,8 +68,6 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public void onClick(MouseButtonEvent event, boolean doubleClick) {
         dragging = false;
         if (event.hasShiftDown()) screen.change(option, option.initial);
-        else if (option.choice()) screen.change(option, option.cycle(number,
-                event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? -1 : 1));
         else if (option.toggle()) screen.change(option, 1-number);
         else if (event.hasControlDown() || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) screen.edit(option);
         else {
@@ -93,8 +91,6 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public boolean keyPressed(KeyEvent event) {
         if (!active || !visible) return false;
         if (event.isConfirmation() && event.hasShiftDown()) screen.change(option, option.initial);
-        else if (option.choice() && (event.isConfirmation() || event.isRight() || event.isLeft()))
-            screen.change(option, option.cycle(number, event.isLeft() ? -1 : 1));
         else if (option.toggle() && (event.isConfirmation() || event.isRight() || event.isLeft()))
             screen.change(option, 1-number);
         else if (event.isConfirmation()) screen.edit(option);

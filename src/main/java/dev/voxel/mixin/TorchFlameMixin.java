@@ -1,8 +1,8 @@
 package dev.voxel.mixin;
 
 import dev.voxel.HybridRenderer;
-import dev.voxel.settings.Option;
-import dev.voxel.settings.Settings;
+import dev.voxel.settings.VideoOption;
+import dev.voxel.settings.VideoSettings;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.FlameParticle;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -37,7 +37,7 @@ abstract class TorchFlameMixin {
     // Particle extraction follows Sodium's mesh selection for this frame.
     @Inject(method = "getQuadSize", at = @At("HEAD"), cancellable = true)
     private void voxel$visible(float partialTick, CallbackInfoReturnable<Float> cir) {
-        if (voxel$origin == null || !Settings.live().on(Option.ENABLED)) return;
+        if (voxel$origin == null || !VideoSettings.current().on(VideoOption.ENABLED)) return;
         var world = HybridRenderer.INSTANCE.localWorld();
         if (world != null && world.presentedState(voxel$origin) != voxel$torch) cir.setReturnValue(0f);
     }
