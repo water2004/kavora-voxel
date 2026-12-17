@@ -21,10 +21,10 @@ final class ItemLights {
     private static final Source DARK = new Source(0, 0, 0, 0);
     private final Map<Identifier, Source> definitions = new HashMap<>();
     private final IdentityHashMap<BlockState, Source> blocks = new IdentityHashMap<>();
-    final BlockOptics optics;
+    final BlockCatalog catalog;
 
-    ItemLights(BlockOptics optics) {
-        this.optics = optics;
+    ItemLights(BlockCatalog catalog) {
+        this.catalog = catalog;
         var path = Identifier.fromNamespaceAndPath(KavoraVoxel.ID, "held_lights.json");
         for (var pack : Minecraft.getInstance().getResourceManager().getResourceStack(path)) {
             try (var reader = pack.openAsReader()) {
@@ -62,15 +62,15 @@ final class ItemLights {
     }
 
     private Source resolve(BlockState state) {
-        int level = optics.emission(state);
+        int level = catalog.emission(state);
         if (level == 0) return DARK;
-        int material = optics.material(state);
-        int tint = optics.palette.color(material);
-        float radius = switch (material >>> 24) {
-            case BlockOptics.SOLID -> .23f;
-            case BlockOptics.THIN -> .083f;
+        int material = catalog.handle(state);
+        int tint = catalog.color(material);
+        float radius = switch (TerrainClass.kind(state)) {
+            case TerrainClass.SOLID -> .23f;
+            case TerrainClass.THIN -> .083f;
             default -> .12f;
         };
-        return new Source(tint, level, radius, optics.palette.power(material));
+        return new Source(tint, level, radius, catalog.power(material));
     }
 }

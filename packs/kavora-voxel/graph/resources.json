@@ -3,9 +3,8 @@
     "color": {"source":"view.color","binding":0},
     "depth": {"source":"view.depth","binding":1},
     "voxels": {"source":"world.cells","binding":2},
-    "blockModels": {"source":"world.models","binding":115},
-    "voxelIndex": {"source":"world.bricks","binding":116},
-    "areaSources": {"source":"world.emissiveFaces","binding":117},
+    "states": {"source":"world.states","binding":115},
+    "shapeData": {"source":"world.geometry","binding":127},
     "emitterBricks": {"source":"world.emitters","binding":118},
     "precipitation": {"source":"world.precipitation","binding":119},
     "camera": {"source":"frame.camera","binding":3},
@@ -85,6 +84,12 @@
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
+    {"binding": 128, "bytes": "stateCount*96"},
+    {"binding": 129, "bytes": "max(1,floor(geometryWords/32))*4"},
+    {"binding": 130, "bytes": "worldPages*4096*4"},
+    {"binding": 116, "bytes": "worldPages*(64*12+4)"},
+    {"binding": 117, "bytes": "worldPages*17*4"},
+    {"binding": 131, "bytes": "worldPages*(3+96*8)*4"},
     {"binding": 13, "bytes": 9175040},
     {"binding": 114, "bytes": 9551872},
     {"binding": 95, "bytes": 6144, "file": "sky/clouds/revelation_phase.bin"}

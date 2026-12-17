@@ -98,9 +98,9 @@ public final class HeldLights {
                 .putFloat((rgb >> 16 & 255)*scale).putFloat(source.radius());
     }
 
-    ByteBuffer collect(GameRenderer renderer, VoxelWorld world, BlockOptics optics) {
-        if (items == null || items.optics != optics) {
-            items = new ItemLights(optics);
+    ByteBuffer collect(GameRenderer renderer, VoxelWorld world, BlockCatalog catalog) {
+        if (items == null || items.catalog != catalog) {
+            items = new ItemLights(catalog);
             previous.clear();
         }
         var state = renderer.gameRenderState().levelRenderState;

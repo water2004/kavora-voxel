@@ -1,5 +1,5 @@
 {
-  "defaults": {"transmission":1.0},
+  "defaults": {"transmission":1.0,"leaf":0,"glass":0,"overlay":0},
   "rules": [
     {"blocks":["torch","wall_torch","lantern","fire","campfire","jack_o_lantern","#minecraft:candles"],"id":1,"emissionColor":"#ff7628"},
     {"blocks":["soul_torch","soul_wall_torch","soul_lantern","soul_fire","soul_campfire"],"id":2,"emissionColor":"#32deff"},
@@ -12,6 +12,9 @@
     {"blocks":["glowstone","redstone_lamp","shroomlight","ochre_froglight","light"],"id":9,"emissionColor":"#ffad57"},
     {"blocks":["glow_lichen","sculk_sensor","calibrated_sculk_sensor","sculk_catalyst","copper_torch","copper_wall_torch","copper_lantern","copper_fire"],"id":10,"emissionColor":"#62f5c8"},
     {"blocks":["copper_bulb","exposed_copper_bulb","weathered_copper_bulb","oxidized_copper_bulb","waxed_copper_bulb","waxed_exposed_copper_bulb","waxed_weathered_copper_bulb","waxed_oxidized_copper_bulb"],"id":11,"emissionColor":"#62f5c8"},
-    {"blocks":["#minecraft:leaves"],"id":12,"attributes":{"transmission":0.54}}
+    {"blocks":["#minecraft:leaves"],"id":12,"attributes":{"transmission":0.54,"leaf":1}},
+    {"blocks":["glass","glass_pane"],"attributes":{"glass":1}},
+    {"blocks":["tinted_glass"],"attributes":{"glass":2}},
+    {"blocks":["grass_block"],"attributes":{"overlay":1}}
   ]
 }

@@ -152,9 +152,9 @@ public final class DistantTerrain implements AutoCloseable {
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
         long deadline = System.nanoTime() + sliceNanos();
-        if (models == null || models.optics != local.distantOptics()) {
+        if (models == null || models.catalog != local.catalog()) {
             boolean reload = models != null;
-            models = new DistantModels(level, local.distantOptics());
+            models = new DistantModels(level, local.catalog());
             if (surfaces != null && !reload) surfaces.reset(models);
             int radius = Minecraft.getInstance().options.getEffectiveRenderDistance() + 3;
             bootstrapX = (cameraX >> 4) - radius;

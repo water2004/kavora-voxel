@@ -1,0 +1,38 @@
+// One lane owns one 4^3 brick. Slots are physical, so the ring only
+// rebuilds arriving, evicted and edited sections.
+shared uint panels;
+
+void main() {
+    uint page=changedSectionSlots[gl_WorkGroupID.x];
+    uint lane=gl_LocalInvocationIndex;
+    if (lane==0u) panels=0u;
+    barrier();
+
+    ivec3 base=worldOffset4(int(lane))*4;
+    uint water=0u;
+    bool cutout=false, mixed=false, area=false;
+    uvec2 sources=uvec2(0);
+    for (int i=0;i<64;i++) {
+        ivec3 p=base+worldOffset4(i);
+        uint slot=page*4096u+uint(p.x+16*p.z+256*p.y);
+        uvec2 raw=worldCells[slot];
+        uint properties=worldResident(raw) ? palette[raw.x].detail.x : 0u;
+        opticalCells[slot]=properties;
+        uint k=properties&255u;
+        if (k==KV_UNKNOWN) mixed=true;
+        if (k<=KV_AIR) continue;
+        cutout=cutout || (properties&HAS_SHEETS)!=0u;
+        uint e=properties>>10u;
+        if (k==KV_THIN && e==0u) continue;
+        if (k==KV_WATER && int(water)==i) water++;
+        else mixed=true;
+        if ((properties&AREA_LIGHT)!=0u) area=true;
+        else if (e!=0u) sources[i>>5]|=1u<<(i&31);
+    }
+    uint brick=page*64u+lane;
+    bricks[brick]=mixed || (water&15u)!=0u ? -1 : int(water>>4u)|(cutout?8:0);
+    pointSources[brick]=sources;
+    if (area) atomicOr(panels,1u);
+    barrier();
+    if (lane==0u) hasPanels[page]=panels;
+}

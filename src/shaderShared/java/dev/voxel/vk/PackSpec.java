@@ -97,7 +97,7 @@ public final class PackSpec {
         String publish;
     }
     record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String[] requires) {}
-    record Buffer(int binding, int bytes, String file) {}
+    record Buffer(int binding, String bytes, String file) {}
     record Raster(String vertex, String fragment) {}
     record Space(String[] size, int mode, String clear) {}
     record Batch(String program, int input, int arena, String when, Map<String,Space> spaces) {}
@@ -162,7 +162,7 @@ public final class PackSpec {
     public static PackSpec header(Path root) throws IOException {
         var spec=read(root,MANIFEST,PackSpec.class);
         spec.root=root;
-        if (spec.api!=4 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
+        if (spec.api!=5 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
             throw new IOException("Unsupported shader pack manifest");
         return spec;
     }
@@ -212,9 +212,11 @@ public final class PackSpec {
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
             throw new IOException("Opaque layer inputs require scene capture");
-        if (sections==null && (reads(Input.voxels) || reads(Input.voxelIndex) || reads(Input.areaSources)
+        if (sections==null && (reads(Input.voxels)
                 || reads(Input.precipitation) || reads(Input.emitterBricks) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");
+        if (reads(Input.geometryData) && !reads(Input.states))
+            throw new IOException("world.geometry requires the ranges in world.states");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
             throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
         var names=new HashSet<String>();
@@ -233,7 +235,10 @@ public final class PackSpec {
         if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
             throw new IOException("Forward capture requires materials and a forwardColor input");
         for (var t:data.textures) add(t.binding,Port.sampler);
-        for (var b:data.buffers) add(b.binding,Port.buffer);
+        for (var b:data.buffers) {
+            if (b.bytes==null || b.bytes.isBlank()) throw new IOException("Missing buffer size at " + b.binding);
+            add(b.binding,Port.buffer);
+        }
         if (data.batch!=null) {
             add(data.batch.arena,Port.buffer);
             add(data.batch.input,Port.buffer);

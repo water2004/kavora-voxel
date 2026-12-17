@@ -25,9 +25,8 @@ public record Input(String path,Port port) {
     public static final Input actorDepth=define("shadow.depth",Port.sampler);
     public static final Input labIndex=define("game.labIndex",Port.sampler);
     public static final Input voxels=define("world.cells",Port.buffer);
-    public static final Input blockModels=define("world.models",Port.buffer);
-    public static final Input voxelIndex=define("world.bricks",Port.buffer);
-    public static final Input areaSources=define("world.emissiveFaces",Port.buffer);
+    public static final Input states=define("world.states",Port.buffer);
+    public static final Input geometryData=define("world.geometry",Port.buffer);
     public static final Input emitterBricks=define("world.emitters",Port.buffer);
     public static final Input precipitation=define("world.precipitation",Port.buffer);
     public static final Input distant=define("terrain.octree",Port.buffer);

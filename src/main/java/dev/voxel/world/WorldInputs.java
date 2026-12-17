@@ -18,21 +18,35 @@ public final class WorldInputs {
     final WorldGrid grid;
     final MaterialSpec.Rule[] rules;
     final ByteBuffer attributes;
+    public final SceneStream states, geometry;
+    private int generation;
+    public int generation() { return generation; }
+
+    void beginGeneration() {
+        generation++;
+        if (states!=null) {
+            states.reset();
+            states.append(attributes.remaining()).put(attributes.duplicate());
+        }
+        if (geometry!=null) geometry.reset();
+    }
+
     public final boolean captureCells;
     public final boolean active;
+    final boolean heldLights;
 
     public WorldInputs(PackSpec spec) {
         rules = spec.materials.rules;
-        attributes = spec.reads(Input.blockModels) ? spec.materials.table() : null;
+        states = spec.reads(Input.states) ? new SceneStream() : null;
+        geometry = spec.reads(Input.geometryData) ? new SceneStream() : null;
+        attributes = states!=null ? spec.materials.table() : null;
         grid = spec.sections!=null ? spec.sections : new WorldGrid(1,1,1);
         add(spec,Input.voxels,VoxelWorld.bytes(grid));
-        if (attributes!=null) add(spec,Input.blockModels,Math.addExact(OpticalPalette.BYTES,attributes.remaining()));
-        add(spec,Input.voxelIndex,VoxelBricks.bytes(grid));
         add(spec,Input.precipitation,RainColumns.bytes(grid));
-        add(spec,Input.areaSources,LavaSurfaces.bytes(grid));
         add(spec,Input.emitterBricks,LightBricks.BYTES);
-        captureCells = has(Input.voxels) || has(Input.voxelIndex) || has(Input.areaSources);
-        active = bytes!=0 || spec.distant() || spec.reads(Input.lights);
+        captureCells = has(Input.voxels);
+        heldLights = spec.reads(Input.lights);
+        active = states!=null || geometry!=null || bytes!=0 || spec.distant() || heldLights;
     }
 
     private void add(PackSpec spec,Input input,int length) {

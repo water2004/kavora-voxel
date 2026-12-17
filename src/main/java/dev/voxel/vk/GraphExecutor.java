@@ -68,7 +68,7 @@ public final class GraphExecutor implements AutoCloseable {
         batch=ready.batch();
         surfaces=ready.terrain();
         mappedSurfaces=ready.lab();
-        resources=new PackResources(plan,capabilities,encoder);
+        resources=new PackResources(plan,capabilities,encoder,worldInputs);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
             if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
@@ -266,7 +266,7 @@ public final class GraphExecutor implements AutoCloseable {
             fresh |= resources.resize(cmd,stack,reconstruct,raster);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
-            int bytes=copyWorld(cmd,stack);
+            int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
             var sets=bindings(stack,inputs,target,layers,uniforms);
             if (spec.reads(Input.lights)) {
                 bytes+=mobile.remaining();
@@ -276,7 +276,7 @@ public final class GraphExecutor implements AutoCloseable {
             var edge=VkMemoryBarrier.calloc(1,stack).sType$Default();
             edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
             vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,0,edge,null,null);
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_VERTEX_SHADER_BIT|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,edge,null,null);
             if (profile!=null) profile.mark(cmd,2);
             edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
             Space active=null;

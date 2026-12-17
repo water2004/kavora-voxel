@@ -318,7 +318,6 @@ public final class PackRenderer implements PackAdapter {
 
         if (!capture && spec.reads(Input.lights)) held.begin(level);
         var mobile=spec.reads(Input.lights)?world.collectLights(held,renderer):null;
-        if (world!=null) world.uploadPalette();
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
         current.invert(inverse);
@@ -360,6 +359,9 @@ public final class PackRenderer implements PackAdapter {
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
         vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
+        vars.set("worldGeneration",worldInputs.generation());
+        vars.set("stateCount",world==null?0:world.stateCount());
+        vars.set("geometryWords",worldInputs.geometry==null?0:worldInputs.geometry.bytes()/4);
         vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("horizon",useDistant); vars.set("bricksChanged",world!=null && world.bricksChanged());

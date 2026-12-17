@@ -34,6 +34,7 @@ final class ShaderSources {
         if (!materials.defaults.isEmpty()) {
             define(header,"KV_","attributeCount",materials.defaults.size());
             define(header,"KV_","materialStride",materials.stride());
+            define(header,"KV_","attributeWords",materials.attributeWords());
             int column=0;
             for (var key:materials.defaults.keySet()) define(header,"KV_ATTR_",key,column++);
         }

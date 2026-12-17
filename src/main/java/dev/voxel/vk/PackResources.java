@@ -9,17 +9,14 @@ import java.nio.file.Files;
 import java.util.*;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.*;
 import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.VulkanChecks.check;
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** Immutable pack assets and viewport-dependent targets. Pairs swap only
  * after successful submission. All retirement uses the game device timeline. */
 final class PackResources implements AutoCloseable {
-    private record Buffer(int slot,long buffer,long allocation,long size) {}
     private record Texture(int slot,StorageImage image,long sampler) {}
     private static final class Target {
         final GraphPlan.Target plan;
@@ -31,7 +28,7 @@ final class PackResources implements AutoCloseable {
             frames=new StorageImage[plan.publisher==null?1:2];
         }
     }
-    private final ArrayList<Buffer> buffers=new ArrayList<>();
+    final GraphBuffers buffers;
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Target> targets=new ArrayList<>();
     private final Map<String,VulkanGpuSampler> samplers=new HashMap<>();
@@ -44,7 +41,8 @@ final class PackResources implements AutoCloseable {
     private StorageImage surface, depth, output;
     private long bytes;
 
-    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder) {
+    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,dev.voxel.world.WorldInputs world) {
+        buffers=new GraphBuffers(plan,profile,encoder,world);
         this.plan=plan;
         spec=plan.spec;
         for (var t:plan.targets) targets.add(new Target(t));
@@ -53,11 +51,12 @@ final class PackResources implements AutoCloseable {
         this.encoder=encoder;
     }
 
-    long bytes() { return bytes; }
+    long bytes() { return bytes+buffers.bytes(); }
     long output() { return output.image(); }
     // Publish only after a successful submission. A skipped producer must
     // leave the previous image visible even when other histories advance.
     void publish() {
+        buffers.publish();
         for (var t:targets) if (t.plan.w!=0 && t.plan.publisher!=null && t.plan.publisher.executed)
             t.current^=1;
     }
@@ -101,30 +100,7 @@ final class PackResources implements AutoCloseable {
         if (spec.data.buffers.length==0 && spec.data.textures.length==0) return;
         try (var stack=MemoryStack.stackPush()) {
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
-            for (var b:spec.data.buffers) {
-                if (b.bytes()<=0 || (b.bytes()&3)!=0 || b.bytes()>profile.storageRange || b.bytes()>profile.allocationLimit)
-                    throw new IOException("Invalid storage buffer size " + b.bytes());
-                var info=VkBufferCreateInfo.calloc(stack).sType$Default().size(b.bytes())
-                        .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-                var request=VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-                var result=VmaAllocationInfo.calloc(stack);
-                var id=stack.mallocLong(1);
-                var alloc=stack.mallocPointer(1);
-                check(vmaCreateBuffer(device.vma(),info,request,id,alloc,result),"pack buffer");
-                buffers.add(new Buffer(spec.slot(b.binding()),id.get(0),alloc.get(0),b.bytes()));
-                bytes+=result.size();
-                if (b.file()==null) vkCmdFillBuffer(cmd,id.get(0),0,b.bytes(),0);
-                else {
-                    var data=Files.readAllBytes(spec.file(b.file()));
-                    if (data.length!=b.bytes()) throw new IOException("Invalid buffer " + b.file());
-                    var mem=MemoryUtil.memAlloc(data.length);
-                    try {
-                        var src=encoder.transientMemory().uploadStaging(mem.put(data).flip(),4,GpuBuffer.USAGE_COPY_SRC);
-                        var copy=VkBufferCopy.calloc(1,stack).srcOffset(src.offset()).size(data.length);
-                        vkCmdCopyBuffer(cmd,((VulkanGpuBuffer)src.buffer()).vkBuffer(),id.get(0),copy);
-                    } finally { MemoryUtil.memFree(mem); }
-                }
-            }
+            for (var b:spec.data.buffers) if (b.file()!=null) buffers.load(spec,b,cmd,stack);
             for(var t:spec.data.textures) {
                 if (!profile.allows(t.requires(),batch)) continue;
                 load(t,cmd,stack);
@@ -218,7 +194,7 @@ final class PackResources implements AutoCloseable {
     }
 
     void bind(MemoryStack s,VkWriteDescriptorSet.Buffer sets,long resolved) {
-        for(var b:buffers) buffer(s,sets.get(b.slot),b.buffer,0,b.size);
+        buffers.bind(s,sets);
         for(var t:textures) image(s,sets.get(t.slot),t.image.view(),t.sampler);
         if (surface!=null) {
             image(s,sets.get(spec.slot(Input.rasterColor)),surface.view(),sampler("nearest"));
@@ -262,7 +238,7 @@ final class PackResources implements AutoCloseable {
         for (var t:targets) release(t);
         retire(surface);
         retire(depth);
-        for(var b:buffers) encoder.queueForDestroy(()->vmaDestroyBuffer(device.vma(),b.buffer,b.allocation));
+        buffers.close();
         for(var t:textures) encoder.queueForDestroy(()->t.image.destroy(device));
         samplers.values().forEach(VulkanGpuSampler::close);
     }

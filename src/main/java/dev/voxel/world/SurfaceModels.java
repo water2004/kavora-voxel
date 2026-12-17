@@ -64,12 +64,12 @@ final class SurfaceModels {
     }
 
     private Face[] bake(BlockState state) {
-        var model = models.optics.palette.models.get(state);
+        var model = models.catalog.models.get(state);
         var parts = new ArrayList<BlockStateModelPart>();
         model.collectParts(RandomSource.create(0),parts);
         var list = new ArrayList<Face>();
-        int slot = models.optics.distantSlot(state);
-        int kind = Math.min(8,BlockOptics.describe(state)>>>24);
+        int slot = models.catalog.distantSlot(state);
+        int kind = Math.min(8,TerrainClass.kind(state));
         int start = templateBytes;
         for (var part : parts) {
             for (int face=0; face<=6; ++face) {

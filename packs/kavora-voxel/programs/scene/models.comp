@@ -1,0 +1,148 @@
+// Bake the representation used by this pack's DDA and surface shading.
+// One lane owns a state. Raw quads and boxes remain available for exact hits.
+uint coverage(uint id) {
+    if (stateHas(id,STATE_DYNAMIC_SHAPE)) return KV_PARTIAL;
+    uvec2 range=worldStates[id].shapes.zw;
+    if (range.y==0u) return KV_THIN;
+    uint mask=0u;
+    for (uint j=0u;j<range.y;j++) {
+        BlockBounds b=stateBounds(range,j);
+        for (int k=0;k<8;k++) {
+            vec3 p=.25+.5*vec3(k&1,k>>2,(k>>1)&1);
+            if (all(greaterThanEqual(p,b.lo)) && all(lessThan(p,b.hi))) mask|=1u<<k;
+        }
+    }
+    return mask==255u ? KV_SOLID : mask>=8u ? mask : KV_PARTIAL;
+}
+
+uint classify(uint id,int glass) {
+    if (stateHas(id,STATE_AIR)) return KV_AIR;
+    if (modelAttribute(id,KV_ATTR_LEAF)>0.) return KV_LEAVES;
+    if (glass!=0) return KV_GLASS;
+    if (stateHas(id,STATE_FLUID_BLOCK)) return stateHas(id,STATE_WATER) ? KV_WATER : KV_SOLID;
+    uint kind=stateHas(id,STATE_INVISIBLE) ? KV_AIR :
+              stateHas(id,STATE_SOLID_RENDER) ? KV_SOLID : coverage(id);
+    if (worldStates[id].identity.w!=0u) return kind==KV_AIR ? KV_THIN : kind;
+    if ((kind==KV_THIN || kind==KV_AIR) && stateHas(id,STATE_WATER)) return KV_WATER;
+    return kind;
+}
+
+// Dominant UV axes of the selected quad, including rotated logs.
+uint orientation(uint q,int face) {
+    vec4 grad=vec4(0);
+    for (uint i=0u;i<4u;i++) {
+        uint j=(i+1u)&3u;
+        vec3 d=quadPosition(q,i)-quadPosition(q,j);
+        vec2 uv=quadUv(q,i)-quadUv(q,j);
+        vec2 xy=vec2(face>=4?d.z:d.x,face<2?d.z:d.y);
+        grad+=xy.xyxy*uv.xxyy;
+    }
+    bool swap=abs(grad.y)>abs(grad.x);
+    return uint(swap) | (uint((swap?grad.y:grad.x)<0.)<<1u) | (uint((swap?grad.z:grad.w)<0.)<<2u);
+}
+
+uvec2 regionWords(vec4 uv) { return uvec2(packUnorm2x16(uv.xy),packUnorm2x16(uv.zw)); }
+
+// Only a winding-preserving vertical rectangle is safe for the thin-sheet
+// intersection path. Compact references into each model's own quad range.
+bool addSheet(uint id,uint i,uint count) {
+    const float eps=.0001;
+    uint q=stateQuad(id,i);
+    for (uint j=0u;j<4u;j++) {
+        vec3 a=quadPosition(q,j), b=quadPosition(q,(j+1u)&3u);
+        vec3 c=quadPosition(q,(j+2u)&3u), d=quadPosition(q,(j+3u)&3u);
+        if (abs(a.y-b.y)>eps || c.y-a.y<eps || abs(c.y-d.y)>eps) continue;
+        if (length(a.xz-d.xz)+length(b.xz-c.xz)>eps || length(a.xz-b.xz)<eps) continue;
+        if (any(lessThan(min(a,c),vec3(-eps))) || any(greaterThan(max(a,c),vec3(1.+eps)))) continue;
+        vec2 uv=quadUv(q,(j+1u)&3u);
+        if (quadUv(q,j).y!=uv.y || quadUv(q,(j+2u)&3u).x!=uv.x) continue;
+        uint start=worldStates[id].mesh.x/32u;
+        for (uint k=0u;k<count;k++) {
+            uint ref=sheetRefs[start+k], p=stateQuad(id,ref>>2u);
+            vec2 u=quadPosition(p,ref&3u).xz, v=quadPosition(p,(ref+1u)&3u).xz;
+            if (min(length(u-a.xz)+length(v-b.xz),length(u-b.xz)+length(v-a.xz))<eps) return false;
+        }
+        sheetRefs[start+count]=(i<<2u)|j;
+        return true;
+    }
+    return false;
+}
+
+void main() {
+    uint id=gl_WorkGroupID.x*64u+gl_LocalInvocationIndex;
+    if (id>=uint(worldStates.length())) return;
+    BlockStateData state=worldStates[id];
+    int glass=state.color.y!=~0u ? 3 : int(modelAttribute(id,KV_ATTR_GLASS));
+    uint kind=classify(id,glass);
+    bool molten=stateHas(id,STATE_FLUID_BLOCK) && stateHas(id,STATE_LAVA);
+    bool thin=kind==KV_THIN || (kind==KV_WATER && !stateHas(id,STATE_FLUID_BLOCK));
+    bool overlay=modelAttribute(id,KV_ATTR_OVERLAY)>0.;
+    uint level=state.identity.w;
+    uint rgb=state.color.x==~0u ? 0x848b91u : state.color.x;
+    if (kind==KV_WATER) rgb=0x987c48u;
+    if (kind==KV_LEAVES) rgb=0x448059u;
+    if (glass!=0) rgb=glass==1 ? 0xfff7e6u : glass==2 ? 0x604753u : state.color.y;
+    if (level!=0u && state.rule.y!=~0u) rgb=state.rule.y;
+
+    Optical model;
+    uint flags=molten ? 1u<<26 : 0u;
+    if ((kind==KV_WATER && stateHas(id,STATE_SOURCE)) || glass==1) flags|=1u<<25;
+    uint sheets=0u;
+    model.detail=uvec4(0);
+    float best[6];
+    uint faces[6];
+    for (int f=0;f<6;f++) { best[f]=-1.; faces[f]=~0u; }
+    for (uint i=0u;i<state.mesh.y;i++) {
+        uint q=stateQuad(id,i);
+        uvec4 face=quadFace(q);
+        uint f=face.x;
+        if (thin && level==0u && addSheet(id,i,sheets)) sheets++;
+        if (overlay && f>=2u && face.z!=~0u) {
+            flags|=1u<<27;
+            model.detail.zw=regionWords(quadSprite(q));
+        } else {
+            vec3 a=quadPosition(q,0u);
+            vec3 x=a-quadPosition(q,1u), y=a-quadPosition(q,3u);
+            float area=dot(x,x)*dot(y,y);
+            if (area>best[f]) { best[f]=area; faces[f]=q; }
+        }
+    }
+    uint tint=0xffffffu, tintMask=0u, glow=0u, grey=255u;
+    uvec3 albedo=uvec3(0);
+    for (int f=0;f<6;f++) {
+        uint q=faces[f];
+        vec4 uv=state.sprite;
+        uvec2 color=state.color.zw;
+        uint factor=0xffffffu;
+        if (q!=~0u) {
+            uvec4 face=quadFace(q);
+            if (face.z!=~0u) {
+                tint=factor=face.w;
+                tintMask|=1u<<f;
+            }
+            flags|=orientation(q,f)<<(4+f*3);
+            uv=quadSprite(q);
+            color=quadColor(q);
+        }
+        if (color.y!=0u && (glow==0u || glow>>6==color.y)) glow|=(color.y<<6)|(1u<<f);
+        if ((f&1)==0) model.uv[f>>1].xy=regionWords(uv);
+        else model.uv[f>>1].zw=regionWords(uv);
+        uvec3 base=(uvec3(color.x)>>uvec3(0,8,16))&255u;
+        if (f==1) grey=(base.r+2u*base.g+base.b)>>2;
+        albedo+=base*((uvec3(factor)>>uvec3(0,8,16))&255u);
+    }
+    albedo/=1530u;
+    vec3 flux=state.lab.xyz;
+    float peak=max(flux.r,max(flux.g,flux.b));
+    if (peak>0.) {
+        level=max(level,uint(round(15.*sqrt(peak))));
+        rgb=packUnorm4x8(vec4(flux/peak,0.));
+    }
+    uint emitter=kind==KV_THIN?2u:kind==KV_SOLID?1u:0u;
+    model.info=uvec4(rgb|(grey<<24),tint|(tintMask<<24)|(emitter<<30),flags|(level<<28),
+                     albedo.r|(albedo.g<<8)|(albedo.b<<16)|(glow<<24));
+    model.shape=uvec4(state.shapes.xy,floatBitsToUint(max(vec2(0),-state.offset.xy)));
+    if (kind<=KV_LEAVES || (kind==KV_THIN && state.identity.w==0u)) model.shape.y=0u;
+    model.detail.xy=uvec2(kind|(sheets!=0u?HAS_SHEETS:0u)|(molten?AREA_LIGHT:0u)|(level<<10),sheets);
+    palette[id]=model;
+}

@@ -1,3 +1,4 @@
 [
+  {"name":"visibility","shader":"visibility.comp","groups":["changedSections"]},
   {"name":"lamplight","shader":"lamplight.comp"}
 ]

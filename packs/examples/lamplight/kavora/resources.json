@@ -4,9 +4,10 @@
     "depth": {"source":"view.depth","binding":1},
     "camera": {"source":"frame.camera","binding":2},
     "cells": {"source":"world.cells","binding":3},
-    "models": {"source":"world.models","binding":4},
-    "index": {"source":"world.bricks","binding":5}
+    "states": {"source":"world.states","binding":4},
+    "geometry": {"source":"world.geometry","binding":5}
   },
+  "buffers":[{"binding":7,"bytes":"worldPages*(1024*4+64*8)"}],
   "images":[{"binding":6,"format":"r32ui"}],
   "output":6
 }

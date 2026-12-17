@@ -1,4 +1,8 @@
 [
+  {"name": "models", "shader": "scene/models.comp", "groups": ["stateCount/64"], "defines": ["BUILD_MODELS"], "changes": ["worldGeneration","stateCount"]},
+  {"name": "index", "shader": "scene/index.comp", "groups": ["changedSections"], "defines": ["BUILD_INDEX"]},
+  {"name": "faces", "shader": "scene/faces.comp", "groups": ["worldPages"], "changes": ["voxelEpoch"]},
+  {"name": "receivers", "shader": "scene/panels.comp", "groups": ["worldPages"], "defines": ["BUILD_PANELS"], "changes": ["voxelEpoch"]},
   {"name": "hiz", "shader": "scene/hiz.comp", "groups": ["w/16", "h/16"]},
   {"name": "span", "shader": "scene/span.comp", "groups": ["w/256", "h/256"]},
   {"name": "brdf", "shader": "lighting/brdf.comp", "groups": ["16", "12"], "once": true},

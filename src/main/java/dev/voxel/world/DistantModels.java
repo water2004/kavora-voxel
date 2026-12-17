@@ -47,13 +47,11 @@ final class DistantModels {
     private final TintView view = new TintView();
     private int nextSection, nextStyle=1;
     private int[][] resolved=new int[0][];
-    final BlockOptics optics;
-    private final OpticalPalette palette;
+    final BlockCatalog catalog;
     private LevelChunk chunk;
 
-    DistantModels(ClientLevel level, BlockOptics optics) {
-        this.optics = optics;
-        this.palette = optics.palette;
+    DistantModels(ClientLevel level, BlockCatalog catalog) {
+        this.catalog = catalog;
         biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
     }
 
@@ -72,16 +70,16 @@ final class DistantModels {
     }
 
     private static int classify(BlockState state) {
-        int kind = BlockOptics.describe(state) >>> 24;
+        int kind = TerrainClass.kind(state);
         if (kind == WATER || state.is(Blocks.LAVA)) {
             return (kind == WATER ? WATER : EMISSIVE) << 4
                     | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
         }
         if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return SOLID << 4 | 9;
         if (state.getLightEmission() >= 8) return EMISSIVE << 4 | 9;
-        if (kind == BlockOptics.AIR) return 0;
+        if (kind == TerrainClass.AIR) return 0;
         if (state.is(Blocks.SNOW) || kind >= 8) kind = PARTIAL;
-        if (kind == BlockOptics.THIN) return 0;
+        if (kind == TerrainClass.THIN) return 0;
         int height = 9;
         if (kind == PARTIAL && !state.getBlock().hasDynamicShape()) {
             var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
@@ -159,7 +157,7 @@ final class DistantModels {
 
     private Style bake(BlockState state, Biome biome) {
         var client = Minecraft.getInstance();
-        var model = palette.models.get(state);
+        var model = catalog.models.get(state);
         var sprite = model.particleMaterial().sprite();
         BlockTintSource tint = null;
         if (state.is(Blocks.WATER) || state.is(Blocks.LAVA)) {
@@ -187,8 +185,8 @@ final class DistantModels {
                 if (best.materialInfo().isTinted()) tint = client.getBlockColors().getTintSource(state, best.materialInfo().tintIndex());
             }
         }
-        int slot = optics.distantSlot(state);
-        Style style = new Style(-1, slot, palette.averageFor(sprite), state, biome, tint);
+        int slot = catalog.distantSlot(state);
+        Style style = new Style(-1, slot, catalog.averageFor(sprite), state, biome, tint);
         // Vanilla foliage, water and ordinary grass are constant within one biome.
         // Preserve the position-dependent swamp grass noise and arbitrary custom tint sources.
         if (tint == null || state.getBlock() instanceof LeavesBlock

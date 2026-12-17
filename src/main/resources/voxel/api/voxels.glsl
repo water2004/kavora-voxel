@@ -1,36 +1,41 @@
 // Pack-selected, read-only scene inputs. Unrequested streams are never bound.
 #ifdef KV_INPUT_WORLD_CELLS
 layout(std430,binding=KV_INPUT_WORLD_CELLS) readonly buffer World {
-    uvec2 cells[KV_PAGE_COUNT*4096];
+    uvec2 worldCells[KV_PAGE_COUNT*4096];
     uint sectionRevision[KV_PAGE_COUNT];
     uint changedSectionCount;
     uint changedSectionSlots[KV_PAGE_COUNT];
     uint editedPages[(KV_PAGE_COUNT+31)/32];
 };
 #endif
-#ifdef KV_INPUT_WORLD_MODELS
-struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; uvec4 material; };
-layout(std430,binding=KV_INPUT_WORLD_MODELS) readonly buffer BlockModels {
-    Optical palette[32768];
-#ifdef KV_ATTRIBUTE_COUNT
-    float modelAttributes[];
+#ifdef KV_INPUT_WORLD_STATES
+// Stable handles within worldGeneration. Shape ranges are (word offset,
+// element count). State identity and block identity are registry indices.
+struct BlockStateData {
+    uvec4 identity; // state, block, flags, emitted light level
+    uvec4 color;    // map, dye (0xffffffff if absent), particle mean, sprite group
+    uvec4 rule;     // material id, emission RGB override or -1, power bits, attribute row
+    uvec4 shapes;   // outline, collision
+    uvec4 mesh;     // quad range, fluid registry index, fluid amount
+    vec4 offset;    // state.getOffset at the world origin
+    vec4 sprite;    // particle / still-fluid UV rectangle
+    vec4 lab;       // mean masked RGB in linear space
+};
+layout(std430,binding=KV_INPUT_WORLD_STATES) readonly buffer BlockStates {
+#ifdef KV_ATTRIBUTE_WORDS
+    float modelAttributes[KV_ATTRIBUTE_WORDS];
 #endif
+    BlockStateData worldStates[];
 };
 #endif
-#ifdef KV_INPUT_WORLD_BRICKS
-layout(std430,binding=KV_INPUT_WORLD_BRICKS) readonly buffer VoxelIndex {
-    int bricks[KV_PAGE_COUNT*64]; // flat water layers, bit 3 cutouts, -1 mixed
-    uvec2 pointSources[KV_PAGE_COUNT*64]; // one bit per point emitter in XZY order
+#ifdef KV_INPUT_WORLD_GEOMETRY
+layout(std430,binding=KV_INPUT_WORLD_GEOMETRY) readonly buffer BlockGeometry {
+    uint geometryWords[];
 };
 #endif
 #ifdef KV_INPUT_WORLD_PRECIPITATION
 layout(std430,binding=KV_INPUT_WORLD_PRECIPITATION) readonly buffer Precipitation {
     uint precipitation[KV_SECTIONS.x*KV_SECTIONS.z*128];
-};
-#endif
-#ifdef KV_INPUT_WORLD_EMISSIVE_FACES
-layout(std430,binding=KV_INPUT_WORLD_EMISSIVE_FACES) readonly buffer AreaSources {
-    uint patches[KV_PAGE_COUNT*17]; // exposed emissive rectangles by receiving section
 };
 #endif
 #ifdef KV_INPUT_WORLD_EMITTERS

@@ -54,9 +54,14 @@ public final class MaterialSpec {
 
     int stride() { return Math.multiplyExact(defaults.size(),perFace?7:1); }
 
+    // Keep the following runtime array aligned to std430 uvec4.
+    int attributeWords() {
+        return Math.addExact(Math.multiplyExact(stride(),rules.length+1),3)&~3;
+    }
+
     /** No extra storage for packs without attributes. Row zero describes unmatched states. */
     public ByteBuffer table() {
-        int bytes=Math.multiplyExact(stride(),Math.multiplyExact(4,rules.length+1));
+        int bytes=Math.multiplyExact(4,attributeWords());
         var data=ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
         if (bytes==0) return data;
         for (int index=0;index<=rules.length;index++) {
@@ -68,6 +73,6 @@ public final class MaterialSpec {
                 defaults.forEach((key,value) -> data.putFloat(overrides.getOrDefault(key,values.getOrDefault(key,value))));
             }
         }
-        return data.flip();
+        return data.rewind();
     }
 }

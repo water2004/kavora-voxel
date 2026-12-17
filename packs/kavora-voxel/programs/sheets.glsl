@@ -31,9 +31,7 @@ bool sheetHit(uvec2 v,ivec3 cell,vec3 origin,vec3 d,float end,inout Hit h) {
         if (any(greaterThan(abs(f-.5),vec2(.5)))) continue;
         // The opposite face repeats the sprite along the reversed edge.
         if (cosine<0.) f.x = 1.-f.x;
-        uvec2 bounds = modelFace(id,i);
-        vec2 a = unpackUnorm2x16(bounds.x)*(65535./32768.);
-        vec2 b = unpackUnorm2x16(bounds.y)*(65535./32768.);
+        vec2 a = sheet.a, b = sheet.b;
         vec2 size = textureSize(blockAtlas,0);
         vec2 scale = max(vec2(length(ab),y.y-y.x),vec2(1e-5));
         float span = pixelSpan(length(origin-eye+t*d));

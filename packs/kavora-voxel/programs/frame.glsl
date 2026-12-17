@@ -23,7 +23,7 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     vec4 framePolicy;   // feature flags, debug view, wind cycle, wind phase
     vec4 viewer;        // camera medium, night vision, darkness, blindness
 };
-#include "api/world.glsl"
+#include "world.glsl"
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
 layout(binding=6,r32ui) uniform uimage2D displayImage;

@@ -26,7 +26,7 @@ final class LightBricks {
     private static final int BYTES_PER_PAGE = STRIDE * 4;
     static final int BYTES = COUNT * BYTES_PER_PAGE;
     private static final byte[] EMPTY = new byte[BYTES_PER_PAGE];
-    private final BlockOptics optics;
+    private final BlockCatalog catalog;
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer words = data.asIntBuffer();
     private final int[] result = new int[STRIDE], priority = new int[CELLS];
@@ -39,8 +39,8 @@ final class LightBricks {
     private int minX, minY, minZ, cursor;
     private boolean first = true;
 
-    LightBricks(BlockOptics optics) {
-        this.optics = optics;
+    LightBricks(BlockCatalog catalog) {
+        this.catalog = catalog;
     }
 
     private static int slot(int x, int y, int z) {
@@ -201,7 +201,7 @@ final class LightBricks {
         }
         LevelChunkSection section = chunk.getSection(index);
         boolean volcanic = level.dimension() == Level.NETHER;
-        boolean luminous = !section.hasOnlyAir() && section.maybeHas(s -> optics.emission(s) > 0);
+        boolean luminous = !section.hasOnlyAir() && section.maybeHas(s -> catalog.emission(s) > 0);
         if (!volcanic && !luminous) {
             clear(p);
             return;
@@ -210,9 +210,9 @@ final class LightBricks {
         if (luminous) {
             for (int j=0;j<4096;j++) {
                 var state = section.getBlockState(j & 15,j >> 8,j >> 4 & 15);
-                int intensity = optics.emission(state);
+                int intensity = catalog.emission(state);
                 if (intensity == 0) continue;
-                source(j,intensity,optics.distantSlot(state),state.is(Blocks.LAVA));
+                source(j,intensity,catalog.distantSlot(state),state.is(Blocks.LAVA));
             }
         }
         if (volcanic) {

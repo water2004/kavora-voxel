@@ -1,24 +1,22 @@
 #version 450
-layout(local_size_x=8,local_size_y=8) in;
-layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
-#include "api/camera.glsl"
-};
-#include "api/world.glsl"
+#include "grid.glsl"
 layout(binding=KV_BIND_COLOR) uniform sampler2D scene;
 layout(binding=KV_BIND_DEPTH) uniform sampler2D depth;
 layout(binding=6,r32ui) writeonly uniform uimage2D result;
 
-// Short segment visibility in the Minecraft block grid. Stop before
-// entering the light itself. Missing world data is never treated as air.
+// Traverse at twice the resolution of the game snapshot.
 bool visible(vec3 p,ivec3 lamp) {
-    ivec3 cell = ivec3(floor(p));
-    vec3 d = vec3(lamp)+.5-p;
+    p*=2.;
+    ivec3 cell=ivec3(floor(p));
+    vec3 d=2.*vec3(lamp)+1.-p;
     ivec3 stepDir = ivec3(sign(d));
     vec3 stride = 1./max(abs(d),vec3(1e-8));
     vec3 edge = abs(vec3(cell+max(stepDir,ivec3(0)))-p)*stride;
-    while (cell!=lamp) {
-        uvec2 v = worldLoad(cell);
-        if (!worldLoaded(v) || worldKind(v)==KV_SOLID) return false;
+    while ((cell>>1)!=lamp) {
+        if (!worldContains(cell>>1)) return false;
+        int block=worldCellIndex(cell>>1);
+        int bit=((block&3)<<3)|(cell.x&1)|((cell.z&1)<<1)|((cell.y&1)<<2);
+        if ((occupancy[block>>2]&(1u<<bit))!=0u) return false;
         float t = min(edge.x,min(edge.y,edge.z));
         if (t>=1.) break;
         ivec3 axes = ivec3(lessThanEqual(edge,vec3(t)));
@@ -34,16 +32,18 @@ vec3 lamps(vec3 p) {
     // Four-block radius. Only the containing brick and its neighbors overlap.
     for (int i=0;i<27;i++) {
         ivec3 base = first+4*(ivec3(i%3,i/9,(i/3)%3)-1);
-        uvec2 mask = worldPointMask(base);
+        if (!worldContains(base)) continue;
+        int brick=worldPage(base)*64+((base.x>>2)&3)+(base.z&12)+((base.y&12)<<2);
+        uvec2 mask=sources[brick];
         while ((mask.x|mask.y)!=0u) {
-            ivec3 lamp = worldTakePoint(mask,base);
-            uvec2 v = worldLoad(lamp);
-            if (worldMaterial(v)==0u) continue;
+            ivec3 lamp=base+worldOffset4(worldTakeBit(mask));
+            uvec2 v=worldCell(lamp);
+            vec3 tint=unpackUnorm4x8(worldStates[worldState(v)].rule.y).rgb;
             vec3 d = vec3(lamp)+.5-p;
             float r2 = dot(d,d);
             if (r2>=16. || !visible(p,lamp)) continue;
             float k = 1.-r2/16.;
-            illumination += worldTint(v)*worldPower(v)*worldEmission(v)*k*k/(.5+r2);
+            illumination += tint*worldPower(v)*worldVanillaEmission(v)*k*k/(.5+r2);
         }
     }
     return illumination;

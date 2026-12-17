@@ -1,0 +1,88 @@
+// Each lane visits a disjoint subset of the candidate sections. A stable
+// merge of their sorted lists selects exactly the receiver's analytic budget.
+// Smaller fragments remain visible to the diffuse ray integrator.
+layout(std430,binding=131) readonly buffer Exposure { uint exposed[]; };
+const int budget=16;
+shared float score[64*budget];
+shared uint rect[64*budget];
+
+void gather(int slot,int start,ivec3 delta,int plane) {
+    int face=plane>>4, axis=face>>1, a=(axis+1)%3, b=(axis+2)%3;
+    uint rows[16];
+    for (int k=0;k<8;k++) {
+        uint pair=exposed[start+8*plane+k];
+        rows[k*2]=pair&65535u;
+        rows[k*2+1]=pair>>16u;
+    }
+    for (int v=0;v<16;v++) while (rows[v]!=0u) {
+        int u=findLSB(rows[v]);
+        int w=findLSB(~(rows[v]>>u));
+        uint mask=((1u<<w)-1u)<<u;
+        int h=0;
+        do {
+            rows[v+h]&=~mask;
+            h++;
+        } while (v+h<16 && (rows[v+h]&mask)==mask);
+        ivec3 p=delta;
+        p[axis]+=plane&15;
+        p[a]+=u;
+        p[b]+=v;
+        vec3 d=vec3(8.)-vec3(p);
+        d[axis]-=.5;
+        d[a]-=.5*float(w);
+        d[b]-=.5*float(h);
+        if (((face&1)!=0?d[axis]:-d[axis])< -8.) continue;
+        float weight=float(w*h)/(4.+dot(d,d));
+        int i=slot+budget-1;
+        if (weight<=score[i]) continue;
+        while (i>slot && weight>score[i-1]) {
+            score[i]=score[i-1];
+            rect[i]=rect[i-1];
+            i--;
+        }
+        p+=32;
+        score[i]=weight;
+        rect[i]=uint(p.x|(p.z<<7)|(p.y<<14)|((w-1)<<21)|((h-1)<<25)|(face<<29));
+    }
+}
+
+void main() {
+    int lane=int(gl_LocalInvocationIndex), slot=lane*budget;
+    int receiver=int(gl_WorkGroupID.x);
+    ivec3 section=worldPagePosition(receiver);
+    for (int i=0;i<budget;i++) score[slot+i]=0.;
+    for (int i=lane;i<125;i+=64) {
+        ivec3 delta=ivec3(i%5,i/25,(i/5)%5)-2;
+        ivec3 p=(section+delta)*16;
+        if (!worldContains(p)) continue;
+        int base=worldPage(p)*771;
+        for (int j=0;j<3;j++) {
+            uint mask=exposed[base+j];
+            while (mask!=0u) {
+                gather(slot,base+3,delta*16,32*j+findLSB(mask));
+                mask&=mask-1u;
+            }
+        }
+    }
+    barrier();
+    if (lane!=0) return;
+    int dst=receiver*(budget+1);
+    uint count=0u;
+    for (int i=0;i<budget;i++) {
+        int winner=-1;
+        float best=0.;
+        for (int j=0;j<64;j++) {
+            int head=j*budget;
+            if (score[head]>best) { best=score[head]; winner=head; }
+        }
+        if (winner<0) break;
+        patches[dst+1+i]=rect[winner];
+        count++;
+        for (int j=winner;j<winner+budget-1;j++) {
+            score[j]=score[j+1];
+            rect[j]=rect[j+1];
+        }
+        score[winner+budget-1]=0.;
+    }
+    patches[dst]=count;
+}
