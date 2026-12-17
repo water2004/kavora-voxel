@@ -90,6 +90,7 @@ final class PackResources implements AutoCloseable {
             case "r8" -> VK_FORMAT_R8_UNORM;
             case "rg8" -> VK_FORMAT_R8G8_UNORM;
             case "rgba8" -> VK_FORMAT_R8G8B8A8_UNORM;
+            case "rgba16" -> VK_FORMAT_R16G16B16A16_UNORM;
             case "rg16" -> VK_FORMAT_R16G16_UNORM;
             case "r32ui" -> VK_FORMAT_R32_UINT;
             case "rgba16ui" -> VK_FORMAT_R16G16B16A16_UINT;

@@ -6,11 +6,13 @@ import java.util.Map;
 final class Pass {
     enum Kind { compute, draw, raster, acceleration, batch, reconstruct }
     enum Topology { triangles, strip }
+    enum Blend { replace, alpha, additive }
     enum Compare { less, greater, lessEqual, greaterEqual }
     static final class Draw {
         String vertex, fragment, vertices, instances = "1";
         Topology topology = Topology.triangles;
         Compare compare = Compare.less;
+        Blend blend = Blend.replace;
         boolean load;
         int[] colors = {};
         int depth = -1;
@@ -18,7 +20,7 @@ final class Pass {
 
         void validate(PackSpec.Image[] images) throws java.io.IOException {
             if (vertex==null || fragment==null || vertices==null || instances==null || topology==null ||
-                    compare==null || colors==null || colors.length==0 && depth<0)
+                    compare==null || blend==null || colors==null || colors.length==0 && depth<0)
                 throw new java.io.IOException("Incomplete draw operation");
             targets=new PackSpec.Image[colors.length+(depth<0?0:1)];
             var seen=new java.util.HashSet<Integer>();

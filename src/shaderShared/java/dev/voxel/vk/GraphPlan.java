@@ -29,7 +29,7 @@ public final class GraphPlan {
     public GraphPlan(PackSpec spec) {
         this.spec=spec;
         for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
-                "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
+                "continuous travel advance sunTravel rainChange seconds lastTime radius weatherColumns splashes immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
                 "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
                 "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainSlots terrainEpoch matrix rays").split(" "))

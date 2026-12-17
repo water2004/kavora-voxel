@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -24,11 +26,12 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFra
 import net.minecraft.world.level.GameType;
 import org.joml.Matrix4f;
 
-/** Two independent, opt-in streams. View models use the HUD projection and
+/** Independent, opt-in scene streams. View models use the HUD projection and
  * are never implicitly merged into the world or into an acceleration structure. */
 public final class DynamicScene implements AutoCloseable {
     private static DynamicScene active;
     private final ActorGeometry actors, hands;
+    private final SceneStream columns;
     private final ModelTextures textures;
     private final NearbyActors nearby;
     private final Projection projection=new Projection();
@@ -39,6 +42,7 @@ public final class DynamicScene implements AutoCloseable {
     private PreparedFrame prepared;
 
     public DynamicScene(PackSpec spec) {
+        columns=spec!=null && spec.reads(Input.weatherColumns)?new SceneStream():null;
         textures=new ModelTextures(spec==null?new String[0]:spec.modelTextures);
         actors=stream(spec,Input.actors,Stage.actor);
         nearby=spec!=null && spec.actorRadius>0?new NearbyActors(spec.actorRadius):null;
@@ -66,7 +70,25 @@ public final class DynamicScene implements AutoCloseable {
         var inputs=new HashMap<Input,SceneStream>();
         if (actors!=null && actors.data!=null) inputs.put(Input.actors,actors.data);
         if (hands!=null && hands.data!=null) inputs.put(Input.hands,hands.data);
+        if (columns!=null) inputs.put(Input.weatherColumns,columns);
         return inputs;
+    }
+
+    /** Export the extracted column geometry before gameplay or shader-specific fading. */
+    public void precipitation(GraphPlan plan,WeatherRenderState state) {
+        int count=state.rainColumns.size()+state.snowColumns.size();
+        plan.vars.set("weatherColumns",count);
+        if (columns==null) return;
+        columns.reset();
+        var data=columns.append(Math.addExact(16,Math.multiplyExact(count,32)));
+        data.putInt(state.rainColumns.size()).putInt(state.snowColumns.size())
+                .putInt(state.radius).putFloat(state.intensity);
+        for (var group:List.of(state.rainColumns,state.snowColumns)) {
+            for (ColumnInstance c:group) {
+                data.putInt(c.x()).putInt(c.z()).putInt(c.bottomY()).putInt(c.topY())
+                        .putFloat(c.uOffset()).putFloat(c.vOffset()).putInt(c.lightCoords()).putInt(0);
+            }
+        }
     }
 
     public void beginFrame(GameRenderer renderer) {

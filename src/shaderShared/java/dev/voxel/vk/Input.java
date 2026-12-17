@@ -49,6 +49,7 @@ public record Input(String path,Port port) {
     public static final Input camera=define("frame.camera",Port.uniform);
 
     public static final Input environment=define("frame.environment",Port.uniform);
+    public static final Input weatherColumns=define("scene.precipitation",Port.buffer);
     public static final Input weather=define("frame.precipitation",Port.uniform);
     public static final Input parameters=define("pack.parameters",Port.uniform);
 

@@ -351,9 +351,10 @@ public final class PackRenderer implements PackAdapter {
                 : (state.gameTime + (double)state.worldPartialTicks) * .05;
         float advance = (float)(seconds - prevTime);
         var precip = state.weatherRenderState;
-        // A mod may extend vanilla's 3..10 block range. In that case let
-        // the original renderer draw its complete weather instead.
-        boolean replace = capture && spec.replaceWeather && terrain.captured() && precip.radius <= 10;
+        dynamic.precipitation(plan,precip);
+        // Only the compact coverage mask has a fixed extent. Column streams preserve every instance.
+        boolean fullCoverage=!spec.reads(Input.weather) || precip.radius<=10;
+        boolean replace=capture && spec.replaceWeather && terrain.captured() && fullCoverage;
         int radius = replace && (!precip.rainColumns.isEmpty() || !precip.snowColumns.isEmpty()) ? precip.radius : 0;
         int splashes = switch (Minecraft.getInstance().options.particles().get()) {
             case MINIMAL -> 0;

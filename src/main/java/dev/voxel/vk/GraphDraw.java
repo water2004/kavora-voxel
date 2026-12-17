@@ -30,7 +30,15 @@ final class GraphDraw {
             var formats=s.mallocInt(n);
             for (int i=0;i<n;i++) {
                 formats.put(i,PackResources.format(draw.targets[i].format));
-                blend.get(i).colorWriteMask(15);
+                var color=blend.get(i).colorWriteMask(15);
+                if (draw.blend!=Pass.Blend.replace) {
+                    boolean alpha=draw.blend==Pass.Blend.alpha;
+                    color.blendEnable(true)
+                            .srcColorBlendFactor(alpha?VK_BLEND_FACTOR_SRC_ALPHA:VK_BLEND_FACTOR_ONE)
+                            .dstColorBlendFactor(alpha?VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:VK_BLEND_FACTOR_ONE)
+                            .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .dstAlphaBlendFactor(alpha?VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:VK_BLEND_FACTOR_ONE);
+                }
             }
             format.pColorAttachmentFormats(formats);
         }
