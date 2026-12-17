@@ -38,8 +38,7 @@ final class PackResources implements AutoCloseable {
     private final DeviceProfile profile;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    private int rasterWidth,rasterHeight,rasterFormat;
-    private StorageImage surface, depth, output, foreground;
+    private StorageImage output,foreground;
     private long bytes;
 
     PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
@@ -85,23 +84,24 @@ final class PackResources implements AutoCloseable {
         throw new IllegalArgumentException("Missing image "+id);
     }
 
-    static int format(String value) {
+    static int format(PackSpec.Format value) {
         return switch (value) {
-            case "r8" -> VK_FORMAT_R8_UNORM;
-            case "rg8" -> VK_FORMAT_R8G8_UNORM;
-            case "rgba8" -> VK_FORMAT_R8G8B8A8_UNORM;
-            case "rgba16" -> VK_FORMAT_R16G16B16A16_UNORM;
-            case "rg16" -> VK_FORMAT_R16G16_UNORM;
-            case "r32ui" -> VK_FORMAT_R32_UINT;
-            case "rgba16ui" -> VK_FORMAT_R16G16B16A16_UINT;
-            case "rgba32ui" -> VK_FORMAT_R32G32B32A32_UINT;
-            case "depth32f" -> VK_FORMAT_D32_SFLOAT;
-            case "r32f" -> VK_FORMAT_R32_SFLOAT;
-            case "r16f" -> VK_FORMAT_R16_SFLOAT;
-            case "rg16f" -> VK_FORMAT_R16G16_SFLOAT;
-            case "rgba16f" -> VK_FORMAT_R16G16B16A16_SFLOAT;
-            case "rgba32f" -> VK_FORMAT_R32G32B32A32_SFLOAT;
-            default -> throw new IllegalArgumentException("Unknown format " + value);
+            case r8 -> VK_FORMAT_R8_UNORM;
+            case rg8 -> VK_FORMAT_R8G8_UNORM;
+            case rgba8 -> VK_FORMAT_R8G8B8A8_UNORM;
+            case rgba16 -> VK_FORMAT_R16G16B16A16_UNORM;
+            case rg16 -> VK_FORMAT_R16G16_UNORM;
+            case r32ui -> VK_FORMAT_R32_UINT;
+            case rgba16ui -> VK_FORMAT_R16G16B16A16_UINT;
+            case rgba32ui -> VK_FORMAT_R32G32B32A32_UINT;
+            case depth32f -> VK_FORMAT_D32_SFLOAT;
+            case r32f -> VK_FORMAT_R32_SFLOAT;
+            case r16f -> VK_FORMAT_R16_SFLOAT;
+            case rg16f -> VK_FORMAT_R16G16_SFLOAT;
+            case rgba16f -> VK_FORMAT_R16G16B16A16_SFLOAT;
+            case rgba32f -> VK_FORMAT_R32G32B32A32_SFLOAT;
+            case depth16 -> VK_FORMAT_D16_UNORM;
+            case rg32ui -> VK_FORMAT_R32G32_UINT;
         };
     }
 
@@ -124,17 +124,13 @@ final class PackResources implements AutoCloseable {
         int[] dims=t.size();
         int w=dims[0],h=dims[1],d=dims.length>2?dims[2]:1;
         int layers=Math.max(1,t.layers()),levels=Math.max(1,t.levels());
-        int stride=switch(t.format()) {
-            case "r8" -> 1;
-            case "rg8","r16f" -> 2;
-            case "rgba16f","rgba16ui" -> 8;
-            case "rgba32f","rgba32ui" -> 16;
-            default -> 4;
-        };
+        var format=PackSpec.Format.valueOf(t.format());
+        if (format.depth) throw new IOException("Expected color texture data in "+t.file());
+        int stride=format.bytes;
         if (w<1 || h<1 || d<1 || (d>1 && layers>1) || levels>32-Integer.numberOfLeadingZeros(Math.max(w,Math.max(h,d))))
             throw new IOException("Invalid dimensions " + t.file());
         long filter=sampler(t.sampler());
-        var image=StorageImage.sampled(device,w,h,d,layers,levels,format(t.format()));
+        var image=StorageImage.sampled(device,w,h,d,layers,levels,format(format));
         textures.add(new Texture(spec.slot(t.binding()),image,filter));
         bytes+=image.allocatedBytes();
         image.initialize(cmd,s,false);
@@ -155,7 +151,7 @@ final class PackResources implements AutoCloseable {
         } finally { MemoryUtil.memFree(data); }
     }
 
-    boolean resize(VkCommandBuffer cmd,MemoryStack s,boolean reconstruct,SurfaceRaster raster) {
+    boolean resize(VkCommandBuffer cmd,MemoryStack s,boolean reconstruct) {
         boolean reset=output==null;
         for (var t:targets) {
             var size=t.plan;
@@ -164,39 +160,24 @@ final class PackResources implements AutoCloseable {
                 if (size.publisher==null) reset=true;
                 release(t);
                 if (size.w!=0) for (int i=0;i<t.frames.length;i++) {
-                    t.frames[i]=track(def.depth()
-                            ? StorageImage.attachment(device,size.w,size.h,format(def.format),true)
-                            : StorageImage.create(device,size.w,size.h,size.d,format(def.format),def.attachment));
+                    boolean copyOut=def.binding==spec.data.output || def.binding==spec.data.foreground;
+                    t.frames[i]=track(StorageImage.target(device,size.w,size.h,size.d,def,copyOut));
                     try (var init=MemoryStack.stackPush()) {
                         t.frames[i].initialize(cmd,init,t.frames.length==2,
-                                def.depth()?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT);
+                                def.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT);
                     }
                 }
             }
             if (def.binding==spec.data.output || def.binding==spec.data.foreground) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
-                        !(def.format.equals("r32ui") || def.format.equals("rgba8")))
+                        !(def.format==PackSpec.Format.r32ui || def.format==PackSpec.Format.rgba8))
                     throw new IllegalArgumentException("Output must be a display-sized r32ui or rgba8 image");
                 if (def.binding==spec.data.output) output=t.frames[0];
                 else foreground=t.frames[0];
             }
         }
         if (output==null) throw new IllegalArgumentException("Pack did not allocate an output");
-        if (spec.data.raster==null) return reset;
-        int w=raster==null?1:(int)plan.vars.get("w"), h=raster==null?1:(int)plan.vars.get("h");
-        int format=raster==null?VK_FORMAT_R32G32_UINT:raster.colorFormat;
-        if (w==rasterWidth && h==rasterHeight && format==rasterFormat) return reset;
-        retire(surface);
-        retire(depth);
-        surface=depth=null;
-        surface=track(StorageImage.attachment(device,w,h,format,false));
-        depth=track(StorageImage.attachment(device,w,h,SurfaceRaster.DEPTH,true));
-        surface.initialize(cmd,s,false);
-        depth.initialize(cmd,s,false,VK_IMAGE_ASPECT_DEPTH_BIT);
-        rasterWidth=w;
-        rasterHeight=h;
-        rasterFormat=format;
-        return true;
+        return reset;
     }
 
     private StorageImage track(StorageImage image) {
@@ -204,25 +185,17 @@ final class PackResources implements AutoCloseable {
         return image;
     }
 
-    void draw(SurfaceRaster raster,VkCommandBuffer cmd,VkWriteDescriptorSet.Buffer sets,int w,int h,int count) {
-        if (raster!=null && count>0) raster.draw(cmd,sets,w,h,surface,depth,count);
-    }
-
     void bind(MemoryStack s,VkWriteDescriptorSet.Buffer sets,long resolved) {
         buffers.bind(s,sets);
         for(var t:textures) image(s,sets.get(t.slot),t.image.view(),t.sampler);
-        if (surface!=null) {
-            image(s,sets.get(spec.slot(Input.rasterColor)),surface.view(),sampler("nearest"));
-            image(s,sets.get(spec.slot(Input.rasterDepth)),depth.view(),sampler("nearest"));
-        }
         for(var t:targets) {
             if (t.plan.w==0) continue;
             var def=t.plan.image;
             long current=t.frames[t.current].view();
-            image(s,sets.get(spec.slot(def.binding)),current,def.depth()?sampler("nearest"):0);
+            if (def.port()!=null) image(s,sets.get(spec.slot(def.binding)),current,def.port()==PackSpec.Port.sampler?sampler(def.sampler):0);
             if (def.sampled>=0) image(s,sets.get(spec.slot(def.sampled)),current,sampler(def.sampler));
             if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[t.current^1].view(),
-                    def.samplePrevious?sampler(def.sampler):0);
+                    def.historyPort()==PackSpec.Port.sampler?sampler(def.sampler):0);
         }
         if (resolved!=0) for(var t:spec.data.images) if (t.resolved)
             image(s,sets.get(spec.slot(t.sampled)),resolved,sampler(t.sampler));
@@ -251,8 +224,6 @@ final class PackResources implements AutoCloseable {
 
     @Override public void close() {
         for (var t:targets) release(t);
-        retire(surface);
-        retire(depth);
         buffers.close();
         for(var t:textures) encoder.queueForDestroy(()->t.image.destroy(device));
         samplers.values().forEach(VulkanGpuSampler::close);

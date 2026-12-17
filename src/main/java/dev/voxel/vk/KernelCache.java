@@ -35,9 +35,9 @@ final class KernelCache {
         LOG.warn("Shader cache unavailable at {}",folder,e);
     }
 
-    byte[] compute(Pass pass,String source) {
-        Path file=folder.resolve(pass.name+".cache");
-        byte[] key=sha.digest(("v1-vulkan12-perf-compute\n"+source).getBytes(StandardCharsets.UTF_8));
+    byte[] compile(Pass pass,ShaderSources.Source source) {
+        Path file=folder.resolve(pass.name+"."+source.stage()+".cache");
+        byte[] key=sha.digest(("v2-vulkan12-perf-"+source.stage()+"\n"+source.text()).getBytes(StandardCharsets.UTF_8));
         if(writable && Files.isRegularFile(file)) {
             try {
                 var bytes=Files.readAllBytes(file);
@@ -50,7 +50,7 @@ final class KernelCache {
                 }
             } catch(IOException e) { LOG.debug("Recompiling {}",pass.name,e); }
         }
-        var code=compiler.compile(pass,source);
+        var code=compiler.compile(source);
         if(writable) {
             var data=ByteBuffer.allocate(64+code.length).put(key).put(sha.digest(code)).put(code);
             try {

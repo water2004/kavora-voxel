@@ -1,4 +1,3 @@
-#version 450
 #define BUILD_GRID
 #include "grid.glsl"
 

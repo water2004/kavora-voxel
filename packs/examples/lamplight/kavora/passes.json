@@ -1,4 +1,4 @@
 [
-  {"name":"visibility","shader":"visibility.comp","groups":["changedSections"]},
-  {"name":"lamplight","shader":"lamplight.comp"}
+  {"name": "visibility", "program": {"stages": {"compute": "visibility.comp"}}, "work": ["changedSections"]},
+  {"name": "lamplight", "program": {"stages": {"compute": "lamplight.comp"}}, "work": ["w/8", "h/8"]}
 ]

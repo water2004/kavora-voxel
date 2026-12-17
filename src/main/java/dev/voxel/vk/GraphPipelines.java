@@ -36,7 +36,9 @@ final class GraphPipelines {
     private final long[] sets, layouts, pipelines;
     private final Binding[][] resources;
     private final DescriptorSets[] allocated;
-    private final String[] sources;
+    private final ShaderSources.Source[][] sources;
+    private final PipelineCommand[] commands;
+    private final int[] stageMasks;
     private final PackSpec spec;
     private final TextureDescriptors textures;
     private final boolean[] indexed;
@@ -52,7 +54,9 @@ final class GraphPipelines {
         pipelines=new long[count];
         resources=new Binding[count][];
         allocated=new DescriptorSets[count];
-        sources=new String[count];
+        sources=new ShaderSources.Source[count][];
+        commands=new PipelineCommand[count];
+        stageMasks=new int[count];
         int limit=profile.modelTextureLimit(spec);
         textures=limit>0?new TextureDescriptors(device,limit):null;
         if (spec.modelTextures.length!=0)
@@ -63,20 +67,16 @@ final class GraphPipelines {
         try (var compiler=new ShaderCompiler()) {
             var cache=new KernelCache(spec,compiler);
             for (Pass pass:spec.steps) {
-                if (pass.shader==null && pass.draw==null || !profile.allows(pass.requires,matrix)) continue;
-                int i = pass.ordinal();
+                if (pass.program==null || !profile.allows(pass.requires,matrix)) continue;
+                int i=pass.ordinal();
+                if (pass.push.length>profile.maxPushBytes/4)
+                    throw new IllegalArgumentException(pass+" exceeds maxPushConstantsSize "+profile.maxPushBytes);
                 stage.accept(pass.name);
-                var draw=pass.draw;
-                String source=draw==null?shaders.compute(pass):shaders.graphics(pass,draw.vertex);
-                String fragment=draw==null?null:shaders.graphics(pass,draw.fragment);
-                sources[i]=fragment==null?source:source+'\0'+fragment;
-                if (previous!=null && sources[i].equals(previous.sources[i])) continue;
-                byte[] code=draw==null?cache.compute(pass,source):
-                        compiler.compile(draw.vertex,source,org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_vertex_shader);
-                byte[] pixels=draw==null?null:
-                        compiler.compile(draw.fragment,fragment,org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_fragment_shader);
+                commands[i]=PipelineCommand.link(pass.program,spec,profile);
+                sources[i]=shaders.program(pass);
+                if (previous!=null && java.util.Arrays.equals(sources[i],previous.sources[i])) continue;
                 try {
-                    createPipeline(pass,code,pixels,profile.pushDescriptors);
+                    createPipeline(pass,cache,profile.pushDescriptors);
                 } catch (RuntimeException e) {
                     if (!java.util.Arrays.asList(pass.requires).contains(DeviceProfile.RAY_QUERY) || e instanceof IllegalArgumentException) throw e;
                     profile.disableRays(e);
@@ -96,6 +96,7 @@ final class GraphPipelines {
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];
                 resources[i] = previous.resources[i];
+                stageMasks[i]=previous.stageMasks[i];
                 indexed[i]=previous.indexed[i];
                 usesTextures|=indexed[i];
                 allocated[i] = previous.allocated[i];
@@ -126,9 +127,8 @@ final class GraphPipelines {
         var code=MemoryUtil.memAlloc(data.length).put(data).flip();
         try (var s=MemoryStack.stackPush()) {
             for(var b:reflect(s,code,pass.index,stage)) {
-                if (pass.draw!=null) for (var target:pass.draw.targets)
-                    if (target.binding==b.index || target.sampled==b.index)
-                        throw new IllegalArgumentException(pass+" reads its own attachment "+b.index);
+                if (commands[pass.index].conflicts(b.index))
+                    throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index);
                 used.merge(b.index,b,(a,next)->{
                     if (a.type!=next.type) throw new IllegalArgumentException(pass+" conflicting binding "+a.index);
                     return new Binding(a.index,a.type,a.stages|next.stages);
@@ -143,14 +143,25 @@ final class GraphPipelines {
         }
     }
 
-    private void createPipeline(Pass pass,byte[] data,byte[] fragment,int maxPush) {
+    private void createPipeline(Pass pass,KernelCache cache,int maxPush) {
         int i=pass.ordinal();
-        long module=0,pixels=0;
+        var modules=new long[sources[i].length];
         try (MemoryStack s=MemoryStack.stackPush()) {
             var result=s.mallocLong(1);
             var used=new java.util.LinkedHashMap<Integer,Binding>();
-            module=module(pass,data,fragment==null?VK_SHADER_STAGE_COMPUTE_BIT:VK_SHADER_STAGE_VERTEX_BIT,used);
-            if (fragment!=null) pixels=module(pass,fragment,VK_SHADER_STAGE_FRAGMENT_BIT,used);
+            var stages=VkPipelineShaderStageCreateInfo.calloc(modules.length,s);
+            var entry=s.UTF8("main");
+            for (int n=0;n<modules.length;n++) {
+                var source=sources[i][n];
+                int flag=switch(source.stage()) {
+                    case compute -> VK_SHADER_STAGE_COMPUTE_BIT;
+                    case vertex -> VK_SHADER_STAGE_VERTEX_BIT;
+                    case fragment -> VK_SHADER_STAGE_FRAGMENT_BIT;
+                };
+                modules[n]=module(pass,cache.compile(pass,source),flag,used);
+                stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
+                stageMasks[i]|=flag;
+            }
             resources[i]=used.values().toArray(Binding[]::new);
             boolean push = resources[i].length <= maxPush;
             if (!push) {
@@ -172,20 +183,13 @@ final class GraphPipelines {
             sets[i] = result.get(0);
             var layoutsUsed=indexed[i]?s.longs(sets[i],textures.layout):s.longs(sets[i]);
             var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(layoutsUsed);
+            if (pass.push.length!=0) layout.pPushConstantRanges(VkPushConstantRange.calloc(1,s)
+                    .stageFlags(stageMasks[i]).size(4*pass.push.length));
             check(vkCreatePipelineLayout(device, layout, null, result), pass + " pipeline layout");
             layouts[i] = result.get(0);
-            if (pass.draw!=null) {
-                pipelines[i]=GraphDraw.pipeline(device,s,layouts[i],module,pixels,pass.draw);
-                return;
-            }
-            var entry=s.UTF8("main");
-            var pipeline = VkComputePipelineCreateInfo.calloc(1, s).sType$Default().layout(layouts[i]);
-            pipeline.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(entry);
-            check(vkCreateComputePipelines(device, VK_NULL_HANDLE, pipeline, null, result), pass + " pipeline");
-            pipelines[i] = result.get(0);
+            pipelines[i]=commands[i].create(device,s,layouts[i],stages);
         } finally {
-            if (module != 0) vkDestroyShaderModule(device, module, null);
-            if (pixels!=0) vkDestroyShaderModule(device,pixels,null);
+            for (long module:modules) if (module!=0) vkDestroyShaderModule(device,module,null);
         }
     }
 
@@ -274,7 +278,8 @@ final class GraphPipelines {
         }
     }
 
-    void run(VulkanCommandEncoder encoder,VkCommandBuffer cmd, GraphPlan.Operation op, VkWriteDescriptorSet.Buffer frame) {
+    void run(VulkanCommandEncoder encoder,VkCommandBuffer cmd, GraphPlan.Operation op,
+             VkWriteDescriptorSet.Buffer frame,PackResources targets) {
         var pass=op.pass;
         if (pipelines[pass.index]==0) throw new IllegalStateException("Unsupported pass " + pass);
         int i = pass.ordinal();
@@ -286,13 +291,11 @@ final class GraphPipelines {
                 if (src.descriptorType() != b.type) throw new IllegalStateException(pass + " incorrect binding " + b.index);
                 writes.get(j).set(src);
             }
-            int point=pass.draw==null?VK_PIPELINE_BIND_POINT_COMPUTE:VK_PIPELINE_BIND_POINT_GRAPHICS;
+            int point=commands[i].point();
             vkCmdBindPipeline(cmd,point,pipelines[i]);
             var pool = allocated[i];
-            if (writes.remaining()==0) {
-                // No descriptors in set zero.
-            } else if (pool==null) {
-                vkCmdPushDescriptorSetKHR(cmd,point,layouts[i],0,writes);
+            if (pool==null) {
+                if (writes.hasRemaining()) vkCmdPushDescriptorSetKHR(cmd,point,layouts[i],0,writes);
             } else {
                 long set = pool.acquire(stack,sets[i]);
                 for (int j=0;j<writes.remaining();j++) writes.get(j).dstSet(set);
@@ -301,8 +304,12 @@ final class GraphPipelines {
                 encoder.queueForDestroy(() -> pool.free.add(set));
             }
             if (indexed[i]) textures.bind(cmd,stack,layouts[i],point);
-            if (pass.draw!=null) vkCmdDraw(cmd,op.groups(0),op.groups(1),0,0);
-            else vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
+            if (pass.push.length!=0) {
+                var constants=stack.malloc(4*pass.push.length);
+                op.push(constants);
+                vkCmdPushConstants(cmd,layouts[i],stageMasks[i],0,constants);
+            }
+            commands[i].record(cmd,stack,op,targets);
         }
     }
 

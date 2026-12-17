@@ -1,5 +1,3 @@
-#version 450
-#pragma shader_stage(fragment)
 
 layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(location=0) in vec2 uv;

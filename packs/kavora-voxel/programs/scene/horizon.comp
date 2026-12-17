@@ -5,8 +5,8 @@
 #include "water_interface.glsl"
 #include "distant.glsl"
 
-layout(binding=KV_BIND_RASTER_COLOR) uniform usampler2D surfaceData;
-layout(binding=KV_BIND_RASTER_DEPTH) uniform sampler2D surfaceDepth;
+layout(binding=85) uniform usampler2D surfaceData;
+layout(binding=86) uniform sampler2D surfaceDepth;
 
 vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     uint id = g.y&32767u;

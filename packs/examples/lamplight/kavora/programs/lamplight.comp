@@ -1,4 +1,3 @@
-#version 450
 #include "grid.glsl"
 layout(binding=KV_BIND_COLOR) uniform sampler2D scene;
 layout(binding=KV_BIND_DEPTH) uniform sampler2D depth;

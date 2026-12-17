@@ -1,6 +1,5 @@
-#version 450
-#pragma shader_stage(vertex)
 
+layout(push_constant) uniform SurfaceParams { uint lab; } surfaceParams;
 layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
 #include "api/camera.glsl"
 };
@@ -37,7 +36,7 @@ void main() {
     uv = uintBitsToFloat(uvec2(words[a+3],words[a+4]));
     uint b = data.y+20;
     bounds = uintBitsToFloat(uvec4(words[b],words[b+1],words[b+2],words[b+3]));
-    material = uvec2(words[b+4] | (uint(KV_MAPPED)<<31),
+    material = uvec2(words[b+4] | (surfaceParams.lab<<31),
                      data.z | (((data.x>>20)&15u)*17u<<24));
     vec3 r = block+local-viewEye;
     relative = r/max(24.,terrainDistance-24.);

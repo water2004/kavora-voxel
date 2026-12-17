@@ -11,7 +11,7 @@ public final class PackSpec {
     public static final String DIRECTORY = "kavora";
     public static final String MANIFEST = "pack.json";
     private static final Gson JSON = new Gson();
-    record Import(String source,int binding) {}
+    record Import(String source,int binding,boolean vertex) {}
     public record Option(String key, int initial, int min, int max, int step, int[] choices,
                          String unit, String[] labels, String enabled, String capability,
                          boolean deferred, boolean preserveHistory) {
@@ -89,18 +89,46 @@ public final class PackSpec {
         public Map<String,String> dispatch = Map.of();
         public Map<String,String> state = Map.of();
     }
+    enum Usage { storage, sampled, color, depth }
+    enum Format {
+        r8(1), rg8(2), rgba8(4), rg16(4), rgba16(8), r16f(2), rg16f(4), rgba16f(8), r32f(4), rgba32f(16),
+        r32ui(4,false,true), rg32ui(8,false,true), rgba16ui(8,false,true), rgba32ui(16,false,true),
+        depth32f(4,true,false), depth16(2,true,false);
+        final int bytes;
+        final boolean depth,integer;
+        Format(int bytes) { this(bytes,false,false); }
+        Format(int bytes,boolean depth,boolean integer) {
+            this.bytes=bytes; this.depth=depth; this.integer=integer;
+        }
+    }
     static final class Image {
         int binding = -1, sampled = -1, previous = -1;
-        String format, sampler = "linear", when = "1";
+        Format format;
+        EnumSet<Usage> usage;
+        String sampler="linear", when="1";
         String[] size = {"w","h"};
         boolean samplePrevious, resolved;
-        transient boolean attachment;
-        boolean depth() { return "depth32f".equals(format); }
+        // An attachment-only image reserves its name, without a descriptor.
+        Port port() {
+            if (usage.contains(Usage.storage)) return Port.storage;
+            return usage.contains(Usage.sampled) ? Port.sampler : null;
+        }
+        Port historyPort() { return samplePrevious?Port.sampler:port(); }
+        void validate() throws IOException {
+            if (format==null || usage==null || usage.isEmpty() || size.length<2 || size.length>3)
+                throw new IOException("Invalid format, size or usage for image "+binding);
+            boolean storage=usage.contains(Usage.storage), sampledView=usage.contains(Usage.sampled);
+            if ((port()==null && previous>=0) || (sampled>=0)!=(storage && sampledView) ||
+                    (samplePrevious && (!sampledView || previous<0)))
+                throw new IOException("View bindings do not match declared usage for image "+binding);
+            boolean color=usage.contains(Usage.color), depth=usage.contains(Usage.depth);
+            if (format.depth && (storage || color) || depth && !format.depth || (color || depth) && size.length!=2)
+                throw new IOException("Incompatible attachment, storage or dimension for image "+binding);
+        }
         String publish;
     }
     record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String[] requires) {}
-    record Buffer(int binding, String bytes, String file) {}
-    record Raster(String vertex, String fragment) {}
+    record Buffer(int binding,String bytes,String file,boolean vertex) {}
     record Space(String[] size, int mode, String clear) {}
     record Batch(String program, int input, int arena, String when, Map<String,Space> spaces) {}
     static final class Resources {
@@ -108,7 +136,10 @@ public final class PackSpec {
         Image[] images = {};
         Texture[] textures = {};
         Buffer[] buffers = {};
-        Raster raster;
+        Image image(int binding) {
+            for(var image:images) if (image.binding==binding) return image;
+            throw new IllegalArgumentException("Unknown target "+binding);
+        }
         Batch batch;
         int output = -1, foreground = -1;
     }
@@ -172,7 +203,7 @@ public final class PackSpec {
     public static PackSpec header(Path root) throws IOException {
         var spec=read(root,MANIFEST,PackSpec.class);
         spec.root=root;
-        if (spec.api!=5 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
+        if (spec.api!=6 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
             throw new IOException("Unsupported shader pack manifest");
         return spec;
     }
@@ -196,9 +227,9 @@ public final class PackSpec {
     int samplerCount() { return java.util.Collections.frequency(ports.values(),Port.sampler); }
 
     private void add(int binding,Port port) {
-        if (binding < 0 || slots.putIfAbsent(binding,slots.size()) != null) throw new IllegalArgumentException("Invalid or duplicate binding " + binding);
-        bindings=slots.size();
+        if (binding<0 || ports.containsKey(binding)) throw new IllegalArgumentException("Invalid or duplicate binding " + binding);
         ports.put(binding,port);
+        if (port!=null) slots.put(binding,bindings++);
     }
     int slot(int binding) {
         var index=slots.get(binding);
@@ -217,6 +248,8 @@ public final class PackSpec {
             var value=entry.getValue();
             var input=Input.resolve(value.source,capture);
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
+            if (value.vertex && input.port()!=Port.buffer)
+                throw new IOException("Only buffer imports can be vertex streams: "+alias);
             add(value.binding,input.port());
         }
         if (!Double.isFinite(actorRadius) || actorRadius<0 || (actorRadius!=0 && !reads(Input.actors)))
@@ -259,17 +292,14 @@ public final class PackSpec {
             throw new IOException("world.geometry requires the ranges in world.states");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
             throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
+        for (var image:data.images) image.validate();
         var names=new HashSet<String>();
         for (int i=0;i<steps.length;i++) {
             var p=steps[i];
             if (!p.name.matches("[a-zA-Z0-9_]+") || !names.add(p.name) || p.kind==null || p.requires==null)
                 throw new IOException("Invalid pass " + p.name);
             p.index=i;
-            if ((p.kind==Pass.Kind.compute || p.kind==Pass.Kind.reconstruct) != (p.shader!=null)
-                    || p.groups.length<1 || p.groups.length>3) throw new IOException("Invalid kernel " + p.name);
-            if ((p.kind==Pass.Kind.draw)!=(p.draw!=null)) throw new IOException("Invalid draw pass "+p);
-            if (p.draw!=null) p.draw.validate(data.images);
-            if (p.kind==Pass.Kind.raster && data.raster==null) throw new IOException("Missing raster shaders");
+            p.validate(data);
             if ((p.workspace!=null || p.kind==Pass.Kind.batch) &&
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
             if (p.kind==Pass.Kind.acceleration) {
@@ -309,18 +339,15 @@ public final class PackSpec {
         boolean output=false, foreground=false;
         int resolved=0;
         for (var t:data.images) {
-            if (t.depth() && (!t.attachment || t.sampled>=0 || t.previous>=0))
-                throw new IOException("Depth attachments expose a single sampled binding at "+t.binding);
-            add(t.binding,t.depth()?Port.sampler:Port.storage);
+            add(t.binding,t.port());
             if (t.sampled>=0) add(t.sampled,Port.sampler);
             if ((t.previous>=0)!=(t.publish!=null) || t.publish!=null && !names.contains(t.publish))
                 throw new IOException("History "+t.binding+" must name its producing pass in publish");
-            if (t.previous>=0) add(t.previous,t.samplePrevious?Port.sampler:Port.storage);
+            if (t.previous>=0) add(t.previous,t.historyPort());
             if (t.resolved) {
-                if (t.sampled<0 || !"rgba16f".equals(t.format)) throw new IOException("Expected sampled HDR history");
+                if (t.sampled<0 || t.format!=Format.rgba16f) throw new IOException("Expected sampled HDR history");
                 resolved++;
             }
-            if (t.size.length<2 || t.size.length>3) throw new IOException("Invalid size for " + t.binding);
             if (t.binding==data.output) output=true;
             if (t.binding==data.foreground) foreground=true;
         }
@@ -333,9 +360,5 @@ public final class PackSpec {
         long boundaries=Arrays.stream(steps).filter(p->p.kind==Pass.Kind.reconstruct).count();
         if (resolved!=(hdr?1:0) || boundaries!=resolved) throw new IOException("Invalid reconstruction boundary");
         if (!output || steps.length==0) throw new IOException("Missing output or graph");
-        if (data.raster!=null) {
-            binding(Input.camera); binding(Input.atlas); binding(Input.models); binding(Input.labIndex);
-            binding(Input.rasterColor); binding(Input.rasterDepth);
-        }
     }
 }

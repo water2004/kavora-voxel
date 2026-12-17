@@ -79,40 +79,27 @@ final class ShaderSources {
         header.append("#define ").append(prefix).append(key).append(' ').append(binding).append('\n');
     }
 
-    String compute(Pass pass) throws IOException {
-        var out=new StringBuilder();
-        if (spec.prelude!=null) {
-            out.append(pass.extensions.length==0 ? "#version 450\n" : "#version 460\n").append(LINES);
+    record Source(Program.Stage stage,String file,String text) {}
+
+    Source[] program(Pass pass) throws IOException {
+        var stages=pass.program.stages;
+        var sources=new Source[stages.size()];
+        int i=0;
+        for (var stage:stages.entrySet()) {
+            var out=new StringBuilder("#version 460\n").append(LINES);
             for (String extension:pass.extensions) out.append("#extension ").append(extension).append(" : require\n");
             for (String define:pass.defines) out.append("#define ").append(define).append('\n');
             out.append(bindings);
-            append(out,spec.prelude);
+            if (stage.getKey()==Program.Stage.compute && spec.prelude!=null) append(out,spec.prelude);
+            append(out,stage.getValue());
+            sources[i++]=new Source(stage.getKey(),stage.getValue(),out.toString());
         }
-        append(out,pass.shader);
-        return out.toString();
-    }
-
-    String graphics(Pass pass,String file) throws IOException {
-        var out=new StringBuilder("#version 460\n").append(LINES);
-        for (String extension:pass.extensions) out.append("#extension ").append(extension).append(" : require\n");
-        for (String define:pass.defines) out.append("#define ").append(define).append('\n');
-        out.append(bindings);
-        append(out,file);
-        return out.toString();
+        return sources;
     }
 
     String batch(String shader) throws IOException {
         var out=new StringBuilder("#version 450\n").append(LINES);
         append(out,shader);
-        return out.toString();
-    }
-
-    String surface(String file) throws IOException { return surface(file,false); }
-
-    String surface(String file,boolean lab) throws IOException {
-        var out = new StringBuilder();
-        append(out, file);
-        out.insert(out.indexOf("\n")+1,"#define KV_MAPPED "+(lab ? 1 : 0)+"\n");
         return out.toString();
     }
 

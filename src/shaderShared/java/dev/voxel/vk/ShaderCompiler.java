@@ -19,8 +19,8 @@ final class ShaderCompiler implements AutoCloseable {
         shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
     }
 
-    byte[] compile(Pass pass, String source) {
-        return compile(pass.name + ".comp",source,shaderc_compute_shader);
+    byte[] compile(ShaderSources.Source source) {
+        return compile(source.file(),source.text(),source.stage().shaderc);
     }
 
     byte[] compile(String file, String source, int type) {

@@ -17,16 +17,8 @@ public final class CompileShaders {
                     if (seen.add(file)) compiler.compile(file,shaders.batch(file),shaderc_compute_shader);
                 }
             }
-            var raster=spec.data.raster;
-            if (raster!=null) for (String file:new String[]{raster.vertex(),raster.fragment()})
-                compiler.compile(file,shaders.surface(file),shaderc_glsl_infer_from_source);
-            for (var pass:spec.steps) {
-                if (pass.shader!=null) compiler.compile(pass,shaders.compute(pass));
-                if (pass.draw!=null) {
-                    var d=pass.draw;
-                    compiler.compile(d.vertex,shaders.graphics(pass,d.vertex),org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_vertex_shader);
-                    compiler.compile(d.fragment,shaders.graphics(pass,d.fragment),org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_fragment_shader);
-                }
+            for (var pass:spec.steps) if (pass.program!=null) {
+                for (var source:shaders.program(pass)) compiler.compile(source);
             }
         }
     }

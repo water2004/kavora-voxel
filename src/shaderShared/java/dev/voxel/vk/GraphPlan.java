@@ -32,7 +32,7 @@ public final class GraphPlan {
                 "continuous travel advance sunTravel rainChange seconds lastTime radius weatherColumns splashes immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
                 "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
-                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainSlots terrainEpoch matrix rays").split(" "))
+                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads surfaceInstances terrainSlots terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         vars.set("regionPages",spec.region==null ? 0 : spec.region.pages());
         vars.set("worldPages",spec.sections==null ? 0 : spec.sections.pages());
@@ -110,8 +110,8 @@ public final class GraphPlan {
     final class Operation {
         final Pass pass;
         final Value when, checkpoint;
-        final Value[] groups, keys;
-        private final int[] dispatchGroups = {1,1,1};
+        final Value[] work,keys,constants;
+        private final int[] counts = {1,1,1};
         final double[] previous;
         private final Assignment[] store;
         private boolean valid;
@@ -120,7 +120,8 @@ public final class GraphPlan {
             this.pass=pass;
             when=vars.compile(pass.when);
             checkpoint=vars.compile(pass.checkpoint);
-            groups=vars.compile(pass.draw==null?pass.groups:new String[]{pass.draw.vertices,pass.draw.instances});
+            work=vars.compile(pass.work);
+            constants=vars.compile(java.util.Arrays.stream(pass.push).map(Pass.Constant::value).toArray(String[]::new));
             keys=pass.changes==null ? new Value[0] : vars.compile(pass.changes);
             previous=new double[keys.length];
             for (String key:pass.store.keySet()) if (!spec.params.state.containsKey(key))
@@ -141,11 +142,11 @@ public final class GraphPlan {
             if (!changed) return false;
             // An empty work list (e.g. changedSections) does not run the
             // pass or commit its state. Image extents still have to be positive.
-            for (int i=0;i<groups.length;i++) {
-                double count=groups[i].get();
+            for (int i=0;i<work.length;i++) {
+                double count=work[i].get();
                 // Empty draws still perform their attachment clears.
-                if (count==0 && pass.draw!=null) {
-                    dispatchGroups[i]=0;
+                if (count==0 && pass.program.runsEmpty()) {
+                    counts[i]=0;
                     continue;
                 }
                 if (count==0) {
@@ -153,12 +154,23 @@ public final class GraphPlan {
                     return false;
                 }
                 if (!(count>0 && count<=Integer.MAX_VALUE))
-                    throw new IllegalArgumentException("Invalid group count " + count + " for " + pass.name);
-                dispatchGroups[i]=(int)Math.ceil(count);
+                    throw new IllegalArgumentException("Invalid work count " + count + " for " + pass.name);
+                counts[i]=(int)Math.ceil(count);
             }
             return true;
         }
-        int groups(int axis) { return dispatchGroups[axis]; }
+        int count(int axis) { return counts[axis]; }
+        void push(ByteBuffer out) {
+            for (int i=0;i<constants.length;i++) {
+                double n=constants[i].get();
+                var type=pass.push[i].type();
+                if (type==Pass.Scalar.f32 && Float.isFinite((float)n)) out.putFloat((float)n);
+                else if (type==Pass.Scalar.i32 && n==(int)n) out.putInt((int)n);
+                else if (type==Pass.Scalar.u32 && n==(long)n && n>=0 && n<=0xffffffffL) out.putInt((int)(long)n);
+                else throw new IllegalArgumentException("Invalid "+type+" constant "+i+" in "+pass);
+            }
+            out.flip();
+        }
         void completed() { valid=executed=true; apply(store); }
     }
 }

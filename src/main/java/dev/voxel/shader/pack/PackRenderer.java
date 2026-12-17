@@ -158,7 +158,7 @@ public final class PackRenderer implements PackAdapter {
         if (preparing == null) {
             var profile = DeviceProfile.of(RenderSystem.getDevice());
             if (profile == null) return null;
-            preparing = new PipelineJob(spec,profile,useDistant && DistantTerrain.SURFACES);
+            preparing = new PipelineJob(spec,profile);
         }
         return preparing;
     }
@@ -372,6 +372,7 @@ public final class PackRenderer implements PackAdapter {
         vars.set("seconds",seconds); vars.set("lastTime",prevTime);
         vars.set("radius",radius); vars.set("splashes",splashes); vars.set("immersed",immersed);
         vars.set("captured",capture && terrain.captured()); vars.set("surface",surfaceInstances>0);
+        vars.set("surfaceInstances",surfaceInstances);
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
         vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
@@ -400,7 +401,7 @@ public final class PackRenderer implements PackAdapter {
         var hands=ActorPass.INSTANCE.hands;
         if (capture) hands.prepare(mobile==null?null:held.viewLighting());
         if (spec.handLayer()) dynamic.renderHands(output.displaySize().width(),output.displaySize().height());
-        history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers(),surfaceInstances);
+        history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers());
         if (history && spec.handLayer()) hands.composed();
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);

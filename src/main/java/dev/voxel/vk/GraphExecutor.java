@@ -45,7 +45,6 @@ public final class GraphExecutor implements AutoCloseable {
     private final java.util.Map<String,Space> spaces=new java.util.LinkedHashMap<>();
     private final int worldBytes, localBytes, surfaceOffset;
     private final SceneBindings scene;
-    private final SurfaceRaster surfaces, mappedSurfaces;
     private final ArrayList<Upload> uploads=new ArrayList<>();
     private GraphPipelines kernels;
     private final DynamicScene dynamic;
@@ -73,8 +72,6 @@ public final class GraphExecutor implements AutoCloseable {
         var ready=preparation.take();
         kernels=ready.kernels();
         batch=ready.batch();
-        surfaces=ready.terrain();
-        mappedSurfaces=ready.lab();
         var streams=new java.util.HashMap<>(worldInputs.streams());
         if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
         if (geometry.resident!=null) streams.put(Input.mesh,geometry.resident.stream);
@@ -266,7 +263,7 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
-                          Layers layers,int instances) {
+                          Layers layers) {
         if (closed || target.getColorTexture().getFormat()!=GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -278,9 +275,7 @@ public final class GraphExecutor implements AutoCloseable {
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
-            boolean lab=layers.labIndex()!=null;
-            var raster=lab?mappedSurfaces:surfaces;
-            fresh |= resources.resize(cmd,stack,reconstruct,raster);
+            fresh |= resources.resize(cmd,stack,reconstruct);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             geometry.prepare();
@@ -333,20 +328,12 @@ public final class GraphExecutor implements AutoCloseable {
                     active=next;
                 }
                 switch(pass.kind) {
-                    case raster -> resources.draw(raster,cmd,sets,target.width,target.height,instances);
                     case batch -> active.workspace.run(cmd,stack,sets);
                     case reconstruct -> {
                         if (reconstruct) frame.reconstruct(cmd,stack);
-                        else kernels.run(encoder,cmd,op,sets);
+                        else kernels.run(encoder,cmd,op,sets,resources);
                     }
-                    case draw -> {
-                        try (var drawStack=MemoryStack.stackPush()) {
-                            GraphDraw.begin(cmd,drawStack,pass.draw,resources);
-                            kernels.run(encoder,cmd,op,sets);
-                            GraphDraw.end(cmd,drawStack);
-                        }
-                    }
-                    case compute -> kernels.run(encoder,cmd,op,sets);
+                    case program -> kernels.run(encoder,cmd,op,sets,resources);
                 }
                 op.completed();
             }
@@ -393,8 +380,6 @@ public final class GraphExecutor implements AutoCloseable {
         if(batch!=null) encoder.queueForDestroy(batch::destroy);
         resources.close();
         encoder.queueForDestroy(kernels::destroy);
-        if (surfaces!=null) encoder.queueForDestroy(surfaces::destroy);
-        if (mappedSurfaces!=null) encoder.queueForDestroy(mappedSurfaces::destroy);
         releaseHeld();
         if (worldBuffer != 0) encoder.queueForDestroy(() -> vmaDestroyBuffer(device.vma(), worldBuffer, worldAllocation));
     }
