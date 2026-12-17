@@ -7,7 +7,12 @@ import java.util.Map;
 /** Programs consume the vertex stream of the original game draw. */
 public final class SceneSpec {
     public enum Stage { opaque, translucent, actor, shadow, hand }
-    public record Program(String vertex,String fragment) {}
+    // Optional flat vertex inputs. Ref is one-based within scene.actors or
+    // scene.hands. All other fields can be requested without a mesh snapshot.
+    public enum Attribute {
+        ObjectRef, ObjectInfo, ObjectKey, ObjectMaterial
+    }
+    public record Program(String vertex,String fragment,java.util.List<Attribute> attributes) {}
     public record Rule(String[] select,int value,int group) {}
     public static final class Surfaces {
         public Rule[] blocks={}, materials={}, sprites={};
@@ -55,8 +60,10 @@ public final class SceneSpec {
                 var definition=attachments.get(name);
                 if (!name.matches("[a-zA-Z][a-zA-Z0-9_]*") || definition==null || !used.add(name))
                     throw new IOException("Invalid draw target "+name);
-                if (!definition.format.matches("rgba8|rgba16|rgba16f|r32f|rg16f|rgba32f"))
+                if (!definition.format.matches("rgba8|rgba16|rgba16f|r32f|rg16f|rgba32f|r32ui"))
                     throw new IOException("Unsupported draw format "+definition.format);
+                if (definition.format.equals("r32ui") && group==translucent)
+                    throw new IOException("Integer targets cannot use source-alpha blending");
                 if (conditional && !definition.lab) throw new IOException("Conditional targets must come last");
                 conditional=definition.lab;
                 existing.add(name);
@@ -73,6 +80,10 @@ public final class SceneSpec {
     public boolean tagged() { return surfaces!=null; }
     public boolean usesLab() { return attachments.values().stream().anyMatch(Attachment::lab); }
     public Program program(Stage stage) { return sources.get(stage); }
+    public java.util.List<Attribute> attributes(Stage stage) {
+        var p=program(stage);
+        return p==null ? java.util.List.of() : p.attributes;
+    }
 
     static SceneSpec open(PackSpec spec) throws IOException {
         var scene=PackSpec.read(spec.root,spec.scene,SceneSpec.class);
@@ -83,7 +94,15 @@ public final class SceneSpec {
         for (var entry:scene.programs.entrySet()) {
             Stage stage=Stage.valueOf(entry.getKey());
             var p=entry.getValue();
-            scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment)));
+            var attributes=p.attributes==null ? java.util.List.<Attribute>of() : p.attributes;
+            if (!attributes.isEmpty()) {
+                if (stage!=Stage.actor && stage!=Stage.hand)
+                    throw new IOException("Object attributes require an actor or hand program");
+                var seen=java.util.EnumSet.noneOf(Attribute.class);
+                for (var a:attributes) if (a==null || !seen.add(a))
+                    throw new IOException("Unknown or repeated object attribute in "+stage);
+            }
+            scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),java.util.List.copyOf(attributes)));
         }
         for (var stage:java.util.List.of(Stage.opaque,Stage.translucent,Stage.actor)) {
             var targets=stage==Stage.opaque?scene.opaque:stage==Stage.translucent?scene.translucent:scene.actor;

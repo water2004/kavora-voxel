@@ -4,6 +4,13 @@
 // Positions are deformed, camera-relative, in world axes before the vertex
 // shader. First-person vertices already include the independent HUD bob.
 // Identifiers compare against KV_ID("namespace:path"). Zero means unavailable.
+// Optional flat inputs on scene actor/hand programs mirror this record:
+// uint ObjectRef = draw index + 1 (0 for unclassified vertices)
+// uvec4 ObjectInfo = owner, type, item, display
+// uvec4 ObjectKey = key
+// uvec4 ObjectMaterial = textureId, pipeline, flags, floatBitsToUint(cutoff)
+// Only ObjectRef requires the corresponding scene mesh import. Match by
+// attribute name and use flat interpolation to preserve integer identities.
 const uint OWNER_NONE=0u, OWNER_ENTITY=1u, OWNER_BLOCK_ENTITY=2u;
 // BATCH denotes a raw RenderTypeFeatureRenderer batch with no supported submit metadata.
 const uint FEATURE_BATCH=0u, FEATURE_MODEL=1u, FEATURE_BLOCK=2u, FEATURE_ITEM=3u, FEATURE_CUSTOM=4u, FEATURE_MOVING_BLOCK=5u;

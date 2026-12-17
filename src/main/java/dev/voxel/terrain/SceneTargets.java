@@ -29,6 +29,7 @@ public final class SceneTargets implements AutoCloseable {
                 case "rgba16" -> GpuFormat.RGBA16_UNORM;
                 case "rgba16f" -> GpuFormat.RGBA16_FLOAT;
                 case "rg16f" -> GpuFormat.RG16_FLOAT;
+                case "r32ui" -> GpuFormat.R32_UINT;
                 case "r32f" -> GpuFormat.R32_FLOAT;
                 case "rgba32f" -> GpuFormat.RGBA32_FLOAT;
                 default -> throw new IllegalArgumentException(spec.format());
@@ -77,7 +78,7 @@ public final class SceneTargets implements AutoCloseable {
             var a=targets.get(name);
             if (a.lab && !mapped) continue;
             builder.withColorAttachment(a.target.getColorTextureView(),
-                a.written ? Optional.empty() : Optional.of(new Vector4f()));
+                a.written ? Optional.empty() : Optional.of(new Vector4f(0f)));
             a.written=true;
         }
     }

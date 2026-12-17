@@ -143,7 +143,7 @@ abstract class MotionStagingMixin {
     private void voxel$upload(GpuDevice device, List<StagedVertexBuffer.Draw> draws, GpuBuffer vertexBuffer,
                               GpuBuffer indexBuffer, int vertexSize, int indexSize, CallbackInfo ci) {
         var geometry=ActorGeometry.current();
-        if (geometry!=null) geometry.upload(draws);
+        if (geometry!=null) geometry.upload(device,draws,vertexBuffer);
         ActorMotion.INSTANCE.upload(device,draws,vertexBuffer,vertexSize);
     }
 }

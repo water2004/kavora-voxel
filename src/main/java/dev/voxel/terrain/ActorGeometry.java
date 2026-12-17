@@ -2,10 +2,13 @@ package dev.voxel.terrain;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import dev.voxel.mixin.MotionBuilderAccess;
 import dev.voxel.mixin.MotionDrawAccess;
 import dev.voxel.mixin.RenderTypeAccess;
+import dev.voxel.vk.SceneSpec.Attribute;
 import dev.voxel.world.SceneStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -29,8 +32,10 @@ import net.minecraft.world.item.Item;
  * A render type, a draw and an object are three different identities. */
 public final class ActorGeometry {
     private static final int DRAW_BYTES=64, VERTEX_BYTES=36;
-    public final SceneStream data=new SceneStream();
+    final SceneStream data;
+    final DrawAttributes attributes;
     private final ModelTextures textures;
+    private final ByteBuffer scratch=ByteBuffer.allocate(DRAW_BYTES).order(ByteOrder.nativeOrder());
     private final SceneStream records=new SceneStream();
     enum Phase { WORLD, SECONDARY, HAND }
     private Phase phase;
@@ -42,7 +47,11 @@ public final class ActorGeometry {
     private SubmitNode node;
     private int draws, vertices, triangles;
 
-    ActorGeometry(ModelTextures textures) { this.textures=textures; }
+    ActorGeometry(boolean snapshot,List<Attribute> fields,ModelTextures textures) {
+        data=snapshot ? new SceneStream() : null;
+        this.textures=textures;
+        attributes=fields.isEmpty()?null:new DrawAttributes(fields);
+    }
 
     public int draws() { return draws; }
     public int vertices() { return vertices; }
@@ -74,8 +83,11 @@ public final class ActorGeometry {
         clear();
         draws=vertices=triangles=0;
         records.reset();
-        data.reset();
-        data.append(16).putLong(0).putLong(0);
+        if (attributes!=null) attributes.clear();
+        if (data!=null) {
+            data.reset();
+            data.append(16).putLong(0).putLong(0);
+        }
     }
 
     void select(Phase phase) {
@@ -86,6 +98,7 @@ public final class ActorGeometry {
 
     public void finish() {
         end();
+        if (data==null) return;
         if (draws!=0) data.append(records.bytes()).put(records.tail(0));
         data.tail(0).order(ByteOrder.nativeOrder()).putInt(draws).putInt(vertices).putInt(triangles).putInt(vertices*(VERTEX_BYTES/4));
     }
@@ -118,8 +131,8 @@ public final class ActorGeometry {
     public void bind(Draw draw,VertexConsumer consumer,RenderType type,PreparedRenderType material) {
         // Independent feature renderers can still use the game's batched
         // surface path without exposing per-node provenance.
-        if (!(consumer instanceof MotionBuilderAccess b)) return;
-        textures.request(material);
+        if ((data==null && attributes==null) || !(consumer instanceof MotionBuilderAccess b)) return;
+        if (data!=null) textures.request(material);
         var parts=batches.computeIfAbsent(draw,k->new ArrayList<>());
         int first=((MotionDrawAccess)draw).voxel$vertexCount()+b.voxel$count();
         if (!parts.isEmpty()) {
@@ -173,30 +186,42 @@ public final class ActorGeometry {
     // One staged buffer per prepared feature frame. Read before the game frees
     // its slices. The fast path copies the original entity vertex bytes intact.
     public void upload(List<Draw> order) {
+        if (data!=null) textures.prepare();
+        for (var draw:order) emit(draw,null);
+    }
+
+    public void upload(GpuDevice device,List<Draw> order,GpuBuffer vbo) {
         if (batches.isEmpty()) return;
-        textures.prepare();
-        for (var draw:order) {
-            var parts=batches.remove(draw);
-            if (parts==null) continue;
-            var d=(MotionDrawAccess)draw;
-            var format=d.voxel$format();
-            var layout=layouts.computeIfAbsent(format,Layout::new);
-            if (layout.position<0) continue;
-            int offset=0,next=0;
-            for (var slice:d.voxel$slices()) {
-                var src=slice.byteBuffer().order(ByteOrder.nativeOrder());
-                int end=offset+slice.size()/layout.stride;
-                while (next<parts.size() && parts.get(next).first<end) {
-                    var part=parts.get(next++);
-                    int stop=next<parts.size()?parts.get(next).first:d.voxel$vertexCount();
-                    int count=stop-part.first;
-                    if (stop>end || part.first<offset || !describe(part,count,layout.mask())) continue;
+        if (attributes==null) upload(order);
+        else {
+            if (data!=null) textures.prepare();
+            attributes.upload(device,order,vbo,this::emit);
+        }
+    }
+
+    private void emit(Draw draw,ByteBuffer stream) {
+        var parts=batches.remove(draw);
+        if (parts==null) return;
+        var d=(MotionDrawAccess)draw;
+        var layout=layouts.computeIfAbsent(d.voxel$format(),Layout::new);
+        if (layout.position<0) return;
+        int offset=0,next=0;
+        for (var slice:d.voxel$slices()) {
+            var src=slice.byteBuffer().order(ByteOrder.nativeOrder());
+            int end=offset+slice.size()/layout.stride;
+            while (next<parts.size() && parts.get(next).first<end) {
+                var part=parts.get(next++);
+                int stop=next<parts.size()?parts.get(next).first:d.voxel$vertexCount();
+                int count=stop-part.first;
+                if (stop>end || part.first<offset || !describe(part,count,layout.mask())) continue;
+                if (stream!=null) attributes.fill(stream,part.first,count,draws,scratch);
+                if (data!=null) {
                     var payload=data.append(Math.multiplyExact(count,VERTEX_BYTES));
                     if (layout.packed()) payload.put(src.slice((part.first-offset)*VERTEX_BYTES,count*VERTEX_BYTES));
                     else layout.copy(payload,src,part.first-offset,count);
                 }
-                offset=end;
             }
+            offset=end;
         }
     }
 
@@ -222,12 +247,15 @@ public final class ActorGeometry {
         }
         int flags=(type.hasBlending()?1:0)|(p.isCull()?2:0)|(type.isOutline()?4:0)
                 |(cutoff!=null?8:0)|(phase==Phase.SECONDARY?16:0)|(feature(part.node)<<8)|(attributes<<16);
-        var out=records.append(DRAW_BYTES+textures.bytes());
+        var out=scratch.clear();
         out.putInt(vertices).putInt(count).putInt(triangles).putInt(topology);
         out.putInt(source.kind).putInt(source.type).putInt(source.item).putInt(source.context);
         out.putLong(source.lo).putLong(source.hi);
         out.putInt(id(texture)).putInt(id(p.getLocation())).putInt(flags).putFloat(alpha);
-        textures.write(out,part.material);
+        if (data!=null) {
+            var record=records.append(DRAW_BYTES+textures.bytes()).put(out.flip());
+            textures.write(record,part.material);
+        }
         draws++;
         vertices+=count;
         triangles+=topology==1?count/3:topology==2?count/2:count-2;

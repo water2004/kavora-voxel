@@ -190,7 +190,6 @@ public final class PackSpec {
     public enum Port { sampler, storage, uniform, buffer, acceleration }
     private final transient Map<Integer,Port> ports=new HashMap<>();
     Port port(int binding) { return ports.get(binding); }
-
     int samplerCount() { return java.util.Collections.frequency(ports.values(),Port.sampler); }
 
     private void add(int binding,Port port) {
@@ -226,6 +225,13 @@ public final class PackSpec {
             for (String name:modelTextures)
                 if (name==null || !name.matches("[a-zA-Z_][a-zA-Z0-9_]*") || !namesUsed.add(name))
                     throw new IOException("Unknown or duplicate model sampler "+name);
+        }
+        if (capture!=null) {
+            for (var stage:java.util.List.of(SceneSpec.Stage.actor,SceneSpec.Stage.hand)) {
+                var stream=stage==SceneSpec.Stage.actor?Input.actors:Input.hands;
+                if (capture.attributes(stage).contains(SceneSpec.Attribute.ObjectRef) && !reads(stream))
+                    throw new IOException(stage+" ObjectRef requires "+stream.path());
+            }
         }
         if ((reads(Input.shadowView) || reads(Input.actorDepth)) && (capture==null || capture.shadow==null))
             throw new IOException("Shadow input requires a scene shadow projection");

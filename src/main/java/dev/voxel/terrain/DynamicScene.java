@@ -8,6 +8,8 @@ import dev.voxel.mixin.MotionDrawAccess;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.Input;
 import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.SceneSpec.Attribute;
+import dev.voxel.vk.SceneSpec.Stage;
 import dev.voxel.world.SceneStream;
 import java.util.HashMap;
 import java.util.List;
@@ -38,18 +40,32 @@ public final class DynamicScene implements AutoCloseable {
 
     public DynamicScene(PackSpec spec) {
         textures=new ModelTextures(spec==null?new String[0]:spec.modelTextures);
-        actors=spec!=null && spec.reads(Input.actors)?new ActorGeometry(textures):null;
+        actors=stream(spec,Input.actors,Stage.actor);
         nearby=spec!=null && spec.actorRadius>0?new NearbyActors(spec.actorRadius):null;
-        hands=spec!=null && spec.reads(Input.hands)?new ActorGeometry(textures):null;
+        hands=stream(spec,Input.hands,Stage.hand);
     }
 
     public void textureLimit(int count) { textures.limit=count; }
     public List<TextureViewAndSampler> textures() { return textures.views; }
 
+    private ActorGeometry stream(PackSpec spec,Input input,Stage stage) {
+        if (spec==null) return null;
+        boolean mesh=spec.reads(input);
+        var fields=spec.capture==null?List.<Attribute>of():spec.capture.attributes(stage);
+        boolean capture=mesh || !fields.isEmpty();
+        return capture?new ActorGeometry(mesh,fields,textures):null;
+    }
+
+    static DrawAttributes attributes(Stage stage) {
+        if (active==null) return null;
+        var stream=stage==Stage.hand?active.hands:active.actors;
+        return stream==null?null:stream.attributes;
+    }
+
     public Map<Input,SceneStream> streams() {
         var inputs=new HashMap<Input,SceneStream>();
-        if (actors!=null) inputs.put(Input.actors,actors.data);
-        if (hands!=null) inputs.put(Input.hands,hands.data);
+        if (actors!=null && actors.data!=null) inputs.put(Input.actors,actors.data);
+        if (hands!=null && hands.data!=null) inputs.put(Input.hands,hands.data);
         return inputs;
     }
 
@@ -66,7 +82,7 @@ public final class DynamicScene implements AutoCloseable {
             // Match GameRenderer.render3dHud. Arm bob and hurt are in the vertices.
             projection.setupPerspective(.05f,camera.depthFar,camera.hudFov,
                     game.windowRenderState.width,game.windowRenderState.height);
-            projection.getMatrix(handVP).mul(camera.viewRotationMatrix).get(hands.data.append(64));
+            if (hands.data!=null) projection.getMatrix(handVP).mul(camera.viewRotationMatrix).get(hands.data.append(64));
         }
     }
 
@@ -140,9 +156,8 @@ public final class DynamicScene implements AutoCloseable {
         }
     }
 
-    // Keep the original draw point, HUD depth and blending. Only assembly
-    // moves forward. Minecraft permits one live frame per dispatcher, so
-    // the pending hand frame needs independent staging until render3dHud.
+    // Minecraft permits one live frame per dispatcher. Assemble once for
+    // either the independent layer or the original render3dHud draw.
     private void prepareHands(GameRenderer renderer,PoseStack bob) {
         var client=Minecraft.getInstance();
         var game=renderer.gameRenderState();

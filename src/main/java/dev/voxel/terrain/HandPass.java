@@ -8,6 +8,8 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo;
+import dev.voxel.vk.SceneSpec.Stage;
 import net.minecraft.resources.Identifier;
 
 import java.nio.ByteBuffer;
@@ -40,10 +42,17 @@ public final class HandPass {
         }
     }
 
-    PreparedRenderType apply(PreparedRenderType type, RenderPass pass) {
+    PreparedRenderType apply(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (pass != rendering) return type;
         var p = type.pipeline();
         if (!DrawInputs.hand(p) || DrawInputs.base(type) == null) return type;
+        var attributes=DynamicScene.attributes(Stage.hand);
+        GpuBufferSlice objects=null;
+        if (attributes!=null) {
+            objects=attributes.get(info,p.getVertexFormatBinding(0));
+            if (objects==null) return type;
+            pass.setVertexBuffer(1,objects);
+        }
         if (uniforms!=null) pass.setUniform("HeldLights", uniforms);
         return new PreparedRenderType(type.name(), variants.computeIfAbsent(p, this::variant), null,
                 type.dynamicTransforms(), type.scissorState(), type.textures());
@@ -56,6 +65,8 @@ public final class HandPass {
                 .withCull(source.isCull()).withColorTargetState(source.getColorTargetStates().getFirst())
                 .withDepthStencilState(source.getDepthStencilState());
         for (var group : source.getBindGroupLayouts()) builder.withBindGroupLayout(group);
+        var attributes=DynamicScene.attributes(Stage.hand);
+        if (attributes!=null) builder.withVertexBinding(1,attributes.format);
         if (uniforms!=null) builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("HeldLights", UniformType.UNIFORM_BUFFER).build());
         String cutoff = source.getShaderDefines().values().get("ALPHA_CUTOUT");
         if (cutoff != null) builder.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(cutoff));

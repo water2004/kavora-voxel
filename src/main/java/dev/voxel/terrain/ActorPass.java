@@ -11,6 +11,7 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import dev.voxel.terrain.ActorMaterials.Mode;
+import dev.voxel.vk.SceneSpec.Stage;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -33,7 +34,13 @@ public final class ActorPass {
     static final Identifier SOURCE = SceneShaders.id(dev.voxel.vk.SceneSpec.Stage.actor);
     private static final VertexFormat VELOCITY = VertexFormat.builder(0).addAttribute("ObjectDelta", GpuFormat.RGBA16_FLOAT).build();
     private record Variant(RenderPipeline color, RenderPipeline data, RenderPipeline movingData) {}
-    private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice stream) {}
+    private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice objects, GpuBufferSlice motion) {
+        void draw(RenderPass pass) {
+            if (objects!=null) pass.setVertexBuffer(1,objects);
+            if (motion!=null) pass.setVertexBuffer(objects==null?1:2,motion);
+            type.drawFromBuffer(info,pass);
+        }
+    }
     private final EnumMap<Mode,IdentityHashMap<RenderPipeline,Variant>> pipelines = new EnumMap<>(Mode.class);
     private final EnumMap<Mode,Variant> skinPipelines = new EnumMap<>(Mode.class);
     private final EnumMap<Mode,RenderPipeline> layerPipelines = new EnumMap<>(Mode.class);
@@ -101,7 +108,9 @@ public final class ActorPass {
             if (lab.mode()==Mode.NORMAL || lab.mode()==Mode.BOTH) b.withShaderDefine("LAB_HAS_N");
             if (lab.mode()==Mode.SPECULAR || lab.mode()==Mode.BOTH) b.withShaderDefine("LAB_HAS_S");
         }
-        if (moving) b.withShaderDefine("MOTION_READ").withVertexBinding(1, VELOCITY);
+        var attributes=DynamicScene.attributes(Stage.actor);
+        if (attributes!=null) b.withVertexBinding(1,attributes.format);
+        if (moving) b.withShaderDefine("MOTION_READ").withVertexBinding(attributes==null?1:2, VELOCITY);
         return b.build();
     }
 
@@ -112,7 +121,7 @@ public final class ActorPass {
             drawFeatures.run();
             // Reversed depth rejects the already drawn opaque texels and any
             // hidden clothing. Blend only the visible outer layer into RGB.
-            for (var layer : layers) layer.type().drawFromBuffer(layer.info(), pass);
+            for (var layer : layers) layer.draw(pass);
         } finally {
             layers.clear();
             skins.clear();
@@ -138,20 +147,26 @@ public final class ActorPass {
     }
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
-        if (recording != pass) return hands.apply(type, pass);
+        if (recording != pass) return hands.apply(type,info,pass);
         if (!DrawInputs.surface(type.pipeline())) return type;
         var texture = DrawInputs.base(type);
         if (texture == null) return type;
         if (SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.shadow) && !blended(type.pipeline()))
             sun.queue(type,info);
         if (!capturesActors()) return type;
+        var attributes=DynamicScene.attributes(Stage.actor);
+        var objects=attributes==null?null:attributes.get(info,type.pipeline().getVertexFormatBinding(0));
+        if (attributes!=null) {
+            if (objects==null) return type;
+            pass.setVertexBuffer(1,objects);
+        }
         var lab = SceneCapture.INSTANCE.terrain.actorMaterial(texture);
         Variant pair;
         if (type.pipeline() == RenderPipelines.ENTITY_CUTOUT && skins.contains(texture)) {
             pair = skinPipelines.computeIfAbsent(lab.mode(), k -> variants(type.pipeline(),lab,true));
             var outer = layerPipelines.computeIfAbsent(lab.mode(), k ->
                     variant(RenderPipelines.ENTITY_TRANSLUCENT,false,false,lab,true));
-            layers.add(new Replay(withPipeline(type,outer,lab),info,null));
+            layers.add(new Replay(withPipeline(type,outer,lab),info,objects,null));
         } else {
             var cache = pipelines.computeIfAbsent(lab.mode(), k -> new IdentityHashMap<>());
             pair = cache.computeIfAbsent(type.pipeline(), p -> variants(p,lab,false));
@@ -159,7 +174,7 @@ public final class ActorPass {
         // The opaque base owns the shared geometry's material, motion and shadow.
         if (pair.data() == null) return withPipeline(type,pair.color(),lab);
         GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
-        replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
+        replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, objects,stream));
         return withPipeline(type,pair.color(),lab);
     }
 
@@ -173,10 +188,7 @@ public final class ActorPass {
         var descriptor=RenderPassDescriptor.builder(() -> "Actor attributes").withDepthAttachment(depth);
         targets.attach(descriptor,targets.spec.actor);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-            for (var d : replay) {
-                if (d.stream() != null) pass.setVertexBuffer(1, d.stream());
-                d.type().drawFromBuffer(d.info(), pass);
-            }
+            for (var d : replay) d.draw(pass);
         } finally {
             replay.clear();
         }
