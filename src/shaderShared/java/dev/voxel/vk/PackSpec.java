@@ -126,6 +126,7 @@ public final class PackSpec {
     transient Resources data;
     transient BatchProgram program;
     transient Pass[] steps;
+    transient TrianglePlan triangles;
     transient int bindings;
     private final transient Map<Integer,Integer> slots = new LinkedHashMap<>();
 
@@ -230,8 +231,17 @@ public final class PackSpec {
             if (p.kind==Pass.Kind.raster && data.raster==null) throw new IOException("Missing raster shaders");
             if ((p.workspace!=null || p.kind==Pass.Kind.batch) &&
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
-            if (p.kind==Pass.Kind.acceleration) { binding(Input.acceleration); binding(Input.geometry); }
+            if (p.kind==Pass.Kind.acceleration) {
+                binding(Input.acceleration);
+                binding(Input.geometry);
+                if (p.triangles==null || triangles!=null)
+                    throw new IOException("Declare one triangle policy for ray.scene");
+                p.triangles.validate();
+                triangles=p.triangles;
+            } else if (p.triangles!=null) throw new IOException("Triangle policy requires an acceleration pass");
         }
+        if ((reads(Input.acceleration) || reads(Input.geometry)) && triangles==null)
+            throw new IOException("Ray inputs require an acceleration pass");
         if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
             throw new IOException("Forward capture requires materials and a forwardColor input");
         for (var t:data.textures) add(t.binding,Port.sampler);

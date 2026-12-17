@@ -45,6 +45,5 @@
     {"select":["chorus_plant"],"value":14,"group":3}
   ],
   "defaultValue": 1,
-  "keepBlock": [2,4,5,6,7,9,10,14,15],
-  "translucentCasters": [4,5,6]
+  "keepBlock": [2,4,5,6,7,9,10,14,15]
 }

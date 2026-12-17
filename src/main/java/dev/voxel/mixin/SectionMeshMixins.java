@@ -2,7 +2,6 @@ package dev.voxel.mixin;
 
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.MeshCapture;
-import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
@@ -29,12 +28,12 @@ abstract class SectionUploadMixin {
             at = @At("HEAD"))
     private void voxel$upload(Collection<BuilderTaskOutput> results, UniformBufferManager uniforms, CallbackInfo ci) {
         var world = SceneCapture.INSTANCE.localWorld();
-        if (world == null && !MeshCapture.attributes()) return;
+        if (world == null && !MeshCapture.active() && !MeshCapture.attributes()) return;
         for (var result : results) {
             if (!(result instanceof ChunkBuildOutput mesh) || !MeshCapture.ready(mesh)) continue;
             var section = mesh.section;
             if (world != null) world.meshUploaded(section.getChunkX(), section.getChunkY(), section.getChunkZ(), mesh.chunkCaptureTime);
-            if (RayMeshes.enabled()) RayMeshes.upload(mesh);
+            MeshCapture.upload(mesh);
         }
     }
 }
@@ -58,11 +57,11 @@ abstract class SectionMeshMixin {
 
     @Inject(method = "onSectionRemoved", at = @At("HEAD"))
     private void voxel$remove(int x, int y, int z, CallbackInfo ci) {
-        RayMeshes.remove(x, y, z);
+        MeshCapture.remove(x, y, z);
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void voxel$destroy(CallbackInfo ci) {
-        RayMeshes.reset();
+        MeshCapture.reset();
     }
 }

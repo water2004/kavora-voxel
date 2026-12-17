@@ -13,7 +13,8 @@ public final class SceneStream {
         return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
     }
 
-    ByteBuffer append(int bytes) {
+    /** Complete the write before calling append again. Growth replaces the storage. */
+    public ByteBuffer append(int bytes) {
         int end = Math.addExact(data.position(),bytes);
         if (end>data.capacity()) {
             int capacity = (int)Math.min(Integer.MAX_VALUE,Math.max(end,2L*data.capacity()));
@@ -24,7 +25,7 @@ public final class SceneStream {
         return slice;
     }
 
-    void reset() {
+    public void reset() {
         generation++;
         data.clear();
     }

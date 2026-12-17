@@ -1,6 +1,5 @@
 package dev.voxel.terrain;
 
-import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTracker;
@@ -15,26 +14,29 @@ public final class MeshCapture implements AutoCloseable {
     private static volatile boolean attributes;
     private static long captureSince=Long.MIN_VALUE;
     private ClientLevel level;
-    private boolean rays;
+    private static TerrainGeometry consumer;
 
     public static boolean attributes() { return attributes; }
+    public static boolean active() { return consumer!=null; }
+    public static void upload(ChunkBuildOutput mesh) { if (consumer!=null) consumer.upload(mesh); }
+    public static void remove(int x,int y,int z) { if (consumer!=null) consumer.remove(x,y,z); }
+    public static void reset() { if (consumer!=null) consumer.reset(); }
 
-    public void update(ClientLevel current, boolean materials, boolean geometry, boolean replaced) {
-        // Ray meshes also consume material IDs from the compact vertex stream.
-        boolean packed = materials || geometry;
-        boolean layoutChange = packed != attributes || (packed && replaced);
-        boolean worldChange = current != level;
-        boolean refresh = geometry != rays || (geometry && replaced);
+    public void update(ClientLevel current,boolean materials,TerrainGeometry geometry,boolean replaced) {
+        boolean layoutChange=materials!=attributes || (materials && replaced);
+        boolean worldChange=current!=level;
+        boolean refresh=geometry!=consumer || (geometry!=null && geometry.refreshing());
         if (!layoutChange && !worldChange && !refresh) return;
 
-        attributes = packed;
-        level = current;
-        rays = geometry;
-        if (worldChange || refresh) RayMeshes.capture(geometry);
-        if (worldChange || !packed) captureSince=Long.MIN_VALUE;
-        if (worldChange || current==null || !packed || !(layoutChange || geometry && refresh)) return;
+        attributes=materials;
+        level=current;
+        if (consumer!=geometry) reset();
+        consumer=geometry;
+        if (worldChange || refresh || layoutChange) reset();
+        boolean consuming=materials || consumer!=null;
+        if (worldChange || !consuming) captureSince=Long.MIN_VALUE;
+        if (worldChange || current==null || !consuming || !(layoutChange || consumer!=null && refresh)) return;
 
-        // A new ray consumer also needs uploads when the vertex data is unchanged.
         // Queue replacements through the ordinary rebuild budget, never drop the
         // visible meshes or recreate the entire renderer on a pack switch.
         var renderer=SodiumWorldRenderer.instanceNullable();
@@ -61,8 +63,9 @@ public final class MeshCapture implements AutoCloseable {
 
     @Override public void close() {
         level = null;
-        attributes = rays = false;
+        attributes = false;
         captureSince=Long.MIN_VALUE;
-        RayMeshes.capture(false);
+        reset();
+        consumer=null;
     }
 }

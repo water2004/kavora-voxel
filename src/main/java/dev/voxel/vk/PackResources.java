@@ -41,8 +41,9 @@ final class PackResources implements AutoCloseable {
     private StorageImage surface, depth, output;
     private long bytes;
 
-    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,dev.voxel.world.WorldInputs world) {
-        buffers=new GraphBuffers(plan,profile,encoder,world);
+    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,dev.voxel.world.WorldInputs world,
+                  dev.voxel.world.SceneStream changes) {
+        buffers=new GraphBuffers(plan,profile,encoder,world,changes);
         this.plan=plan;
         spec=plan.spec;
         for (var t:plan.targets) targets.add(new Target(t));

@@ -75,7 +75,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         if (frames != null) frames.startFrame();
         enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
         pack.beginFrame(enabled);
-        meshes.update(Minecraft.getInstance().level, enabled && pack.terrainMaterials(), enabled && pack.rayGeometry(), replaced);
+        meshes.update(Minecraft.getInstance().level, enabled && pack.terrainMaterials(), enabled ? pack.terrainGeometry() : null, replaced);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {

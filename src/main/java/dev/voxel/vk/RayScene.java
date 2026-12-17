@@ -1,8 +1,8 @@
 package dev.voxel.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
-import dev.voxel.vk.RayMeshes.Mesh;
-import dev.voxel.vk.RayMeshes.Section;
+import dev.voxel.terrain.TerrainGeometry;
+import dev.voxel.terrain.TerrainGeometry.Section;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -21,22 +21,41 @@ final class RayScene implements AutoCloseable {
     private static final int TRACE = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     private final DeviceProfile profile;
     private final RayMemory memory;
-    private final LinkedHashMap<Section, RayMemory.Tree> sections = new LinkedHashMap<>();
+    private record Resident(RayMemory.Tree tree,int opaque,int candidates) {}
+    private final LinkedHashMap<Section, Resident> sections = new LinkedHashMap<>();
+    private final LinkedHashMap<Section, TerrainTriangles> pending = new LinkedHashMap<>();
+    private final TerrainGeometry geometry;
+    private final TrianglePlan policy;
+    private final TrianglePlan.Intersection[][] groups;
     private RayMemory.Tree top;
     private RayMemory.Buffer instances;
-    private long generation = RayMeshes.generation;
+    private int generation;
     private long tableBytes;
     private int builds;
     private long triangles;
 
-    RayScene(DeviceProfile profile, VulkanCommandEncoder encoder) {
+    RayScene(DeviceProfile profile,VulkanCommandEncoder encoder,TerrainGeometry geometry,TrianglePlan policy) {
+        this.geometry=geometry;
+        generation=geometry.generation();
+        this.policy=policy;
+        groups=policy.compile();
         this.profile = profile;
-        var backend = profile.backend;
         memory = new RayMemory(profile, encoder);
     }
 
     long bytes() { return memory.live; }
-    boolean expired() { return generation != RayMeshes.generation; }
+    boolean expired() { return generation!=geometry.generation(); }
+
+    // Keep the last replacement even if the graph defers the acceleration
+    // pass. Other consumers can immediately publish their own deltas.
+    void collect() {
+        if (expired()) close();
+        for (var entry:geometry.pending().entrySet()) {
+            var mesh=entry.getValue();
+            var triangles=mesh==null ? null : new TerrainTriangles(mesh,policy,groups);
+            pending.put(entry.getKey(),triangles==null || triangles.count()==0 ? null : triangles);
+        }
+    }
 
     private static void triangles(VkAccelerationStructureGeometryKHR g, long vertices, int quads, boolean solid) {
         g.sType$Default().geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
@@ -58,13 +77,13 @@ final class RayScene implements AutoCloseable {
             var copy = VkBufferCopy.calloc(1, s);
             long cursor = 0, scratchBytes = 0;
             int i = 0;
-            for (var entry : RayMeshes.pending.entrySet()) {
-                Mesh mesh = entry.getValue();
+            for (var entry : pending.entrySet()) {
+                var mesh = entry.getValue();
                 if (mesh == null) continue;
                 if (mesh.count() * 2L > memory.maxPrimitives)
                     throw new IllegalStateException("Section exceeds maxPrimitiveCount");
                 mesh.vertices(input.view(cursor, mesh.vertexBytes()));
-                int opaque = mesh.solid(), alpha = mesh.count() - opaque;
+                int opaque = mesh.opaque(), alpha = mesh.count() - opaque;
                 int n = opaque > 0 && alpha > 0 ? 2 : 1;
                 int[] counts = new int[n];
                 if (opaque > 0) {
@@ -81,15 +100,15 @@ final class RayScene implements AutoCloseable {
                 var job = jobs.get(i).sType$Default().type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
                         .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).flags(TRACE)
                         .geometryCount(n).pGeometries(VkAccelerationStructureGeometryKHR.create(shapes.address(2*i), n));
-                var tree = memory.new Tree(job, counts, mesh.opticalBytes());
-                sections.put(entry.getKey(), tree);
+                var tree = memory.new Tree(job, counts, mesh.payloadBytes());
+                sections.put(entry.getKey(), new Resident(tree,opaque,alpha));
                 job.scratchData().deviceAddress(scratchBytes);
                 scratchBytes += tree.scratch;
-                if (alpha > 0) {
-                    input.view(cursor, mesh.opticalBytes()).asIntBuffer().put(mesh.optics(), 0, alpha * 5);
-                    copy.srcOffset(cursor).dstOffset(tree.tail).size(mesh.opticalBytes());
+                if (mesh.payloadBytes()>0) {
+                    mesh.payload(input.view(cursor,mesh.payloadBytes()));
+                    copy.srcOffset(cursor).dstOffset(tree.tail).size(mesh.payloadBytes());
                     vkCmdCopyBuffer(cmd, input.handle, tree.storage.handle, copy);
-                    cursor += mesh.opticalBytes();
+                    cursor += mesh.payloadBytes();
                 }
                 builds++;
                 triangles += mesh.count() * 2L;
@@ -134,13 +153,14 @@ final class RayScene implements AutoCloseable {
         var used = new java.util.BitSet(capacity);
         for (var entry : sections.entrySet()) {
             var key = entry.getKey();
-            var tree = entry.getValue();
+            var resident = entry.getValue();
+            var tree = resident.tree;
             int slot = hash(key) & (capacity-1);
             while (used.get(slot)) slot = (slot+1) & (capacity-1);
             used.set(slot);
             table.position(HEADER_BYTES + SLOT_BYTES*slot);
             table.putInt(key.x()).putInt(key.y()).putInt(key.z()).putInt(1);
-            table.putLong(tree.storage.address + tree.tail);
+            table.putLong(tree.storage.address + tree.tail).putInt(resident.opaque).putInt(resident.candidates);
             int x = (key.x()-anchor.x())*16, y = (key.y()-anchor.y())*16, z = (key.z()-anchor.z())*16;
             extent = Math.max(extent, Math.max(Math.max(Math.abs(x), Math.abs(y)), Math.abs(z)));
             var instance = records.get(index++);
@@ -177,19 +197,19 @@ final class RayScene implements AutoCloseable {
 
     private void update(VkCommandBuffer cmd) {
         if (expired()) close();
-        if (RayMeshes.pending.isEmpty()) return;
+        if (pending.isEmpty()) return;
         long bytes = 0;
         int count = 0;
         boolean changed = false;
-        for (var entry : RayMeshes.pending.entrySet()) {
+        for (var entry : pending.entrySet()) {
             var old = sections.remove(entry.getKey());
             if (old != null) {
-                old.close();
+                old.tree.close();
                 changed = true;
             }
             var mesh = entry.getValue();
             if (mesh == null) continue;
-            bytes += mesh.vertexBytes() + mesh.opticalBytes();
+            bytes += mesh.vertexBytes() + mesh.payloadBytes();
             count++;
         }
         if (count > 0 || changed) {
@@ -203,7 +223,7 @@ final class RayScene implements AutoCloseable {
             }
             rebuildTop(cmd);
         }
-        RayMeshes.pending.clear();
+        pending.clear();
     }
 
     boolean bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer descriptors, PackSpec spec) {
@@ -221,7 +241,6 @@ final class RayScene implements AutoCloseable {
         } catch (RuntimeException e) {
             profile.disableRays(e);
             close();
-            RayMeshes.reset();
             return false;
         }
     }
@@ -234,12 +253,13 @@ final class RayScene implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (builds > 0) LOG.info("KHR shadows retired {} resident BLAS, {} builds, {} submitted triangles, {} MiB resident",
+        if (builds > 0) LOG.info("KHR scene retired {} resident BLAS, {} builds, {} submitted triangles, {} MiB resident",
                 sections.size(), builds, triangles, memory.live >> 20);
         releaseTop();
-        for (var tree : sections.values()) tree.close();
+        for (var resident : sections.values()) resident.tree.close();
+        pending.clear();
         sections.clear();
-        generation = RayMeshes.generation;
+        generation = geometry.generation();
         builds = 0;
         triangles = 0;
     }

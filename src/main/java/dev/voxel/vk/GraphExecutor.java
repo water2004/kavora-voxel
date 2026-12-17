@@ -2,6 +2,7 @@ package dev.voxel.vk;
 
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.world.WorldInputs;
+import dev.voxel.terrain.TerrainGeometry;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.terrain.SceneCapture.Layers;
 
@@ -49,10 +50,12 @@ public final class GraphExecutor implements AutoCloseable {
     private long worldBuffer, worldAllocation, allocatedBytes;
     private long heldBuffer, heldAllocation, heldCapacity;
     private GpuProfile profile;
+    private final TerrainGeometry geometry;
     private RayScene rayScene;
     private boolean closed, fresh=true, distantDirty;
 
-    public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,boolean horizon,PipelineJob preparation) throws IOException {
+    public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,TerrainGeometry geometry,boolean horizon,PipelineJob preparation) throws IOException {
+        this.geometry=geometry;
         this.plan=plan;
         spec=plan.spec;
         capabilities=preparation.profile;
@@ -68,7 +71,7 @@ public final class GraphExecutor implements AutoCloseable {
         batch=ready.batch();
         surfaces=ready.terrain();
         mappedSurfaces=ready.lab();
-        resources=new PackResources(plan,capabilities,encoder,worldInputs);
+        resources=new PackResources(plan,capabilities,encoder,worldInputs,geometry.changes);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
             if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
@@ -112,9 +115,13 @@ public final class GraphExecutor implements AutoCloseable {
         if (profile != null) profile.late(boundary.ordinal());
     }
 
+    private boolean trace() {
+        return spec.triangles!=null && plan.vars.get("trace")!=0 && DeviceProfile.raysAvailable();
+    }
+
     public void beginFrame() {
         // A world can close without another lighting dispatch.
-        if (rayScene != null && (!RayMeshes.enabled() || rayScene.expired())) {
+        if (rayScene != null && (!trace() || rayScene.expired())) {
             rayScene.close();
             rayScene = null;
         }
@@ -266,6 +273,11 @@ public final class GraphExecutor implements AutoCloseable {
             fresh |= resources.resize(cmd,stack,reconstruct,raster);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
+            geometry.prepare();
+            if (trace()) {
+                if (rayScene==null) rayScene=new RayScene(capabilities,encoder,geometry,spec.triangles);
+                rayScene.collect();
+            }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
             var sets=bindings(stack,inputs,target,layers,uniforms);
             if (spec.reads(Input.lights)) {
@@ -297,10 +309,7 @@ public final class GraphExecutor implements AutoCloseable {
                 }
                 switch(pass.kind) {
                     case acceleration -> {
-                        if (RayMeshes.enabled()) {
-                            if (rayScene==null) rayScene=new RayScene(capabilities,encoder);
-                            plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec));
-                        }
+                        if (rayScene!=null && trace()) plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec));
                     }
                     case raster -> resources.draw(raster,cmd,sets,target.width,target.height,instances);
                     case batch -> active.workspace.run(cmd,stack,sets);
@@ -324,6 +333,7 @@ public final class GraphExecutor implements AutoCloseable {
             encoder.execute(cmd);
             fresh=distantDirty=false;
             resources.publish();
+            geometry.publish();
             return true;
         }
     }

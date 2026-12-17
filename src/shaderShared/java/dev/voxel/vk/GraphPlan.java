@@ -29,7 +29,7 @@ public final class GraphPlan {
         this.spec=spec;
         for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
-                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch worldGeneration worldPages stateCount geometryWords changedSections terrainEpoch matrix rays").split(" "))
+                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch worldGeneration worldPages stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         vars.set("worldPages",spec.sections==null ? 0 : spec.sections.pages());
         for(var option:spec.controls.options) {

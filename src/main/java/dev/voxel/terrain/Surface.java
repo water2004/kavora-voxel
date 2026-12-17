@@ -55,11 +55,6 @@ public final class Surface {
         return rule==null ? 0 : rule.group();
     }
 
-    public static boolean casts(int tag) {
-        for (int value:current.translucentCasters) if (value==tag) return true;
-        return false;
-    }
-
     private static Rule spriteRule(SceneSpec.Surfaces rules,Identifier id) {
         if (!id.getPath().startsWith("block/")) return null;
         String name=id.getPath().substring(6);

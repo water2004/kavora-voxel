@@ -43,6 +43,7 @@ public final class PackRenderer implements PackAdapter {
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
+    private final dev.voxel.terrain.TerrainGeometry geometry;
     private final java.util.List<Sample> samples;
     private final boolean capture,useDistant;
     private final FrameUniforms uniforms;
@@ -57,6 +58,7 @@ public final class PackRenderer implements PackAdapter {
         samples=spec==null?java.util.List.of():java.util.Arrays.stream(spec.jitter)
                 .map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=spec==null?null:new WorldInputs(spec);
+        geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges));
         capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
         uniforms=plan==null?null:new FrameUniforms(plan);
@@ -89,7 +91,9 @@ public final class PackRenderer implements PackAdapter {
 
     @Override public boolean installed() { return spec!=null; }
     @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
-    @Override public boolean rayGeometry() { return capturingMeshes && !disabled; }
+    @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
+        return !disabled && (geometry.changes!=null || capturingMeshes) ? geometry : null;
+    }
     @Override public java.util.List<Sample> jitter() { return samples; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
     @Override public void openOptions(Screen parent) {
@@ -186,9 +190,12 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("daylight",skybox==Skybox.OVERWORLD);
         plan.vars.set("nether",skybox==Skybox.NONE);
         plan.vars.set("end",skybox==Skybox.END);
-        boolean trace=enabled && DeviceProfile.raysAvailable() && plan.trace.test();
+        boolean trace=enabled && spec.reads(Input.acceleration) && DeviceProfile.raysAvailable() && plan.trace.test();
         plan.vars.set("trace",trace);
-        if (trace!=capturingMeshes) history=false;
+        if (trace!=capturingMeshes) {
+            history=false;
+            if (trace) geometry.requestRefresh();
+        }
         capturingMeshes=trace;
         if (enabled && compute == null && level != null) {
             var device = RenderSystem.getDevice();
@@ -198,7 +205,7 @@ public final class PackRenderer implements PackAdapter {
             if (job == null || !job.done()) return;
             if (job.failed()) { disabled = true; return; }
             try {
-                compute = new GraphExecutor(plan,worldInputs,useDistant,job);
+                compute = new GraphExecutor(plan,worldInputs,geometry,useDistant,job);
                 preparing = null;
                 LOG.info("Shader pack {} initialized on {}", spec.id,device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {
@@ -359,6 +366,9 @@ public final class PackRenderer implements PackAdapter {
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
         vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
+        vars.set("meshGeneration",geometry.generation());
+        vars.set("meshChanges",geometry.count());
+        vars.set("meshQuads",geometry.quads());
         vars.set("worldGeneration",worldInputs.generation());
         vars.set("stateCount",world==null?0:world.stateCount());
         vars.set("geometryWords",worldInputs.geometry==null?0:worldInputs.geometry.bytes()/4);

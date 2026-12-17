@@ -29,7 +29,7 @@ public interface PackAdapter extends AutoCloseable {
     default Exports exports() { return Exports.COLOR; }
     /** Inputs requested by the current graph, independent of camera visibility. */
     default boolean terrainMaterials() { return false; }
-    default boolean rayGeometry() { return false; }
+    default dev.voxel.terrain.TerrainGeometry terrainGeometry() { return null; }
     void openOptions(Screen parent);
     default net.minecraft.network.chat.Component stage(String name) {
         return net.minecraft.network.chat.Component.translatableWithFallback("kv.stage."+name,name);

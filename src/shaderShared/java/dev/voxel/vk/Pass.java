@@ -14,6 +14,7 @@ final class Pass {
     String when = "1", checkpoint = "0";
     String[] changes;
     boolean once;
+    TrianglePlan triangles;
     String workspace;
     Map<String,String> store = Map.of();
     transient int index;

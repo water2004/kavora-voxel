@@ -33,7 +33,15 @@
     }
   },
   {"name": "thermal", "shader": "lighting/thermal.comp", "when": "nether&&(fresh||bricksChanged)", "groups": ["5", "2", "40"]},
-  {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration"},
+  {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration",
+   "triangles": {
+     "ranges": [
+       {"layer": "solid", "mode": "opaque"},
+       {"layer": "cutout", "mode": "candidate"},
+       {"layer": "translucent", "tags": [4,5,6], "mode": "candidate"}
+     ],
+     "payload": "candidates", "attributes": ["uv"]
+   }},
   {"name": "shadow", "shader": "shadow/shadow.comp", "when": "!nether", "groups": ["sw/8", "sh/8"]},
   {"name": "sun_clear", "shader": "shadow/sun_clear.comp", "when": "daylight&&horizon&&!rays", "groups": ["sw/64", "sh/32"], "changes": ["terrainEpoch", "lightAngle", "glass_tint", "absorption"]},
   {"name": "sun_request", "shader": "shadow/sun_request.comp", "when": "daylight&&horizon&&!rays"},

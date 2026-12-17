@@ -23,17 +23,13 @@ vec3 outsideBeam(vec3 p,vec3 L) {
     return vec3(1.);
 }
 
-vec2 shadowUV(uint raw) {
-    return vec2((uvec2(raw)>>uvec2(0,16))&32767u)/32768.;
-}
-
 // RGB is direct transmittance, W is the blocker range in metres.
 // Traversal order is unspecified. Take the closest committed opaque hit
 // or, on a transmitted path, the first attenuating layer along the ray.
 vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
     vec3 origin=p+vec3(viewOrigin.xyz-rays.anchor.xyz);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query,casters,gl_RayFlagsNoneEXT,255u,
+    rayQueryInitializeEXT(query,rayScene,gl_RayFlagsNoneEXT,255u,
                           origin,0.,L,distanceLimit);
     vec3 tr=vec3(1.);
     float layer=1e30;
@@ -42,9 +38,8 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
         // primitive index is relative to its geometry, two per Sodium quad.
         uint triangle=rayQueryGetIntersectionPrimitiveIndexEXT(query,false);
         uint index=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false);
-        ShadowFaces faces=rays.slots[index].faces;
-        uint at=(triangle>>1)*5u;
-        uint material=faces.words[at+4u];
+        RayFace face=rayFace(index,rayQueryGetIntersectionGeometryIndexEXT(query,false),triangle);
+        uint material=rayTag(face);
         // A closed leaf block or tinted pane has two exterior faces.
         // Count transmission once. Crossed plants remain two sided.
         if ((material==2u || (material>=4u && material<=6u)) &&
@@ -63,10 +58,7 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
                 continue;
             }
         }
-        uint i=at+2u*(triangle&1u);
-        vec2 b=rayQueryGetIntersectionBarycentricsEXT(query,false);
-        vec2 uv=shadowUV(faces.words[i])*(1.-b.x-b.y)+shadowUV(faces.words[i+1u])*b.x
-               +shadowUV(faces.words[at+((i-at+2u)&3u)])*b.y;
+        vec2 uv=rayUv(face,rayQueryGetIntersectionBarycentricsEXT(query,false));
         vec4 texel=textureLod(blockAtlas,uv,0.);
         if (material>=4u && material<=6u) {
             layer=min(layer,rayQueryGetIntersectionTEXT(query,false));

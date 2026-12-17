@@ -11,7 +11,7 @@ public final class SceneSpec {
     public record Rule(String[] select,int value,int group) {}
     public static final class Surfaces {
         public Rule[] blocks={}, materials={}, sprites={};
-        public int[] keepBlock={}, translucentCasters={};
+        public int[] keepBlock={};
         public int defaultValue;
 
         private static int tag(int value) throws IOException {
@@ -23,7 +23,6 @@ public final class SceneSpec {
         void validate() throws IOException {
             tag(defaultValue);
             for (int value:keepBlock) tag(value);
-            for (int value:translucentCasters) tag(value);
             for (Rule[] table:java.util.List.of(blocks,materials,sprites)) for (var r:table) {
                 tag(r.value);
                 if ((r.group&~3)!=0 || r.select.length==0) throw new IOException("Invalid face group or selector");

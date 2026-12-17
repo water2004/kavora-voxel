@@ -45,13 +45,14 @@ final class GraphBuffers implements AutoCloseable {
     private final long limit;
     private long bytes;
 
-    GraphBuffers(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,WorldInputs world) {
+    GraphBuffers(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,WorldInputs world,SceneStream changes) {
         this.profile=profile;
         this.encoder=encoder;
         limit=Math.min(profile.storageRange,profile.allocationLimit)&~3L;
         for (var b:plan.spec.data.buffers) {
             if (b.file()==null) slots.add(new Slot(plan.spec.slot(b.binding()),plan.vars.compile(b.bytes()),null));
         }
+        if (changes!=null) slots.add(new Slot(plan.spec.slot(Input.meshChanges),null,changes));
         if (world.states!=null) slots.add(new Slot(plan.spec.slot(Input.states),null,world.states));
         if (world.geometry!=null) slots.add(new Slot(plan.spec.slot(Input.geometryData),null,world.geometry));
     }

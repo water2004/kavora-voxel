@@ -30,6 +30,15 @@ final class ShaderSources {
             header.append("#define KV_PAGE_COUNT ").append(size.pages()).append('\n');
         }
         if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
+        if (spec.triangles!=null && spec.triangles.payload()!=TrianglePlan.Payload.none) {
+            define(header,"KV_RAY_","stride",spec.triangles.stride());
+            define(header,"KV_RAY_","all",spec.triangles.payload()==TrianglePlan.Payload.all?1:0);
+            int offset=1;
+            for (var field:spec.triangles.attributes()) {
+                define(header,"KV_RAY_",field.name(),offset);
+                offset+=field.words;
+            }
+        }
         var materials=spec.materials;
         if (!materials.defaults.isEmpty()) {
             define(header,"KV_","attributeCount",materials.defaults.size());
