@@ -7,7 +7,6 @@ import dev.voxel.mixin.TextureRegistryAccess;
 import dev.voxel.mixin.TextureViewAccess;
 import java.util.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType.Texture;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.ReloadableTexture;
@@ -25,16 +24,11 @@ final class ActorMaterials implements AutoCloseable {
     private final Set<GpuTextureView> pending = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<LabAtlas> atlases = new ArrayList<>();
 
-    Inputs select(PreparedRenderType type, LabAtlas blocks) {
+    Inputs select(GpuTextureView view, LabAtlas blocks) {
         if (!LabMipmaps.ENABLED) return DISABLED;
-        for (var texture : type.textures()) {
-            if (!texture.name().equals("Sampler0")) continue;
-            var view = texture.textureView();
-            Inputs inputs = loaded.get(view);
-            if (inputs==null) pending.add(view);
-            else if (inputs!=CLEAR) return inputs;
-            break;
-        }
+        Inputs inputs = loaded.get(view);
+        if (inputs == null) pending.add(view);
+        else if (inputs != CLEAR) return inputs;
         return blocks.index==null ? DISABLED : CLEAR;
     }
 

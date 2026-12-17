@@ -59,21 +59,6 @@ public final class ActorPass {
         return RenderTypes.entityCutout(texture);
     }
 
-    private boolean isSkin(PreparedRenderType type) {
-        if (type.pipeline() != RenderPipelines.ENTITY_CUTOUT || skins.isEmpty()) return false;
-        for (var texture : type.textures())
-            if (texture.name().equals("Sampler0")) return skins.contains(texture.textureView());
-        return false;
-    }
-
-    public static boolean eligible(RenderPipeline source) {
-        return source == RenderPipelines.ENTITY_SOLID || source == RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD
-                || source == RenderPipelines.ENTITY_CUTOUT || source == RenderPipelines.ENTITY_CUTOUT_CULL
-                || source == RenderPipelines.ENTITY_CUTOUT_Z_OFFSET || source == RenderPipelines.ARMOR_CUTOUT_NO_CULL
-                || source == RenderPipelines.ITEM_CUTOUT || source == RenderPipelines.SOLID_BLOCK
-                || source == RenderPipelines.CUTOUT_BLOCK || source == RenderPipelines.BANNER_PATTERN;
-    }
-
     static boolean blended(RenderPipeline source) {
         return source.getColorTargetStates().getFirst().blendFunction().isPresent();
     }
@@ -149,10 +134,12 @@ public final class ActorPass {
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass) return hands.apply(type, pass);
-        if (!eligible(type.pipeline()) || type.scissorState().enabled()) return type;
-        var lab=SceneCapture.INSTANCE.terrain.actorMaterial(type);
+        if (!DrawInputs.surface(type.pipeline())) return type;
+        var texture = DrawInputs.base(type);
+        if (texture == null) return type;
+        var lab = SceneCapture.INSTANCE.terrain.actorMaterial(texture);
         Variant pair;
-        if (isSkin(type)) {
+        if (type.pipeline() == RenderPipelines.ENTITY_CUTOUT && skins.contains(texture)) {
             pair = skinPipelines.computeIfAbsent(lab.mode(), k -> variants(type.pipeline(),lab,true));
             var outer = layerPipelines.computeIfAbsent(lab.mode(), k ->
                     variant(RenderPipelines.ENTITY_TRANSLUCENT,false,false,lab,true));

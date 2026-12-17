@@ -66,7 +66,7 @@ public final class ActorMotion {
 
     public void associate(Submit<?> submit) {
         if (!active || owner == null || submit.renderType().format() != DefaultVertexFormat.ENTITY
-                || !ActorPass.eligible(submit.renderType().pipeline())
+                || !DrawInputs.surface(submit.renderType().pipeline())
                 || ActorPass.blended(submit.renderType().pipeline())) return;
         Layer layer = new Layer(owner, submit.model(), submit.renderType());
         owners.put(submit, new Key(layer, counts.merge(layer, 1, Integer::sum)));

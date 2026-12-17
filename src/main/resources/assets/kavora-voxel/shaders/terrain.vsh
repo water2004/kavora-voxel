@@ -9,7 +9,6 @@ layout(push_constant) uniform Region {
     uint regionIndex;
 };
 uniform isamplerBuffer u_SectionTimeInfo;
-uniform sampler2D u_LightTex;
 
 layout(location=0) out vec3 position;
 layout(location=1) out vec2 atlasUV;
@@ -27,7 +26,7 @@ void main() {
     gl_Position = u_ProjectionMatrix * (u_ModelViewMatrix * vec4(position, 1.));
     atlasUV = _vert_tex_diffuse_coord + u_TexCoordShrink * _vert_tex_diffuse_coord_bias;
     illumination = clamp((_vert_tex_light_coord * 256. - 8.) / 240., 0., 1.);
-    tint = _vert_color * texelFetch(u_LightTex, ivec2(0), 0);
+    tint = _vert_color;
     uint encoded = (a_Position.x >> 30u) | ((a_Position.y >> 30u) << 2u);
     bakedShade = 1.-float(encoded)*.05;
     tint.rgb = min(vec3(1.),tint.rgb/bakedShade);

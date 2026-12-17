@@ -122,8 +122,8 @@ public final class Terrain implements AutoCloseable {
         }
     }
 
-    ActorMaterials.Inputs actorMaterial(net.minecraft.client.renderer.rendertype.PreparedRenderType type) {
-        return actors.select(type,materials);
+    ActorMaterials.Inputs actorMaterial(GpuTextureView base) {
+        return actors.select(base, materials);
     }
 
     private void releaseLab() {

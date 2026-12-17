@@ -7,7 +7,6 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.resources.Identifier;
 
@@ -44,9 +43,7 @@ public final class HandPass {
     PreparedRenderType apply(PreparedRenderType type, RenderPass pass) {
         if (pass != rendering) return type;
         var p = type.pipeline();
-        if (p != RenderPipelines.ITEM_CUTOUT && p != RenderPipelines.ITEM_TRANSLUCENT &&
-                p != RenderPipelines.ENTITY_CUTOUT && p != RenderPipelines.ENTITY_CUTOUT_CULL &&
-                p != RenderPipelines.ENTITY_SOLID && p != RenderPipelines.ENTITY_TRANSLUCENT) return type;
+        if (!DrawInputs.hand(p) || DrawInputs.base(type) == null) return type;
         pass.setUniform("HeldLights", uniforms);
         return new PreparedRenderType(type.name(), variants.computeIfAbsent(p, HandPass::variant), null,
                 type.dynamicTransforms(), type.scissorState(), type.textures());
