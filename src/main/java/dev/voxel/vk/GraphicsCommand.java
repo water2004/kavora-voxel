@@ -153,18 +153,6 @@ final class GraphicsCommand implements PipelineCommand {
         return handle.get(0);
     }
 
-    private static void sync(VkCommandBuffer cmd,MemoryStack s) {
-        int stages=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_VERTEX_INPUT_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_VERTEX_SHADER_BIT|
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|
-                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        int writes=VK_ACCESS_TRANSFER_WRITE_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|
-                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        var edge=VkMemoryBarrier.calloc(1,s).sType$Default().srcAccessMask(writes)
-                .dstAccessMask(writes|VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|
-                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
-        vkCmdPipelineBarrier(cmd,stages,stages,0,edge,null,null);
-    }
-
     public void record(VkCommandBuffer cmd,MemoryStack s,GraphPlan.Operation op,PackResources resources) {
         var rect=VkRect2D.calloc(1,s);
         var colors=VkRenderingAttachmentInfo.calloc(state.colors.length,s);
@@ -197,7 +185,6 @@ final class GraphicsCommand implements PipelineCommand {
             }
         }
         if (colors.hasRemaining()) info.pColorAttachments(colors);
-        sync(cmd,s);
         boolean hasVertices=op.count(0)>0 && op.count(1)>0;
         if (hasVertices && streamSlots.length>0) {
             var buffers=s.mallocLong(streamSlots.length);
@@ -216,6 +203,5 @@ final class GraphicsCommand implements PipelineCommand {
         vkCmdSetScissor(cmd,0,rect);
         if (hasVertices) vkCmdDraw(cmd,op.count(0),op.count(1),0,0);
         vkCmdEndRenderingKHR(cmd);
-        sync(cmd,s);
     }
 }

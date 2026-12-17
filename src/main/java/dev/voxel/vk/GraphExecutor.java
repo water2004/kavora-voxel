@@ -294,20 +294,16 @@ public final class GraphExecutor implements AutoCloseable {
                 uploadHeld(cmd,stack,sets.get(spec.slot(Input.lights)),mobile);
             }
             if (matrix) for (var space:spaces.values()) if (space.clear.test()) space.workspace.clearHeader(cmd);
-            var edge=VkMemoryBarrier.calloc(1,stack).sType$Default();
-            edge.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
-            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_VERTEX_SHADER_BIT|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,edge,null,null);
+            // Uploads and graph programs can feed vertex, attachment, sampled,
+            // storage and indirect consumers. The graph has no declared read/write
+            // sets yet, so order consecutive producers with RenderPearl's sync2
+            // dependency. A skipped operation contributes no new writes.
+            VulkanCommandEncoder.memoryBarrier(cmd,stack);
             if (profile!=null) profile.mark(cmd,2);
-            edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
             Space active=null;
             for(var op:plan.operations) {
                 var pass=op.pass;
-                if (pass.index>0) {
-                    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                            0,edge,null,null);
-                    if (profile!=null) profile.mark(cmd,2+pass.index);
-                }
+                if (pass.index>0 && profile!=null) profile.mark(cmd,2+pass.index);
                 cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
                 boolean scheduled=op.scheduled(available);
@@ -316,6 +312,7 @@ public final class GraphExecutor implements AutoCloseable {
                 if (pass.kind==Pass.Kind.acceleration) {
                     if (available && op.when.test() && rayScene!=null && trace()) {
                         plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec,scheduled));
+                        VulkanCommandEncoder.memoryBarrier(cmd,stack);
                         if (scheduled) op.completed();
                     }
                     continue;
@@ -335,6 +332,7 @@ public final class GraphExecutor implements AutoCloseable {
                     }
                     case program -> kernels.run(encoder,cmd,op,sets,resources);
                 }
+                VulkanCommandEncoder.memoryBarrier(cmd,stack);
                 op.completed();
             }
             if (profile!=null) profile.mark(cmd,plan.operations.length+2);
