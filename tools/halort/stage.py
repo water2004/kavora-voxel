@@ -69,7 +69,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     replace(java, "private GpuProfile profile;", "private GpuProfile profile;\n    private HaloProbe halo;")
     replace(java, "releaseImages();\n        int hdr", "releaseImages();\n        halo = new HaloProbe(device,s,w,h);\n        int hdr")
     replace(java, "int bytes = copyWorld(cmd, stack);", "halo.begin(cmd,stack);\n            int bytes = copyWorld(cmd, stack);")
-    replace(java, "kernels.descriptors(s,CloudPipelines.ARENA+1);", "kernels.descriptors(s,101);\n        halo.bind(sets.get(100),s);")
+    replace(java, "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);", "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);\n        halo.bind(sets.get(100),s);")
     replace(java, "private void releaseImages() {", """private void releaseImages() {
         if (halo != null) halo.release(encoder);
         halo = null;""")
@@ -95,7 +95,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                 target += weight*vec4(higher,firstOrder,1.,t);
                 accum += dtau;
                 if (accum > 20.)""")
-            replace(SHADERS / "cloud_features.comp", '#include "cloud_ray.glsl"',
+            replace(SHADERS / "volume/cloud_features.comp", '#include "cloud_ray.glsl"',
                     'vec4 target;\n#include "cloud_ray.glsl"')
         if mode == "pt":
             shutil.copy2(HERE / "pt_field.comp", SHADERS)
@@ -104,7 +104,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                 src = f"#define PT_GROUP\n#define PT_STRIPES {stripes}\n" + src
             (SHADERS / "pt_trace.comp").write_text(
                 f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
-            replace(java, "kernels.descriptors(s,101);",
+            replace(java, "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);",
                     "kernels.descriptors(s,104);\n        halo.bindPhase(sets.get(103),s);")
             replace(java, "halo = new HaloProbe(device,s,w,h);", """halo = new HaloProbe(device,s,w,h);
         create(cmd, s, 101, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
@@ -137,7 +137,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                     case VOLUME -> {""")
         return
 
-    replace(SHADERS / "volume.comp", '#include "sky.glsl"',
+    replace(SHADERS / "volume/volume.comp", '#include "sky.glsl"',
             (HERE / "replay.glsl").read_text(encoding="utf8") + '\n#include "sky.glsl"')
     if mode in ("replay", "fitted", "reference"):
         replace(SHADERS / "sky.glsl", "float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);",

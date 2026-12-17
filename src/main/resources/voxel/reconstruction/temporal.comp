@@ -1,4 +1,4 @@
-#include "water_motion.glsl"
+#include "reconstruction/motion.glsl"
 
 // Compact cubic reconstruction. The four diagonal corner products are
 // small and positive. Renormalize the remaining five bilinear footprints.
@@ -43,39 +43,15 @@ void main() {
         imageStore(nextHistory,p,current);
         return;
     }
-    // History lives at unjittered output centres. Cancel the two raster
-    // sample offsets before evaluating velocity or filtering the old image.
-    float depth = texelFetch(depthTex,p,0).r;
-    vec3 pos = reconstruct(uv-jitterPixels.xy/vec2(screen),depth);
-    bool sky = current.w<0.;
-    if (!sky && current.w>=5.) pos = normalize(pos)*max(.01,current.w-5.);
-    bool actor = current.w==.5;
-    // 4 is a window, 5 + range is a remote or transmitted surface.
-    bool liquid = current.w>1.5 && current.w<4. && depth>0.;
-    vec3 before = sky ? pos : pos+deltaFar.xyz;
-    if (current.w < -1.) {
-        // Use the same temporal reconstruction as geometry, with the
-        // cloud extinction centroid and the previous advected position.
-        before = normalize(pos)*(4096./(-1.-current.w))+deltaFar.xyz;
-        before.xz -= CLOUD_WIND*timing.z;
-    } else if (sky && terrestrial && !immersed && current.w > -1.) {
-        // Track the stellar sphere even if the player stands still.
-        vec2 turn = mix(vec2(0.,1.),endFlash.yz,2.*(current.w+1.));
-        before.xy = mat2(turn.y,turn.x,-turn.x,turn.y)*before.xy;
-    }
-    bool tracked = actor && previousActorPosition(p,before);
-    float optical = 1.;
-    if (liquid && (dot(deltaFar.xyz,deltaFar.xyz)>1e-10 || timing.z>0.))
-        before.xz += opticalOffset(pos,current.w-2.,optical);
-    vec4 oldClip = previousVP * vec4(before,1.);
-    vec2 oldUV = oldClip.xy/oldClip.w*.5+.5+jitterPixels.zw/vec2(screen);
-    float velocity = length((oldUV-uv)*screen);
+    Reprojection motion = reprojectPixel(p,uv,current.w);
+    vec2 oldUV = motion.historyUV;
+    float velocity = length(motion.pixels);
     float translation = length(deltaFar.xyz);
     // Camera metres alone cannot measure the footprint of a distant rod.
     // Translation only matters through projected velocity and parallax.
     float moving = smoothstep(.035,.82,velocity);
     vec3 lo = current.rgb, hi = lo;
-    bool pureSky = sky;
+    bool pureSky = motion.sky;
     vec3 mean = vec3(0.);
     float weight = 0.;
     for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
@@ -97,18 +73,18 @@ void main() {
         return;
     }
     vec3 color = mix(current.rgb,mean/weight,.93*moving);
-    if (eyeHistory.w!=0. && oldClip.w>.0 && all(lessThan(abs(oldUV-.5),vec2(.5)))) {
+    if (eyeHistory.w!=0. && motion.inFront && all(lessThan(abs(oldUV-.5),vec2(.5)))) {
         vec3 prev = moving>.01 ? historyCubic(oldUV) : textureLod(history,oldUV,0.).rgb;
         // A rotation produces the same flow at different depths. A depth
         // discontinuity invalidates history only when parallax separates it.
-        float z = sky ? 1e4 : max(length(before),.1);
+        float z = motion.sky ? 1e4 : max(length(motion.previous),.1);
         // Classify the nearest sample. Filtering signed depth tags would
         // otherwise mix moving entities with static surfaces or the sky.
         float tag = texelFetch(history,clamp(ivec2(oldUV*screen),ivec2(0),screen-1),0).w;
         bool wasActor = tag < -1.5;
         bool wasSky = tag<0. && !wasActor;
         float prevZ = wasActor ? max(.1,-tag-2.) : wasSky ? 1e4 : max(tag,.1);
-        float depthError = sky!=wasSky ? 1. : abs(prevZ-z)/z;
+        float depthError = motion.sky!=wasSky ? 1. : abs(prevZ-z)/z;
         float focal = .5*float(screen.y)/length(inverseVP[1].xyz);
         float parallax = translation*abs(1./z-1./prevZ)*focal;
         float separated = smoothstep(.02,.09,depthError)*smoothstep(.05,.90,parallax);
@@ -118,21 +94,21 @@ void main() {
         // on the edit frame for changes in indirect and cast light.
         bool localEdit=false;
         if (eyeHistory.w<0.) {
-            ivec3 receiver=ivec3(floor(eye+pos));
-            ivec3 prior=ivec3(floor(eye+normalize(pos)*prevZ));
-            if ((!sky && editedSection(receiver)) || (!wasSky && editedSection(prior))) keep=0.;
-            localEdit=(!sky && inLocalVolume(receiver)) || (!wasSky && inLocalVolume(prior));
+            ivec3 receiver=ivec3(floor(eye+motion.position));
+            ivec3 prior=ivec3(floor(eye+normalize(motion.position)*prevZ));
+            if ((!motion.sky && editedSection(receiver)) || (!wasSky && editedSection(prior))) keep=0.;
+            localEdit=(!motion.sky && inLocalVolume(receiver)) || (!wasSky && inLocalVolume(prior));
         }
-        float response=sky ? 0. : movingChange(eye+pos);
+        float response=motion.sky ? 0. : movingChange(eye+motion.position);
         keep*=1.-response;
-        if (actor!=wasActor) keep = 0.;
-        else if (actor) keep *= (tracked ? .94 : .24)*(1.-smoothstep(.025,.12,depthError));
+        if (motion.actor!=wasActor) keep = 0.;
+        else if (motion.actor) keep *= (motion.tracked ? .94 : .24)*(1.-smoothstep(.025,.12,depthError));
 
         // Parallel subpixel edges can vanish from the entire 3x3 footprint
         // at one jitter phase. The current range is not a bound on integrated
         // coverage. Relax it for coherent opaque reprojections only.
         vec3 bounded = clamp(prev,lo,hi);
-        bool geometry = !actor && !wasActor && !liquid && (!pureSky || !wasSky);
+        bool geometry = !motion.actor && !wasActor && !motion.liquid && (!pureSky || !wasSky);
         if (localEdit) geometry=false;
         float support = geometry ? (1.-separated)/(1.+.5*velocity) : 0.;
         support*=1.-response;
@@ -140,11 +116,11 @@ void main() {
         float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
         keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);
         keep /= 1.+.86*moving*contrast*(1.-support);
-        if (liquid) {
+        if (motion.liquid) {
             float shift = translation*float(screen.y)/z;
-            keep *= optical*mix(.70,mix(.63,.24,smoothstep(5.,16.,shift)),moving);
+            keep *= motion.optical*mix(.70,mix(.63,.24,smoothstep(5.,16.,shift)),moving);
         }
         color = mix(color,bounded,keep);
     }
-    imageStore(nextHistory,p,vec4(color,sky ? -1. : actor ? -(2.+min(60000.,length(pos))) : min(60000.,length(pos))));
+    imageStore(nextHistory,p,vec4(color,motion.sky ? -1. : motion.actor ? -(2.+min(60000.,length(motion.position))) : min(60000.,length(motion.position))));
 }

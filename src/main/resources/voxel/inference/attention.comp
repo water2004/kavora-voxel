@@ -1,4 +1,4 @@
-#include "tensors.glsl"
+#include "inference/tensors.glsl"
 // One pair of heads per 8x8 workgroup. The tile only caches data.
 // Every query uses a centered 7x7 neighborhood and the learned memory,
 // even at workgroup seams. Total shared storage is 15104 bytes.

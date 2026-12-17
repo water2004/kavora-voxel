@@ -36,6 +36,7 @@ final class ComputeKernels {
     ComputeKernels(DeviceProfile profile, Path directory, ComputeKernels previous,
                    boolean prediction, java.util.function.Consumer<String> stage) throws IOException {
         this.device = profile.backend.vkDevice();
+        var shaders = new ShaderSources(directory);
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
                 if (!pass.shouldCompile(prediction, profile.rays())) continue;
@@ -43,13 +44,13 @@ final class ComputeKernels {
                 stage.accept(pass.name);
                 byte[] code;
                 if (directory == null) {
-                    if (System.getProperty("voxel.shaderRoot") != null) sources[i] = pass.load(null);
+                    if (System.getProperty("voxel.shaderRoot") != null) sources[i] = shaders.compute(pass);
                     try (var input = Pass.class.getResourceAsStream("/voxel/" + pass.name + ".spv")) {
                         if (input == null) throw new IOException("Missing compiled shader " + pass);
                         code = input.readAllBytes();
                     }
                 } else {
-                    String source = sources[i] = pass.load(directory);
+                    String source = sources[i] = shaders.compute(pass);
                     if (previous != null && source.equals(previous.sources[i])) continue;
                     code = compiler.compile(pass, source);
                 }

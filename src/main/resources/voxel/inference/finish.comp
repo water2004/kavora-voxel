@@ -1,4 +1,4 @@
-#include "tensors.glsl"
+#include "inference/tensors.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 
 // Project the latent channels to all-order directional radiance and
