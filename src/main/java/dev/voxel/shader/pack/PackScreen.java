@@ -1,82 +1,225 @@
 package dev.voxel.shader.pack;
 
+import com.mojang.blaze3d.Blaze3D;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.voxel.KavoraVoxel;
+import dev.voxel.ShaderLoadingScreen;
 import dev.voxel.settings.ShaderMenuButton;
+import dev.voxel.settings.VideoOption;
+import dev.voxel.settings.VideoSettings;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
-/** A failed or cancelled candidate never replaces the running pack. */
-final class PackScreen extends Screen {
-    private final Screen parent;
-    private final PackRenderer renderer;
-    private final PackCatalog catalog;
-    private int page;
-    private String failure;
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
-    PackScreen(Screen parent,PackRenderer renderer,PackCatalog catalog) {
+import static dev.voxel.KavoraVoxel.LOG;
+
+/** Selection is a draft. Only a successfully prepared replacement can change the live renderer. */
+final class PackScreen extends Screen {
+    private enum After { STAY, OPTIONS, EXIT }
+
+    private final Screen parent;
+    final PackRenderer renderer;
+    private final PackCatalog catalog;
+    private List<PackLibrary.Entry> entries;
+    private String selected;
+    private boolean enabled, installing, hidden;
+    private Component notice;
+    private boolean error;
+    private MenuGrid grid;
+    private Double scroll;
+    private ShaderMenuButton apply, settings;
+    ShaderSettings draft;
+
+    PackScreen(Screen parent,PackRenderer renderer) {
         super(Component.translatable("kv.packs"));
         this.parent=parent;
         this.renderer=renderer;
-        this.catalog=catalog;
+        catalog=renderer.catalog;
+        selected=catalog.selected;
+        enabled=VideoSettings.current().on(VideoOption.ENABLED);
+        draft=catalog.controls==null?null:catalog.controls.saved;
+        entries=PackLibrary.scan();
     }
 
     @Override protected void init() {
-        int x=width/2;
-        int rows=Math.max(1,(height-148)/24);
-        int pages=Math.ceilDiv(catalog.entries.size()+1,rows);
-        page=Math.clamp(page,0,pages-1);
-        for(int n=0;n<rows;n++) {
-            int i=page*rows+n;
-            if(i>catalog.entries.size()) break;
-            var e=i==0?null:catalog.entries.get(i-1);
-            String id=e==null?PackCatalog.OFF:e.id();
-            var name=e==null?Component.translatable("options.off"):Component.literal(e.name());
-            if (id.equals(catalog.selected)) name=Component.literal("✓ ").append(name);
-            var select=addRenderableWidget(new ShaderMenuButton(x-134,46+n*24,268,name,false,()->{
-                select(id);
-            }));
-            if (e!=null) {
-                select.active=catalog.entries.stream().filter(other->other.id().equals(id)).count()==1;
-                select.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(e.path().getFileName().toString())));
-            }
+        int x=width/2, w=Math.min(152,(width-16)/2);
+        if (minecraft.level!=null) {
+            button(width-72,6,66,Component.translatable(hidden?"kv.show":"kv.preview"),this::hideUi);
+            if (hidden) return;
         }
-        if (pages>1) {
-            addRenderableWidget(new ShaderMenuButton(x-134,height-96,40,Component.literal("<"),false,
-                    ()->{ page--; rebuildWidgets(); })).active=page>0;
-            addRenderableWidget(new ShaderMenuButton(x+94,height-96,40,Component.literal(">"),false,
-                    ()->{ page++; rebuildWidgets(); })).active=page+1<pages;
+        var toggle=button(x-w-2,27,w,Component.translatable("kv.packs.enabled",
+                Component.translatable(enabled?"options.on":"options.off")),()->{
+            enabled=!enabled;
+            update();
+        });
+        toggle.active=!installing;
+        button(x+2,27,w,Component.translatable("kv.packs.refresh"),()->{
+            entries=PackLibrary.scan();
+            notice=null;
+            scroll=null;
+            rebuildWidgets();
+        }).active=!installing;
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-71,1));
+        for (var entry:entries) {
+            var name=Component.literal((entry.file().equals(selected)?"✓  ":"")+entry.file());
+            if (entry.file().equals(catalog.selected) && renderer.installed()) name.withColor(0x88e4cb);
+            var row=new ShaderMenuButton(0,0,1,name,false,()->{
+                selected=entry.file();
+                enabled=true;
+                update();
+            });
+            row.active=!installing;
+            row.setTooltip(Tooltip.create(Component.literal(entry.name()+"\n"+entry.file())));
+            grid.addCell(row);
+            if (scroll==null && entry.file().equals(selected)) grid.revealLast();
         }
-        addRenderableWidget(new ShaderMenuButton(x-134,height-50,132,Component.translatable("kv.effects"),true,
-                ()->minecraft.gui.setScreen(new SettingsScreen(this,renderer,catalog.controls)))).active=
-                catalog.controls!=null && !catalog.controls.options.isEmpty();
-        addRenderableWidget(new ShaderMenuButton(x+2,height-50,132,CommonComponents.GUI_DONE,false,this::onClose));
+        if (scroll!=null) grid.setScrollAmount(scroll);
+        button(x-w-2,height-53,w,Component.translatable("kv.packs.folder"),
+                ()->CompletableFuture.runAsync(()->Blaze3D.openPath(PackLibrary.DIRECTORY)));
+        settings=addRenderableWidget(new ShaderMenuButton(x+2,height-53,w,Component.translatable("kv.effects"),
+                true,()->commit(After.OPTIONS)));
+        w=Math.min(100,(width-16)/3);
+        button(x-w/2-w-4,height-28,w,CommonComponents.GUI_CANCEL,this::exit);
+        apply=button(x-w/2,height-28,w,Component.translatable("kv.apply"),()->commit(After.STAY));
+        button(x-w/2+w+4,height-28,w,CommonComponents.GUI_DONE,this::onClose).active=!installing;
+        boolean available=entries.stream().anyMatch(e->e.file().equals(selected));
+        apply.active=!installing && dirty() && (!enabled || available);
+        settings.active=!installing && enabled && available && (replacement() || draft!=null && !draft.owner.options.isEmpty());
     }
-    private void select(String id) {
-        var candidate=new PackRenderer(id);
-        if (!candidate.installed() && !id.equals(PackCatalog.OFF)) {
-            candidate.close();
-            failure="kv.failed";
+
+    private ShaderMenuButton button(int x,int y,int w,Component label,Runnable run) {
+        return addRenderableWidget(new ShaderMenuButton(x,y,w,label,false,run));
+    }
+
+    private void hideUi() { hidden=!hidden; rebuildWidgets(); }
+
+    private void update() {
+        notice=null;
+        scroll=grid.scrollAmount();
+        rebuildWidgets();
+    }
+
+    private boolean replacement() {
+        return !Objects.equals(selected,catalog.selected) || enabled && (!renderer.installed() || !VideoSettings.current().on(VideoOption.ENABLED));
+    }
+
+    private boolean dirty() {
+        return !Objects.equals(selected,catalog.selected) || enabled!=VideoSettings.current().on(VideoOption.ENABLED)
+                || draft!=null && !draft.same(draft.owner.saved);
+    }
+
+    private void commit(After after) {
+        if (installing) return;
+        if (enabled && selected==null) {
+            if (after==After.EXIT) exit();
             return;
         }
-        dev.voxel.ShaderLoadingScreen.prepareReplacement(this,candidate,()->{
-            if (!catalog.choose(id)) {
+        if (!replacement()) {
+            if (draft!=null && !draft.save()) { fail("kv.error"); return; }
+            if (dirty() && !VideoSettings.current().select(selected,enabled).save()) { fail("kv.error"); return; }
+            finish(after);
+            return;
+        }
+        var candidate=new PackRenderer(selected);
+        if (!candidate.installed()) {
+            candidate.close();
+            fail("kv.packs.invalid");
+            return;
+        }
+        Runnable publish=()->{
+            if (!VideoSettings.current().select(selected,enabled).save()) {
                 candidate.close();
-                failure="kv.error";
+                fail("kv.error");
                 return;
             }
-            dev.voxel.KavoraVoxel.SHADERS.replace(candidate);
-            onClose();
+            KavoraVoxel.SHADERS.replace(candidate);
+            if (after==After.EXIT) exit();
+            else new PackScreen(parent,candidate).finish(after);
+        };
+        if (enabled) ShaderLoadingScreen.prepareReplacement(this,candidate,publish);
+        else publish.run();
+    }
+
+    private void finish(After after) {
+        if (after==After.EXIT) { exit(); return; }
+        var client=net.minecraft.client.Minecraft.getInstance();
+        if (after==After.OPTIONS && draft!=null && !draft.owner.options.isEmpty())
+            client.gui.setScreen(new SettingsScreen(this,draft.owner));
+        else {
+            if (after==After.OPTIONS) fail("kv.packs.noOptions");
+            if (client.gui.screen()!=this) client.gui.setScreen(this);
+            else update();
+        }
+    }
+
+    private void fail(String key) { notice=Component.translatable(key); error=true; }
+
+    @Override public void onFilesDrop(List<Path> paths) {
+        if (installing || paths.isEmpty()) return;
+        installing=true;
+        notice=Component.translatable("kv.packs.installing");
+        error=false;
+        rebuildWidgets();
+        var client=minecraft;
+        var sources=List.copyOf(paths);
+        CompletableFuture.runAsync(()->{
+            int count=0, duplicates=0;
+            String last=null;
+            for (var path:sources) {
+                try { last=PackLibrary.install(path); count++; }
+                catch (FileAlreadyExistsException e) { duplicates++; }
+                catch (IOException | RuntimeException e) { LOG.warn("Cannot install {}: {}",path,e.getMessage()); }
+            }
+            var refreshed=PackLibrary.scan();
+            int added=count, skipped=duplicates;
+            String file=last;
+            client.execute(()->{
+                installing=false;
+                if (client.gui.screen()!=this) return;
+                entries=refreshed;
+                if (added==1) { selected=file; enabled=true; }
+                error=added!=sources.size();
+                notice=Component.translatable("kv.packs.installed",added,skipped,sources.size()-added-skipped);
+                scroll=null;
+                rebuildWidgets();
+            });
         });
     }
 
-    @Override public void onClose() { minecraft.gui.setScreen(parent); }
+    void exit() { net.minecraft.client.Minecraft.getInstance().gui.setScreen(parent); }
+    @Override public void onClose() { if (hidden) hideUi(); else commit(After.EXIT); }
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public boolean keyPressed(KeyEvent event) {
+        if (event.key()==InputConstants.KEY_F1 && minecraft.level!=null) { hideUi(); return true; }
+        if (!hidden && event.isCycleFocus() && settings.active) { commit(After.OPTIONS); return true; }
+        return super.keyPressed(event);
+    }
+
+    @Override public void extractBackground(GuiGraphicsExtractor gui,int x,int y,float delta) {
+        if (!hidden) {
+            if (minecraft.level==null) extractMenuBackground(gui);
+            else extractTransparentBackground(gui);
+        }
+    }
+
     @Override public void extractRenderState(GuiGraphicsExtractor gui,int mx,int my,float delta) {
-        gui.centeredText(font,title,width/2,12,0xffffffff);
-        var current=catalog.plan==null?Component.translatable("options.off"):Component.literal(catalog.plan.spec.name);
-        gui.centeredText(font,Component.translatable("kv.packs.active",current),width/2,28,0xffc2d9ee);
-        String key=failure!=null?failure:catalog.entries.isEmpty()?"kv.packs.empty":"kv.packs.choose";
-        gui.centeredText(font,Component.translatable(key),width/2,height-67,failure!=null?0xffff9f8a:0xffb4bdc6);
+        if (!hidden) {
+            gui.centeredText(font,title,width/2,11,0xffffffff);
+            Component status=notice!=null ? notice : Component.translatable(entries.isEmpty()?"kv.packs.empty":
+                    dirty()?"kv.changed":"kv.packs.choose");
+            gui.centeredText(font,status,width/2,height-66,notice!=null && error?0xffff9f8a:dirty()?0xffffc94a:0xffb4bdc6);
+        }
         super.extractRenderState(gui,mx,my,delta);
     }
 }

@@ -43,7 +43,7 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
 public final class PackRenderer implements PackAdapter {
-    private final PackCatalog catalog;
+    final PackCatalog catalog;
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
@@ -93,8 +93,7 @@ public final class PackRenderer implements PackAdapter {
     @Override public boolean rayGeometry() { return capturingMeshes && !disabled; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
     @Override public void openOptions(Screen parent) {
-        catalog.scan();
-        Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this,catalog));
+        Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this));
     }
     @Override public Component stage(String key) {
         if (catalog.controls==null || key.equals("reconstruction"))

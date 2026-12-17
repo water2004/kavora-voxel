@@ -1,42 +1,41 @@
 package dev.voxel.shader.pack;
 
-import dev.voxel.settings.ConfigFile;
 import net.minecraft.network.chat.Component;
 import java.util.Locale;
 import java.math.BigDecimal;
 
-final class ShaderOption implements ConfigFile.Key {
+final class ShaderOption {
     final PackControls owner;
     final dev.voxel.vk.PackSpec.Option spec;
     final int index;
     final dev.voxel.vk.Expressions.Value enabled;
-    private enum Unit { TOGGLE, PCT, PX, EV }
+    private enum Unit { TOGGLE, PCT, PX, EV, NUMBER }
 
-    public final String page;
     public final int initial, min, max, step;
     public final String key;
-    private final ConfigFile.Field field;
     private final Unit unit;
 
     ShaderOption(PackControls owner,dev.voxel.vk.PackSpec.Option spec,int index) {
         this.owner=owner;
         this.spec=spec;
         this.index=index;
-        page=spec.page();
         initial=spec.initial();
         min=spec.min();
         max=spec.max();
         step=spec.step();
         unit=Unit.valueOf(spec.unit());
         key=spec.key();
-        field=new ConfigFile.Field(key,initial,min,max,toggle());
         enabled=owner.values.compile(spec.enabled()==null?"1":spec.enabled());
-        if (spec.labels()!=null && spec.labels().length!=max-min+1)
-            throw new IllegalArgumentException("Invalid labels for "+key);
     }
 
-    public ConfigFile.Field field() { return field; }
     public boolean toggle() { return unit == Unit.TOGGLE; }
+    boolean cycle() { return toggle() || spec.choices()!=null; }
+    int advance(int value,int direction) {
+        if (toggle()) return 1-value;
+        if (!cycle()) return Math.clamp((long)value+direction*(long)step,min,max);
+        var choices=spec.choices();
+        return choices[Math.floorMod(spec.indexOf(value)+direction,choices.length)];
+    }
     public Component label() { return owner.text("kv.option."+key,key); }
     public Component hint() {
         return owner.text("kv.option."+key+".tip","");
@@ -44,7 +43,7 @@ final class ShaderOption implements ConfigFile.Key {
 
     public Component format(int value) {
         if (spec.labels()!=null) {
-            String label=spec.labels()[value-min];
+            String label=spec.labels()[spec.indexOf(value)];
             return owner.text(label,label);
         }
         return switch (unit) {
@@ -52,6 +51,7 @@ final class ShaderOption implements ConfigFile.Key {
             case PCT -> Component.literal(value + "%");
             case PX -> Component.literal(value + " px");
             case EV -> Component.literal(String.format(Locale.ROOT, "%+.1f EV", value/10.));
+            case NUMBER -> Component.literal(Integer.toString(value));
         };
     }
 
@@ -67,7 +67,7 @@ final class ShaderOption implements ConfigFile.Key {
         if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) return null;
         try {
             int value = new BigDecimal(text.strip()).movePointRight(decimalPlaces()).intValueExact();
-            return value >= min && value <= max ? value : null;
+            return spec.accepts(value) ? value : null;
         } catch (NumberFormatException | ArithmeticException invalid) {
             return null;
         }

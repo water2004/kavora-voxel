@@ -1,75 +1,32 @@
 package dev.voxel.settings;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.fabricmc.loader.api.FabricLoader;
-import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.Arrays;
 
-/** Storage for one option schema, ordered by declaration. */
-public final class ConfigFile<K extends ConfigFile.Key> {
-    public interface Key {
-        Field field();
-    }
-    public record Field(String key, int initial, int min, int max, boolean toggle) {}
+/** JSON I/O only. The video and shader settings have separate schemas. */
+public final class ConfigFile {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    private ConfigFile() {}
 
-    private final K[] keys;
-    private final Path path;
-
-    public ConfigFile(String file, K[] keys) {
-        this.path = FabricLoader.getInstance().getConfigDir().resolve(file);
-        this.keys = keys;
-    }
-
-    private JsonObject read() throws IOException {
-        if (!Files.exists(path)) return new JsonObject();
+    public static JsonObject read(Path path) throws IOException {
         try (var reader = Files.newBufferedReader(path)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         }
     }
 
-    public int[] load() {
-        int[] values = Arrays.stream(keys).mapToInt(k -> k.field().initial).toArray();
+    public static void write(Path path, JsonObject data) throws IOException {
+        var parent = Files.createDirectories(path.toAbsolutePath().getParent());
+        var tmp = Files.createTempFile(parent,".kavora-", ".tmp");
         try {
-            var json = read();
-            for (int i=0;i<keys.length;i++) {
-                var field = keys[i].field();
-                var entry = json.get(field.key);
-                if (entry == null || !entry.isJsonPrimitive()) continue;
-                var v = entry.getAsJsonPrimitive();
-                if (field.toggle && v.isBoolean()) values[i] = v.getAsBoolean() ? 1 : 0;
-                if (!field.toggle && v.isNumber()) {
-                    double x = v.getAsDouble();
-                    if (x >= field.min && x <= field.max) values[i] = (int)Math.round(x);
-                }
-            }
-        } catch (IOException | RuntimeException e) {
-            LoggerFactory.getLogger(ConfigFile.class).warn("Cannot read {}",path,e);
-        }
-        return values;
-    }
-
-    public boolean save(int[] values) {
-        try {
-            var json = read();
-            for (int i=0;i<keys.length;i++) {
-                var field = keys[i].field();
-                int value = values[i];
-                if (field.toggle) json.addProperty(field.key,value != 0);
-                else json.addProperty(field.key,value);
-            }
-            Files.createDirectories(path.getParent());
-            Path temp = path.resolveSibling(path.getFileName()+".tmp");
-            Files.writeString(temp,new GsonBuilder().setPrettyPrinting().create().toJson(json)+"\n");
-            try { Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
-            catch (AtomicMoveNotSupportedException e) { Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING); }
-            return true;
-        } catch (IOException | RuntimeException e) {
-            LoggerFactory.getLogger(ConfigFile.class).error("Cannot save {}",path,e);
-            return false;
+            Files.writeString(tmp, JSON.toJson(data)+"\n");
+            try { Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
+            catch (AtomicMoveNotSupportedException e) { Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING); }
+        } finally {
+            Files.deleteIfExists(tmp);
         }
     }
 }

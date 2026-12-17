@@ -30,13 +30,74 @@ public final class PackSpec {
             if (state!=null && state.containsValue(null)) throw new IOException("Missing state value in group " + id);
         }
     }
-    public record Option(String key, String page, int initial, int min, int max, int step,
+    public record Option(String key, int initial, int min, int max, int step, int[] choices,
                          String unit, String[] labels, String enabled, String capability,
-                         boolean deferred, boolean preserveHistory) {}
+                         boolean deferred, boolean preserveHistory) {
+        public Option {
+            if (unit == null) unit = "NUMBER";
+            if (choices != null) {
+                if (choices.length < 2 || Arrays.stream(choices).distinct().count() != choices.length)
+                    throw new IllegalArgumentException("Invalid choices for " + key);
+                min = Arrays.stream(choices).min().orElseThrow();
+                max = Arrays.stream(choices).max().orElseThrow();
+            } else if (min >= max || step <= 0 || ((long)max-min)%step != 0) {
+                throw new IllegalArgumentException("Invalid range for " + key);
+            }
+            if ("TOGGLE".equals(unit) && (min!=0 || max!=1 || choices!=null)
+                    || labels!=null && labels.length!=(choices!=null ? choices.length : (long)max-min+1))
+                throw new IllegalArgumentException("Invalid control for " + key);
+        }
+        public int indexOf(int value) {
+            if (choices==null) return value-min;
+            for (int i=0;i<choices.length;i++) if (choices[i]==value) return i;
+            return -1;
+        }
+        public boolean accepts(int value) {
+            return choices!=null ? indexOf(value)>=0 : value>=min && value<=max;
+        }
+    }
     public record Preset(String name, Map<String,Integer> values) {}
+    public record MenuItem(String option,String page,boolean presets) {}
+    public record MenuPage(int columns,List<MenuItem> items) {}
     public static final class Controls {
         public Option[] options = {};
         public Preset[] presets = {};
+        public Map<String,MenuPage> pages = Map.of();
+
+        private void validate() throws IOException {
+            var byKey = new LinkedHashMap<String,Option>();
+            for (var option : options) {
+                if (!option.accepts(option.initial) || byKey.putIfAbsent(option.key,option)!=null)
+                    throw new IOException("Invalid or duplicate option " + option.key);
+            }
+            for (var preset : presets) for (var e : preset.values.entrySet()) {
+                var option = byKey.get(e.getKey());
+                if (option==null || !option.accepts(e.getValue())) throw new IOException("Invalid preset " + preset.name);
+            }
+            if (pages.isEmpty()) {
+                var items = new ArrayList<MenuItem>();
+                if (presets.length>0) items.add(new MenuItem(null,null,true));
+                byKey.keySet().forEach(key -> items.add(new MenuItem(key,null,false)));
+                pages = Map.of("root",new MenuPage(2,items));
+            }
+            var seen = new HashSet<String>();
+            var pending = new ArrayDeque<String>();
+            pending.add("root");
+            while (!pending.isEmpty()) {
+                String name = pending.remove();
+                var page = pages.get(name);
+                if (page==null || page.columns<1 || !seen.add(name))
+                    throw new IOException("Missing, invalid or repeated menu page " + name);
+                for (var item : page.items) {
+                    // An empty object reserves one cell.
+                    if ((item.option!=null && (!byKey.containsKey(item.option) || item.page!=null || item.presets))
+                            || (item.presets && (item.page!=null || presets.length==0)))
+                        throw new IOException("Invalid menu item in " + name);
+                    if (item.page!=null) pending.add(item.page);
+                }
+            }
+            if (seen.size()!=pages.size()) throw new IOException("Unreachable menu pages");
+        }
     }
     public static final class Frame {
         public String sun = "sunAngle", trace = "0", particles = "0", wetness = "rain", flags = "0";
@@ -121,6 +182,7 @@ public final class PackSpec {
         spec.steps=read(root,spec.graph,Pass[].class);
         spec.data=read(root,spec.resources,Resources.class);
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
+        spec.controls.validate();
         spec.params=spec.frame==null ? new Frame() : read(root,spec.frame,Frame.class);
         if (spec.blockMaterials!=null) spec.rules=read(root,spec.blockMaterials,BlockRule[].class);
         for (BlockRule rule:spec.rules) rule.validate();

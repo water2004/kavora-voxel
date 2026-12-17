@@ -35,7 +35,7 @@ public final class SodiumOptions implements ConfigEntryPoint {
     }
 
     private OptionBuilder control(ConfigBuilder builder,VideoOption option) {
-        if (option.field().toggle()) {
+        if (option.toggle()) {
             var b = builder.createBooleanOption(id(option)).setDefaultValue(option.initial != 0)
                     .setBinding(value -> stage(option,value ? 1 : 0),() -> VideoSettings.current().on(option))
                     .setStorageHandler(storage);

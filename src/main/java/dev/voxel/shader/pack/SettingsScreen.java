@@ -7,7 +7,9 @@
  */
 package dev.voxel.shader.pack;
 
-import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.voxel.settings.ShaderMenuButton;
+import dev.voxel.vk.PackSpec;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -16,173 +18,247 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import dev.voxel.settings.ShaderMenuButton;
+import java.util.concurrent.CompletionException;
 
+import static dev.voxel.KavoraVoxel.LOG;
 
-/** A single draft covers all folders, the exact-value editor and the unobstructed preview. */
-public final class SettingsScreen extends Screen {
+/** A single draft covers every pack-defined page and the unobstructed preview. */
+final class SettingsScreen extends Screen {
     private final PackControls model;
-    private final PackRenderer renderer;
-    boolean supports(String capability) { return renderer.supports(capability); }
-
-    private final Screen parent;
-    private final List<ShaderOptionWidget> controls = new ArrayList<>();
-    private ShaderSettings draft;
-    private String page;
+    private final PackScreen list;
+    private final List<ShaderOptionWidget> controls=new ArrayList<>();
+    private final ArrayDeque<Location> history=new ArrayDeque<>();
+    private record Location(String page,double scroll) {}
+    private String page="root";
+    private double scroll;
+    private MenuGrid grid;
     private ShaderOption editing;
     private EditBox entry;
     private ShaderMenuButton apply;
-    private boolean presets, hidden, saveError;
-    private int left, right, cell;
+    private boolean presets,hidden,dialog,error;
+    private String status;
 
-    SettingsScreen(Screen parent,PackRenderer renderer,PackControls model) {
+    SettingsScreen(PackScreen list,PackControls model) {
         super(Component.literal(model.spec.name));
-        this.parent=parent;
-        this.renderer=renderer;
+        this.list=list;
         this.model=model;
-        draft=model.saved;
-        model.preview(draft);
+        model.preview(list.draft);
     }
 
-    private ShaderMenuButton button(int x, int y, int w, Component label, Runnable action) {
-        return addRenderableWidget(new ShaderMenuButton(x, y, w, label, false, action));
-    }
+    boolean supports(String capability) { return list.renderer.supports(capability); }
 
-    private int column(int index) { return left+(index%2)*(cell+4); }
-    private int row(int index) { return 62+(index/2)*24; }
+    private ShaderMenuButton button(int x,int y,int w,Component label,Runnable action) {
+        return addRenderableWidget(new ShaderMenuButton(x,y,w,label,false,action));
+    }
 
     @Override protected void init() {
         controls.clear();
-        int span = Math.min(400, width-24);
-        left = (width-span)/2;
-        right = left+span;
-        cell = (span-4)/2;
-        if (editing != null) {
-            buildEditor();
-            return;
-        }
-        if (minecraft.level != null) {
-            button(right-68, 8, 68, Component.translatable(hidden ? "kv.show" : "kv.preview"), () -> {
-                hidden = !hidden;
-                rebuildWidgets();
-            });
+        int center=width/2, span=Math.min(400,width-24);
+        int left=center-span/2, right=left+span;
+        if (editing!=null) { buildEditor(); return; }
+        if (minecraft.level!=null) {
+            button(width-72,6,66,Component.translatable(hidden?"kv.show":"kv.preview"),this::hideUi);
         }
         if (hidden) return;
-        button(left, 34, 54, CommonComponents.GUI_BACK, this::onClose);
+        button(left,27,54,CommonComponents.GUI_BACK,this::onClose);
         if (!presets) {
-            button(right-54, 34, 54, Component.translatable("kv.reset"), () -> {
-                ShaderSettings reset = draft;
-                for (ShaderOption o : model.options.values()) {
-                    if (page == null || page.equals(o.page)) reset = reset.with(o, o.initial);
-                }
-                change(reset);
-                rebuildWidgets();
-            }).setTooltip(Tooltip.create(Component.translatable(page == null ? "kv.reset.all" : "kv.reset.page")));
+            button(right-54,27,54,Component.translatable("kv.reset"),this::reset)
+                    .setTooltip(Tooltip.create(Component.translatable(history.isEmpty()?"kv.reset.all":"kv.reset.page")));
         }
-
+        var menu=model.spec.controls.pages.get(page);
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-71,menu.columns()));
         if (presets) {
-            int n=0;
-            for (var q:model.spec.controls.presets) {
-                int i=n++;
-                button(column(i),row(i),cell,model.text(q.name(),q.name()),()->{
-                    change(draft.with(q.values()));
+            for (var preset:model.spec.controls.presets) {
+                grid.addCell(new ShaderMenuButton(0,0,1,model.text(preset.name(),preset.name()),false,()->{
+                    change(list.draft.with(preset.values()));
                     onClose();
-                });
-            }
-        } else if (page==null) {
-            int i=0;
-            if (model.spec.controls.presets.length!=0) {
-                var label=Component.translatable("kv.value",Component.translatable("kv.preset"),model.preset(draft));
-                var button=addRenderableWidget(new ShaderMenuButton(left,row(0),cell,label,true,()->{
-                    presets=true;
-                    rebuildWidgets();
                 }));
-                button.setTooltip(Tooltip.create(model.text("kv.preset.tip","")));
-                i++;
             }
-            for (String category:model.pages) {
-                addRenderableWidget(new ShaderMenuButton(column(i),row(i),cell,model.text("kv.page."+category,category),true,()->{
-                    page=category;
-                    rebuildWidgets();
-                }));
-                i++;
-            }
-        } else {
-            for (ShaderOption o : model.options.values()) {
-                if (!o.page.equals(page)) continue;
-                int i = controls.size();
-                controls.add(addRenderableWidget(new ShaderOptionWidget(this, o, column(i), row(i), cell)));
-            }
-        }
-        int w = Math.min(100, (width-16)/3);
-        button((width-w)/2-w-4, height-28, w, CommonComponents.GUI_CANCEL, this::close);
-        apply = button((width-w)/2, height-28, w, Component.translatable("kv.apply"), this::apply);
-        button((width-w)/2+w+4, height-28, w, CommonComponents.GUI_DONE, () -> { if (apply()) close(); });
+        } else for (var item:menu.items()) addItem(item);
+        grid.setScrollAmount(scroll);
+
+        int w=Math.min(100,(width-16)/3);
+        button(center-w/2-w-4,height-53,w,Component.translatable("kv.import"),()->choose(false));
+        button(center-w/2,height-53,w,Component.translatable("kv.export"),()->choose(true));
+        button(center-w/2+w+4,height-53,w,Component.translatable("kv.packs"),this::showList);
+        button(center-w/2-w-4,height-28,w,CommonComponents.GUI_CANCEL,list::exit);
+        apply=button(center-w/2,height-28,w,Component.translatable("kv.apply"),this::apply);
+        button(center-w/2+w+4,height-28,w,CommonComponents.GUI_DONE,()->{ if (apply()) list.exit(); });
         refresh();
     }
 
-    void edit(ShaderOption option) {
-        editing = option;
+    private void addItem(PackSpec.MenuItem item) {
+        if (item.page()!=null) {
+            grid.addCell(new ShaderMenuButton(0,0,1,pageTitle(item.page()),true,()->navigate(item.page())));
+        } else if (item.presets()) {
+            var label=Component.translatable("kv.value",Component.translatable("kv.preset"),model.preset(list.draft));
+            var button=new ShaderMenuButton(0,0,1,label,true,()->navigate(null));
+            button.setTooltip(Tooltip.create(model.text("kv.preset.tip","")));
+            grid.addCell(button);
+        } else if (item.option()!=null) {
+            var widget=new ShaderOptionWidget(this,model.options.get(item.option()),0,0,1);
+            grid.addCell(widget);
+            controls.add(widget);
+        } else grid.addCell(null);
+    }
+
+    private Component pageTitle(String name) {
+        return name.equals("root") ? Component.translatable("kv.effects") : model.text("kv.page."+name,name);
+    }
+
+    private void navigate(String next) {
+        history.push(new Location(page,grid.scrollAmount()));
+        scroll=0;
+        presets=next==null;
+        if (!presets) page=next;
         rebuildWidgets();
     }
 
+    private void reset() {
+        var reset=list.draft;
+        if (history.isEmpty()) reset=ShaderSettings.defaults(model);
+        else for (var item:model.spec.controls.pages.get(page).items()) {
+            if (item.option()==null) continue;
+            var option=model.options.get(item.option());
+            reset=reset.with(option,option.initial);
+        }
+        change(reset);
+        rebuildPage();
+    }
+
+    private void rebuildPage() {
+        scroll=grid.scrollAmount();
+        rebuildWidgets();
+    }
+
+    void edit(ShaderOption option) {
+        editing=option;
+        rebuildPage();
+    }
+
     private void buildEditor() {
-        int x = width/2, y = height/2;
-        String text = entry == null ? editing.input(draft.get(editing)) : entry.getValue();
-        entry = addRenderableWidget(new EditBox(font, x-122, y-7, 244, 20, editing.label()));
+        int x=width/2, y=height/2;
+        String text=entry==null ? editing.input(list.draft.get(editing)) : entry.getValue();
+        entry=addRenderableWidget(new EditBox(font,x-122,y-7,244,20,editing.label()));
         entry.setBordered(false);
         entry.setValue(text);
-        button(x-130, y+38, 126, CommonComponents.GUI_CANCEL, this::onClose);
-        var done = button(x+4, y+38, 126, CommonComponents.GUI_DONE, this::acceptNumber);
-        done.active = editing.parse(text) != null;
-        entry.setResponder(input -> done.active = editing.parse(input) != null);
+        button(x-130,y+38,126,CommonComponents.GUI_CANCEL,this::onClose);
+        var done=button(x+4,y+38,126,CommonComponents.GUI_DONE,this::acceptNumber);
+        done.active=editing.parse(text)!=null;
+        entry.setResponder(input->done.active=editing.parse(input)!=null);
         setInitialFocus(entry);
         entry.setHighlightPos(0);
     }
 
     private void acceptNumber() {
-        Integer parsed = editing.parse(entry.getValue());
-        if (parsed == null) return;
-        change(editing, parsed);
+        Integer parsed=editing.parse(entry.getValue());
+        if (parsed==null) return;
+        change(editing,parsed);
         onClose();
     }
 
+    private void choose(boolean exporting) {
+        if (dialog) return;
+        dialog=true;
+        var client=minecraft;
+        var snapshot=list.draft;
+        SettingsDialog.choose(client.getWindow().handle(),model.settings.getParent(),exporting).thenApplyAsync(file->{
+            try {
+                if (file!=null && exporting) snapshot.write(SettingsDialog.exportPath(file,model.settings),true);
+                return file;
+            } catch (IOException e) { throw new CompletionException(e); }
+        }).whenCompleteAsync((file,problem)->{
+            dialog=false;
+            if (client.gui.screen()!=this) return;
+            if (problem!=null) {
+                LOG.warn("Settings dialog failed",problem);
+                report(exporting?"kv.export.failed":"kv.import.failed",true);
+            } else if (file!=null) {
+                if (exporting) report("kv.export.done",false);
+                else importFile(file);
+            }
+        },client);
+    }
+
+    @Override public void onFilesDrop(List<Path> paths) {
+        if (editing!=null || hidden || dialog) return;
+        if (paths.size()==1) importFile(paths.getFirst());
+        else report("kv.import.failed",true);
+    }
+
+    private void importFile(Path path) {
+        try {
+            var imported=ShaderSettings.read(model,path,true);
+            change(imported);
+            rebuildPage();
+            report("kv.import.done",false);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Cannot import {}: {}",path,e.getMessage());
+            report("kv.import.failed",true);
+        }
+    }
+
+    private void report(String key,boolean failed) { status=key; error=failed; }
+
+    private void hideUi() {
+        if (!hidden) scroll=grid.scrollAmount();
+        hidden=!hidden;
+        rebuildWidgets();
+    }
+
     @Override public boolean keyPressed(KeyEvent event) {
-        if (editing != null && event.isConfirmation()) { acceptNumber(); return true; }
+        if (editing!=null) {
+            if (event.isConfirmation()) { acceptNumber(); return true; }
+        } else if (event.key()==InputConstants.KEY_F1 && minecraft.level!=null) {
+            hideUi();
+            return true;
+        } else if (!hidden && event.isCycleFocus()) {
+            showList();
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     private void refresh() {
-        apply.active = !draft.same(model.saved);
-        for (var control : controls) control.refresh(draft);
+        apply.active=!list.draft.same(model.saved);
+        for (var control:controls) control.refresh(list.draft);
     }
 
-    void change(ShaderOption option, int value) { change(draft.with(option, value)); }
+    void change(ShaderOption option,int value) { change(list.draft.with(option,value)); }
 
     private void change(ShaderSettings value) {
-        if (draft == value) return;
-        draft = value;
-        saveError = false;
-        model.preview(draft);
+        if (list.draft==value) return;
+        list.draft=value;
+        status=null;
+        model.preview(value);
         refresh();
     }
 
     private boolean apply() {
-        saveError = !draft.save();
+        boolean ok=list.draft.save();
+        report(ok?null:"kv.error",!ok);
         refresh();
-        return !saveError;
+        return ok;
     }
 
-    private void close() { minecraft.gui.setScreen(parent); }
+    private void showList() {
+        if (apply()) minecraft.gui.setScreen(list);
+    }
 
     @Override public void onClose() {
-        if (editing != null) { editing = null; entry = null; }
-        else if (hidden) hidden = false;
-        else if (presets) presets = false;
-        else if (page != null) page = null;
-        else { close(); return; }
+        if (editing!=null) { editing=null; entry=null; }
+        else if (hidden) hidden=false;
+        else if (!history.isEmpty()) {
+            var previous=history.pop();
+            page=previous.page();
+            scroll=previous.scroll();
+            presets=false;
+        } else { minecraft.gui.setScreen(list); return; }
         rebuildWidgets();
     }
 
@@ -193,30 +269,27 @@ public final class SettingsScreen extends Screen {
         super.removed();
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor gui, int x, int y, float delta) {
+    @Override public void extractBackground(GuiGraphicsExtractor gui,int x,int y,float delta) {
         if (hidden) return;
-        if (minecraft.level == null) extractMenuBackground(gui);
+        if (minecraft.level==null) extractMenuBackground(gui);
         else extractTransparentBackground(gui);
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
-        int x = width/2, y = height/2;
-        if (editing != null) {
-            gui.fill(x-142, y-55, x+142, y+70, 0xff171c23);
-            gui.centeredText(font, editing.label(), x, y-40, 0xffeeeeee);
-            gui.fill(x-130, y-14, x+130, y+16, 0xff080b10);
-            var min = editing.format(editing.min);
-            var range = Component.translatable("kv.range", min, editing.format(editing.max));
-            gui.centeredText(font, range, x, y+23, editing.parse(entry.getValue()) != null ? 0xffa9b6c4 : 0xffff9f8a);
+    @Override public void extractRenderState(GuiGraphicsExtractor gui,int mouseX,int mouseY,float delta) {
+        int x=width/2,y=height/2;
+        if (editing!=null) {
+            gui.fill(x-142,y-55,x+142,y+70,0xff171c23);
+            gui.centeredText(font,editing.label(),x,y-40,0xffeeeeee);
+            gui.fill(x-130,y-14,x+130,y+16,0xff080b10);
+            var range=Component.translatable("kv.range",editing.format(editing.min),editing.format(editing.max));
+            gui.centeredText(font,range,x,y+23,editing.parse(entry.getValue())!=null ? 0xffa9b6c4 : 0xffff9f8a);
         } else if (!hidden) {
-            gui.centeredText(font, title, x, 12, 0xfff1f3f5);
-            var heading = page == null ? Component.translatable(presets ? "kv.preset" : "kv.effects") : model.text("kv.page."+page,page);
-            gui.centeredText(font, heading, x, 40, 0xffe8edf2);
-            String status = saveError ? "kv.error"
-                    : !draft.same(model.saved) ? "kv.changed" : null;
-            if (status != null) gui.centeredText(font, Component.translatable(status), x, height-44,
-                    saveError ? 0xffff8c82 : 0xffffc94a);
+            gui.centeredText(font,title,x,11,0xfff1f3f5);
+            gui.centeredText(font,presets?Component.translatable("kv.preset"):pageTitle(page),x,33,0xffe8edf2);
+            String message=status!=null ? status : !list.draft.same(model.saved) ? "kv.changed" : null;
+            if (message!=null) gui.centeredText(font,Component.translatable(message),x,height-66,
+                    status!=null && error?0xffff9f8a:0xffffc94a);
         }
-        super.extractRenderState(gui, mouseX, mouseY, delta);
+        super.extractRenderState(gui,mouseX,mouseY,delta);
     }
 }

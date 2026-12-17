@@ -34,7 +34,7 @@ tasks.named('runScenes') {
         dependsOn shaderPack
         doFirst {
             jvmArgs '-Dvoxel.packDir=' + shaderPack.get().destinationDirectory.get().asFile,
-                    '-Dvoxel.pack=' + packRoot.name
+                    '-Dvoxel.pack=' + shaderPack.get().archiveFileName.get()
         }
     }
 }

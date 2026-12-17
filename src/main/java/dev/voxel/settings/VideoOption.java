@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 import java.util.Locale;
 
 /** Resource ingestion, geometry residency and output policy are owned by the host. */
-public enum VideoOption implements ConfigFile.Key {
+public enum VideoOption {
     ENABLED(1,Unit.TOGGLE,false),
     LAB_PBR(1,Unit.TOGGLE,true),
     HORIZON(1,Unit.TOGGLE,true),
@@ -29,7 +29,6 @@ public enum VideoOption implements ConfigFile.Key {
     final boolean restart;
     final String key;
     private final Unit unit;
-    private final ConfigFile.Field field;
 
     VideoOption(int initial, Unit unit, boolean restart) {
         this(initial,0,1,1,unit,restart);
@@ -43,10 +42,9 @@ public enum VideoOption implements ConfigFile.Key {
         this.restart = restart;
         this.unit = unit;
         key = name().toLowerCase(Locale.ROOT);
-        field = new ConfigFile.Field(key,initial,min,max,unit == Unit.TOGGLE);
     }
 
-    public ConfigFile.Field field() { return field; }
+    public boolean toggle() { return unit == Unit.TOGGLE; }
     Component label() { return Component.translatable("kv.option."+key); }
     Component hint() { return Component.translatable("kv.option."+key+".tip"); }
     Component format(int value) {

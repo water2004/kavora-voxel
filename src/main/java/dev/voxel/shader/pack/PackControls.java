@@ -1,7 +1,6 @@
 package dev.voxel.shader.pack;
 
 import com.google.gson.JsonParser;
-import dev.voxel.settings.ConfigFile;
 import dev.voxel.vk.Expressions;
 import dev.voxel.vk.PackSpec;
 import net.minecraft.client.Minecraft;
@@ -9,6 +8,7 @@ import net.minecraft.network.chat.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 
 import static dev.voxel.KavoraVoxel.LOG;
@@ -17,28 +17,24 @@ import static dev.voxel.KavoraVoxel.LOG;
 final class PackControls {
     final PackSpec spec;
     final Map<String,ShaderOption> options=new LinkedHashMap<>();
-    final Set<String> pages=new LinkedHashSet<>();
     final Expressions values=new Expressions();
-    final ConfigFile<ShaderOption> file;
+    final Path settings;
     ShaderSettings saved,current;
     private final Map<String,String> language=new HashMap<>();
     private String locale;
 
-    PackControls(PackSpec spec) {
+    PackControls(PackSpec spec,Path settings) {
         this.spec=spec;
+        this.settings=settings;
         for(var o:spec.controls.options) values.declare(o.key());
-        for(var o:spec.controls.options) {
-            if(o.initial()<o.min() || o.initial()>o.max() || o.min()>=o.max() || o.step()<=0 || o.page()==null)
-                throw new IllegalArgumentException("Invalid option " + o.key());
+        for(var o:spec.controls.options)
             options.put(o.key(),new ShaderOption(this,o,options.size()));
-            pages.add(o.page());
+        saved=ShaderSettings.defaults(this);
+        if (Files.isRegularFile(settings)) {
+            try { saved=ShaderSettings.read(this,settings,false); }
+            catch (IOException | RuntimeException e) { LOG.warn("Cannot load {}",settings,e); }
         }
-        for (var p:spec.controls.presets) for (var e:p.values().entrySet()) {
-            var o=options.get(e.getKey());
-            if (o==null || e.getValue()<o.min || e.getValue()>o.max) throw new IllegalArgumentException("Invalid preset " + p.name());
-        }
-        file=new ConfigFile<>("kavora-shaders/"+spec.id+".json",options.values().toArray(ShaderOption[]::new));
-        saved=current=new ShaderSettings(this,file.load());
+        preview(saved);
     }
 
     private void load(String code) {

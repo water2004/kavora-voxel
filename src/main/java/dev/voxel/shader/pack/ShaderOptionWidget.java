@@ -34,7 +34,7 @@ final class ShaderOptionWidget extends AbstractWidget {
         this.screen = screen;
         this.option = option;
         var tip = option.hint().copy().append("\n").append(Component.translatable(
-                option.toggle() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
+                option.cycle() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
         setTooltip(Tooltip.create(tip));
         setTooltipDelay(Duration.ofMillis(500));
     }
@@ -44,15 +44,15 @@ final class ShaderOptionWidget extends AbstractWidget {
         number = draft.get(option);
         if (!screen.supports(option.spec.capability())) {
             active=false;
-            number=0;
+            number=option.toggle() ? 0 : option.initial;
         }
         value = option.format(number);
     }
 
     @Override protected void extractWidgetRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
-        double position = option.toggle() ? -1 : (double)(number-option.min)/(option.max-option.min);
-        if (!option.toggle() && active && (isHoveredOrFocused() || dragging)) {
+        double position = option.cycle() ? -1 : (number-(double)option.min)/(option.max-(double)option.min);
+        if (!option.cycle() && active && (isHoveredOrFocused() || dragging)) {
             IrisWidgets.drawSlider(gui, font, value, getX(), getY(), width, height, isFocused(), dragging, position);
         } else {
             IrisWidgets.drawOption(gui, font, getMessage(), value, getX(), getY(), width, height,
@@ -67,7 +67,7 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public void onClick(MouseButtonEvent event, boolean doubleClick) {
         dragging = false;
         if (event.hasShiftDown()) screen.change(option, option.initial);
-        else if (option.toggle()) screen.change(option, 1-number);
+        else if (option.cycle()) screen.change(option,option.advance(number,event.button()==InputConstants.MOUSE_BUTTON_RIGHT ? -1 : 1));
         else if (event.hasControlDown() || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) screen.edit(option);
         else {
             dragging = true;
@@ -77,8 +77,8 @@ final class ShaderOptionWidget extends AbstractWidget {
 
     private void dragTo(double mouseX) {
         double fraction = Math.clamp((mouseX-getX()-4)/(width-8), 0., 1.);
-        int steps = (option.max-option.min)/option.step;
-        screen.change(option, option.min + (int)Math.round(fraction*steps)*option.step);
+        long steps = ((long)option.max-option.min)/option.step;
+        screen.change(option, (int)(option.min + Math.round(fraction*steps)*option.step));
     }
 
     @Override protected void onDrag(MouseButtonEvent event, double dx, double dy) {
@@ -90,10 +90,9 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public boolean keyPressed(KeyEvent event) {
         if (!active || !visible) return false;
         if (event.isConfirmation() && event.hasShiftDown()) screen.change(option, option.initial);
-        else if (option.toggle() && (event.isConfirmation() || event.isRight() || event.isLeft()))
-            screen.change(option, 1-number);
+        else if (event.isLeft() || event.isRight() || (event.isConfirmation() && option.cycle()))
+            screen.change(option,option.advance(number,event.isLeft() ? -1 : 1));
         else if (event.isConfirmation()) screen.edit(option);
-        else if (event.isLeft() || event.isRight()) screen.change(option, number+(event.isRight() ? option.step : -option.step));
         else return false;
         return true;
     }
