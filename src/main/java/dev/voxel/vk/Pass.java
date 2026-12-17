@@ -27,7 +27,9 @@ enum Pass {
     }
     boolean inference() { return this==CLOUD_SCATTER || this==MAP_SCATTER; }
     boolean predicted() { return this==CLOUD_FEATURES || this==CLOUD_COMPOSE || this==MAP_FEATURES || this==MAP_COMPOSE; }
-    boolean compute(boolean matrices) { return this!=SURFACES && this!=RAY_BUILD && !inference() && (matrices || !predicted()); }
+    boolean shouldCompile(boolean matrices, boolean rays) {
+        return this!=SURFACES && this!=RAY_BUILD && !inference() && (matrices || !predicted()) && (rays || !rayPass());
+    }
 
     private static String header(boolean rayQuery) {
         return (rayQuery ? "#version 460\n" : "#version 450\n") +

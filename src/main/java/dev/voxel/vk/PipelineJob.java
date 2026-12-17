@@ -1,10 +1,5 @@
 package dev.voxel.vk;
 
-import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import dev.voxel.mixin.DeviceAccess;
-import org.lwjgl.vulkan.VkDevice;
-
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -30,14 +25,16 @@ public final class PipelineJob implements AutoCloseable {
     private final CompletableFuture<Ready> result;
     private boolean transferred;
 
-    public PipelineJob(GpuDevice gpu, boolean terrain) {
-        VkDevice device = ((VulkanDevice)((DeviceAccess)gpu).voxel$backend()).vkDevice();
-        boolean matrices=device.getCapabilities().VK_KHR_cooperative_matrix;
+    final DeviceProfile profile;
+
+    public PipelineJob(DeviceProfile profile, boolean terrain) {
+        this.profile = profile;
+        boolean matrices = profile.clouds();
         int count=0;
-        for(Pass pass:Pass.ORDER) if(pass.compute(matrices) && (!pass.rayPass() || RayFeatures.available())) count++;
+        for(Pass pass:Pass.ORDER) if(pass.shouldCompile(matrices, profile.rays())) count++;
         total = count + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
         progress = new Progress(0, total, "");
-        result = CompletableFuture.supplyAsync(() -> build(device, terrain),
+        result = CompletableFuture.supplyAsync(() -> build(terrain),
                 task -> Thread.ofPlatform().daemon().name("Kavora Voxel pipeline compiler").start(task));
     }
 
@@ -47,13 +44,14 @@ public final class PipelineJob implements AutoCloseable {
         progress = new Progress(finished, total, stage);
     }
 
-    private Ready build(VkDevice device, boolean terrain) {
+    private Ready build(boolean terrain) {
+        var device = profile.backend.vkDevice();
         ComputeKernels kernels = null;
         CloudPipelines clouds = null;
         SurfaceRaster plain = null, lab = null;
         try {
-            clouds = CloudPipelines.prepare(device,this::advance);
-            kernels = new ComputeKernels(device, null, null, clouds != null, this::advance);
+            clouds = CloudPipelines.prepare(profile,this::advance);
+            kernels = new ComputeKernels(profile, null, null, clouds != null, this::advance);
             if (terrain) {
                 advance("terrain");
                 plain = new SurfaceRaster(device, false);

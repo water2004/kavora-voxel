@@ -1,5 +1,6 @@
 package dev.voxel.vk;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.settings.Option;
 import dev.voxel.settings.Settings;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
@@ -40,7 +41,7 @@ public final class RayMeshes {
 
     private static boolean capturing;
 
-    public static boolean enabled() { return capturing && RayFeatures.available(); }
+    public static boolean enabled() { return capturing && DeviceProfile.raysAvailable(); }
 
     public static void capture(boolean active) {
         capturing = active;
@@ -48,7 +49,7 @@ public final class RayMeshes {
     }
 
     public static boolean requested() {
-        return RayFeatures.available() && Settings.saved().on(Option.ENABLED) && Settings.saved().on(Option.SHADOW_MODE);
+        return DeviceProfile.raysAvailable() && Settings.saved().on(Option.ENABLED) && Settings.saved().on(Option.SHADOW_MODE);
     }
 
     public static void reset() {
@@ -67,7 +68,7 @@ public final class RayMeshes {
 
     public static void upload(ChunkBuildOutput output) {
         if (!(ChunkMeshFormats.getCurrent() instanceof CompactChunkVertex)) {
-            RayFeatures.disable(new IllegalStateException("Unsupported Sodium vertex format"));
+            DeviceProfile.of(RenderSystem.getDevice()).disableRays(new IllegalStateException("Unsupported Sodium vertex format"));
             return;
         }
         var section = output.section;

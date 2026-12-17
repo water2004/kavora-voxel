@@ -33,12 +33,12 @@ final class ComputeKernels {
 
     private final String[] sources = new String[Pass.ORDER.length];
 
-    ComputeKernels(VkDevice device, Path directory, ComputeKernels previous,
+    ComputeKernels(DeviceProfile profile, Path directory, ComputeKernels previous,
                    boolean prediction, java.util.function.Consumer<String> stage) throws IOException {
-        this.device = device;
+        this.device = profile.backend.vkDevice();
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                if (!pass.compute(prediction) || (pass.rayPass() && !RayFeatures.available())) continue;
+                if (!pass.shouldCompile(prediction, profile.rays())) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 byte[] code;
@@ -54,10 +54,10 @@ final class ComputeKernels {
                     code = compiler.compile(pass, source);
                 }
                 try {
-                    createPipeline(pass, code);
+                    createPipeline(pass, code, profile.pushDescriptors);
                 } catch (RuntimeException e) {
                     if (!pass.rayPass()) throw e;
-                    RayFeatures.disable(e);
+                    profile.disableRays(e);
                 }
             }
         } catch (IOException | RuntimeException | Error e) {
@@ -79,7 +79,7 @@ final class ComputeKernels {
         }
     }
 
-    private void createPipeline(Pass pass, byte[] data) {
+    private void createPipeline(Pass pass, byte[] data, int maxPush) {
         int i = pass.ordinal();
         ByteBuffer code = MemoryUtil.memAlloc(data.length).put(data).flip();
         long module = 0;
@@ -90,6 +90,9 @@ final class ComputeKernels {
             check(vkCreateShaderModule(device, shader, null, result), pass + " module");
             module = result.get(0);
             resources[i] = reflect(s, code);
+            if (resources[i].length > maxPush)
+                throw new IllegalStateException(pass + " needs " + resources[i].length +
+                        " push descriptors, device supports " + maxPush);
             var bindings = VkDescriptorSetLayoutBinding.calloc(resources[i].length, s);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];

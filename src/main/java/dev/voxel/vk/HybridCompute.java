@@ -8,13 +8,10 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
-import dev.voxel.mixin.DeviceAccess;
-import dev.voxel.world.DistantTerrain;
 import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -27,6 +24,7 @@ import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.ComputeKernels.check;
+import static dev.voxel.vk.WorldLayout.FIELD_BYTES;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;
 
@@ -40,10 +38,9 @@ public final class HybridCompute implements AutoCloseable {
 
     private record Target(StorageImage image, int binding, VulkanGpuSampler sampler) {}
     private final ArrayList<Target> targets = new ArrayList<>();
+    private final DeviceProfile capabilities;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
-    private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 7 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private int shadowTexels, cloudWidth, cloudHeight;
     private CloudFields cloudFields;
@@ -78,32 +75,15 @@ public final class HybridCompute implements AutoCloseable {
     private int shadowWidth() { return 144 * shadowTexels; }
     private int shadowHeight() { return 128 * shadowTexels; }
 
-    public static boolean supported(GpuDevice gpu) {
-        return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
-    }
-
-    public HybridCompute(GpuDevice gpu, int localBytes, boolean horizon, PipelineJob preparation) throws IOException {
-        device = (VulkanDevice) ((DeviceAccess) gpu).voxel$backend();
+    public HybridCompute(int localBytes, boolean horizon, PipelineJob preparation) throws IOException {
+        capabilities = preparation.profile;
+        device = capabilities.backend;
         encoder = device.createCommandEncoder();
         this.localBytes = localBytes;
         this.horizon = horizon;
-        try (var stack = MemoryStack.stackPush()) {
-            var props = VkPhysicalDeviceProperties.calloc(stack);
-            vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(),props);
-            long range = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
-            long allocation = device.getDeviceInfo().limits().maxMemoryAllocationSize();
-            long space = Math.min(Integer.MAX_VALUE,allocation-FIELD_BYTES-CloudFields.PHASE_BYTES)-localBytes;
-            long terrain = Settings.startup().get(Option.TERRAIN_MIB);
-            long pages = horizon ? Math.clamp(terrain,2L,Math.ceilDiv(range,1L<<20))<<20 : 256L;
-            surfaceOffset = localBytes+(int)(Math.min(pages,Math.min(range,space-256)) & ~255L);
-            long budget = Settings.startup().get(Option.MODEL_MIB);
-            if (budget==0) budget=Math.ceilDiv(localBytes+(surfaceOffset-localBytes)/2L,1L<<20);
-            long requested = Math.min(Math.max(0,budget),Math.ceilDiv(range,1L<<20))<<20;
-            long capacity = Math.min(requested,Math.min(range,space-(surfaceOffset-localBytes))) & ~255L;
-            // Keep a legal descriptor even when no page can be placed.
-            worldBytes = surfaceOffset+(horizon && DistantTerrain.SURFACES && capacity>=DistantTerrain.MIN_SURFACE_BYTES
-                    ? (int)capacity : 256);
-        }
+        WorldLayout layout = WorldLayout.plan(capabilities, localBytes, horizon);
+        surfaceOffset = layout.surfaceOffset();
+        worldBytes = layout.worldBytes();
         var ready = preparation.take();
         kernels = ready.kernels();
         cloudPipelines = ready.clouds();
@@ -123,7 +103,7 @@ public final class HybridCompute implements AutoCloseable {
             cloudFields = new CloudFields(device,encoder);
             galaxy = TextureAsset.load(device, "sky/galaxy.rg8", GpuFormat.RG8_UNORM, 8192, 1024, 6);
             stars = TextureAsset.load(device, "sky/stars.rgba8", GpuFormat.RGBA8_UNORM, 162, 6 * 162, 1);
-            if (RayFeatures.available()) {
+            if (capabilities.rays()) {
                 shadowNoise = TextureAsset.load(device, "voxel/shadow.rg8", GpuFormat.RG8_UNORM,
                         Pass.DISK_TILE, Pass.DISK_TILE, 1);
             }
@@ -152,7 +132,7 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public void reload(Path directory) throws IOException {
-        var replacement = new ComputeKernels(device.vkDevice(), directory, kernels, cloudPipelines != null, ignored -> {});
+        var replacement = new ComputeKernels(capabilities, directory, kernels, cloudPipelines != null, ignored -> {});
         encoder.queueForDestroy(kernels::destroy);
         kernels = replacement;
         atmosphereDirty = orbitDirty = true;
@@ -285,11 +265,6 @@ public final class HybridCompute implements AutoCloseable {
         return cloudView.available() && cloudMap.available();
     }
 
-    public static boolean hasCloudMatrices(GpuDevice gpu) {
-        return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice vk &&
-                vk.vkDevice().getCapabilities().VK_KHR_cooperative_matrix;
-    }
-
     public boolean render(RenderTarget target, ByteBuffer uniforms, ByteBuffer mobile, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           Terrain terrain, GpuTextureView blockAtlas, GpuTextureView actorSun,
                           Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, float sunY, int particleRadius, int instances) {
@@ -410,7 +385,7 @@ public final class HybridCompute implements AutoCloseable {
                     }
                     case RAY_BUILD -> {
                         if (daylight && RayMeshes.enabled()) {
-                            if (rayScene == null) rayScene = new RayScene(device, encoder);
+                            if (rayScene == null) rayScene = new RayScene(capabilities, encoder);
                             rayActive = rayScene.bind(cmd, stack, sets, width, height);
                         } else if (rayScene != null) {
                             rayScene.close();

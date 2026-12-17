@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
+import dev.voxel.vk.DeviceProfile;
 import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import dev.voxel.terrain.ActorPass;
@@ -87,7 +88,9 @@ public final class HybridRenderer {
     public boolean active() { return active; }
     public VoxelWorld localWorld() { return world; }
     public boolean cloudInferenceAvailable() {
-        return compute!=null ? compute.cloudInferenceAvailable() : HybridCompute.hasCloudMatrices(RenderSystem.getDevice());
+        if (compute != null) return compute.cloudInferenceAvailable();
+        var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
+        return profile != null && profile.clouds();
     }
     public boolean replacesSediment() { return history && !disabled; }
     public boolean hasKeyLight() { return skybox != Skybox.NONE; }
@@ -121,9 +124,9 @@ public final class HybridRenderer {
     public PipelineJob preparePipelines() {
         if (disabled || compute != null || !Settings.live().on(ENABLED)) return null;
         if (preparing == null) {
-            var gpu = RenderSystem.getDevice();
-            if (!HybridCompute.supported(gpu)) return null;
-            preparing = new PipelineJob(gpu, DistantWindow.ENABLED && DistantTerrain.SURFACES);
+            var profile = DeviceProfile.of(RenderSystem.getDevice());
+            if (profile == null) return null;
+            preparing = new PipelineJob(profile, DistantWindow.ENABLED && DistantTerrain.SURFACES);
         }
         return preparing;
     }
@@ -164,7 +167,7 @@ public final class HybridRenderer {
         }
         if (compute == null && level != null && Settings.live().on(ENABLED)) {
             var device = RenderSystem.getDevice();
-            if (!HybridCompute.supported(device)) {
+            if (DeviceProfile.of(device) == null) {
                 LOG.warn("Hybrid lighting needs Vulkan. Keeping the current renderer.");
                 disabled = true;
                 return;
@@ -175,7 +178,7 @@ public final class HybridRenderer {
             if (job == null || !job.done()) return;
             if (job.failed()) { disabled = true; return; }
             try {
-                compute = new HybridCompute(device, VoxelWorld.BYTES, DistantWindow.ENABLED, job);
+                compute = new HybridCompute(VoxelWorld.BYTES, DistantWindow.ENABLED, job);
                 preparing = null;
                 neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
                 device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));

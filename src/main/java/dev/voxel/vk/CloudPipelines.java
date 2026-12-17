@@ -24,10 +24,10 @@ final class CloudPipelines {
     final CloudModel model;
     final long maxRange, alignment;
 
-    static CloudPipelines prepare(VkDevice device, Consumer<String> stage) {
-        if (!device.getCapabilities().VK_KHR_cooperative_matrix) return null;
-        var matrix=CloudMatrix.query(device.getPhysicalDevice());
-        if (matrix==null) return null;
+    static CloudPipelines prepare(DeviceProfile profile, Consumer<String> stage) {
+        if (!profile.clouds()) return null;
+        var matrix=profile.matrix;
+        var device=profile.backend.vkDevice();
         try {
             var result = new CloudPipelines(device,matrix,stage);
             LOG.info("Cloud inference uses VK_KHR_cooperative_matrix {}",matrix);
@@ -35,7 +35,7 @@ final class CloudPipelines {
         } catch (CancellationException cancelled) {
             throw cancelled;
         } catch (IOException | RuntimeException unavailable) {
-            LOG.warn("Cannot prepare cloud inference, using two-stream illumination",unavailable);
+            profile.disableClouds(unavailable);
             return null;
         }
     }

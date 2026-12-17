@@ -5,6 +5,6 @@
   "client": ["OpenWorldMixin", "NewWorldMixin", "ConnectMixin", "RealmMixin", "TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "ParticleLightMixin", "TorchFlameMixin", "AvatarSkinMixin", "FirstPersonLightMixin", "AvatarLightMixin", "WaterFluidMixin", "ActorDrawMixin",
     "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
     "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "RayAllocatorMixin", "SectionUploadMixin", "SectionMeshMixin",
-    "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
+    "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "DeviceProfileMixin", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }

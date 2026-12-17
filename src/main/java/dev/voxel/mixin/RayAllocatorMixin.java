@@ -2,7 +2,7 @@ package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.backend.vulkan.VulkanBackend;
-import dev.voxel.vk.RayFeatures;
+import dev.voxel.vk.DeviceProfile;
 import org.lwjgl.util.vma.VmaAllocatorCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +18,7 @@ abstract class RayAllocatorMixin {
         target = "Lorg/lwjgl/util/vma/Vma;vmaCreateAllocator(Lorg/lwjgl/util/vma/VmaAllocatorCreateInfo;Lorg/lwjgl/PointerBuffer;)I"), index = 0)
     private static VmaAllocatorCreateInfo voxel$addresses(VmaAllocatorCreateInfo info,
                                                           @Local(argsOnly = true) VkDevice device) {
-        if (RayFeatures.configure(device)) info.flags(info.flags() | VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT);
+        if (DeviceProfile.addressable(device)) info.flags(info.flags() | VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT);
         return info;
     }
 }

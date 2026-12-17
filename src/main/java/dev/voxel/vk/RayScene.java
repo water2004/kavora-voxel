@@ -1,7 +1,6 @@
 package dev.voxel.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
-import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import dev.voxel.vk.RayMeshes.Mesh;
 import dev.voxel.vk.RayMeshes.Section;
 import org.lwjgl.system.MemoryStack;
@@ -20,6 +19,7 @@ final class RayScene implements AutoCloseable {
     private static final int WRITE = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     private static final int SLOT_BYTES = 32, HEADER_BYTES = 32;
     private static final int TRACE = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    private final DeviceProfile profile;
     private final RayMemory memory;
     private final RayHistory shadows;
     private final LinkedHashMap<Section, RayMemory.Tree> sections = new LinkedHashMap<>();
@@ -30,7 +30,9 @@ final class RayScene implements AutoCloseable {
     private int builds;
     private long triangles;
 
-    RayScene(VulkanDevice backend, VulkanCommandEncoder encoder) {
+    RayScene(DeviceProfile profile, VulkanCommandEncoder encoder) {
+        this.profile = profile;
+        var backend = profile.backend;
         memory = new RayMemory(backend, encoder);
         shadows = new RayHistory(backend, encoder);
     }
@@ -221,7 +223,7 @@ final class RayScene implements AutoCloseable {
                     VkDescriptorBufferInfo.calloc(1,s).buffer(instances.handle).range(tableBytes));
             return true;
         } catch (RuntimeException e) {
-            RayFeatures.disable(e);
+            profile.disableRays(e);
             close();
             RayMeshes.reset();
             return false;
