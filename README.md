@@ -88,7 +88,23 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 - [AddonSupport](src/main/java/dev/voxel/addon/AddonSupport.java) 在创建实例前收集 API 版本和实例扩展，选定物理设备后逐项合并可用的功能组，最后用逻辑设备实际启用的集合复核。SDK 不参与显卡选择。
 - [NativeProbe](src/main/java/dev/voxel/addon/NativeProbe.java) 用 Java 25 FFM 调用[版本化 C 接口](native/probe.hpp)。每次查询结束就释放库和临时内存。SDK 特有的头文件、结构体和错误码留在各自的 C++ 适配库中。
 
-**当前附加包用于能力探测。** 把需要的包放入开发实例的 `mods/`，重启后在日志中查找 `SDK`。重建与帧生成分别报告。`FOUND` 只表示 SDK 查询通过或枚举到了实现。实际画面仍由内置 TAA 重建，游戏仍然逐帧呈现。目前没有调用厂商超分、插帧或低延迟接口。后续重建应在 HDR 后处理前替换 TAA。帧生成还需要单独处理无 HUD 画面、提交同步、呈现节奏和交换链重建。
+### 超分辨率与帧生成
+
+按需将下列附加包与主模组一起放入 `mods/`，重启客户端，在 **选项 → Kavora Voxel → 超分辨率与帧生成** 中切换。默认关闭。左右键正反向选择，Shift 点击恢复默认值。重建和插帧可单独启用，也能跨包组合。实际可选项取决于已安装的包、Vulkan 设备和驱动。
+
+| 附加包 | 超分辨率及原生抗锯齿 | 每两张真实帧之间插入一帧 |
+| --- | --- | --- |
+| `kavora-voxel-dlss` | DLSS SR / DLAA | DLSS Frame Generation |
+| `kavora-voxel-fsr` | FSR | FSR Frame Generation |
+| `kavora-voxel-xess` | XeSS SR / Native AA | 此版 XeSS SDK 没有 Vulkan 插帧入口，可搭配 FSR 包 |
+
+- [FrameEffects](src/main/java/dev/voxel/vk/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/voxel/addon/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
+- [FramePipeline](src/main/java/dev/voxel/vk/FramePipeline.java) 采用 SDK 返回的渲染尺寸，世界阶段输出线性 HDR、反向深度、去抖动运动矢量和响应遮罩。各厂商重建替换内置 TAA，随后进行曝光、泛光和全分辨率色调映射。质量档由各 SDK 定义，内部尺寸可能不同。
+- 插帧使用无手部和 HUD 的世界画面，在游戏绘制界面后合成被改变的像素。上一张真实帧在下一帧场景计算过程中呈现，生成帧在游戏正常的呈现点输出。切镜、暂停、进入菜单和历史失效时跳过插帧。半透明界面使用真实帧中已经混合的颜色，快速转动时边缘仍可能不匹配。
+- 插帧不提高游戏逻辑更新率，可能增加操作延迟。当前没有接入 Reflex、Anti-Lag 或多帧生成。日志中的 `FOUND` 只代表 SDK 查询成功，`Active SR` 记录实际启用的方案与尺寸。找不到可用 SDK 或初始化失败时可继续使用内置渲染。
+
+### 单独构建附加包
+
 
 主包构建不需要任何厂商 SDK。可选包目前只打包 Windows x86-64，匹配 JVM 的平台和指令集架构。其他平台缺少匹配二进制时跳过该包。客户端只读取已安装的 Fabric 模组，校验后解包到实例内的 `.kavora-voxel/native/`。包内哈希用于发现损坏，请仅安装来源可信的包。
 
@@ -114,8 +130,11 @@ python tools/addons.py --fetch dlss fsr xess
 ./dev.ps1 runScenes '-Pscenes=cabin,scopehouse,scopepan' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=6' '-Dvoxel.waitHorizon=true'
 ./dev.ps1 runScenes '-Pscenes=shore,glide,shafts,torch,edit,flight' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.samples=120'
 ./dev.ps1 runScenes '-Pscenes=milky,bulge,starcrest,starsound,starpan,starclock' -Pwidth=1920 -Pheight=1080 '-Dvoxel.distance=10' '-Dvoxel.fixedTime=17.75' '-Dvoxel.waitHorizon=true'
+./dev.ps1 runScenes -Pscenes=shorepan -Pwidth=1280 -Pheight=720 '-Dvoxel.distance=6' '-Dvoxel.waitHorizon=true' '-Dvoxel.interpolation=true'
 python tools/profile.py run/voxel-gpu.csv
 ```
+
+插帧对照需要先在开发实例安装附加包并启用帧生成。加上 `-Dvoxel.interpolation=true` 会在正常截图旁写入 `middle_` 前缀的图像，表示前一张与当前真实帧之间的插帧。计时时请关闭连续截图。`inputs_ms` 记录输入转换，`temporal_ms` 是内置 TAA 或 SDK 超分，`frame_generation_ms` 和 `ui_compose_ms` 分别包含插帧、界面合成和相应的图像传输。`gpu_frame_ms` 用两次游戏帧边界的 Vulkan 时间戳度量每个游戏帧的 GPU 时间，不能直接换算为屏幕实际显示的帧率。
 
 用 Java 25 运行 `java tools/LabProbe.java` 可在开发实例的 `run/resourcepacks/` 生成可选的数值测试包。启用该包后，用 `pasture,boards,glaze,scopehouse,water` 机位和 12–15 号视图检查通道。包内高对比度色带用于验证材质编码，正常游玩时应停用。
 
