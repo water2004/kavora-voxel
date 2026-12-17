@@ -120,9 +120,14 @@ final class GraphBuffers implements AutoCloseable {
                 if (slot.size==null) continue;
                 long required=size(slot.size.get());
                 if (slot.range!=required) {
-                    slot.allocation=allocate(slot,required,stack);
+                    // A new logical extent invalidates scratch contents. The
+                    // allocation can be reused across changing primitive counts.
+                    if (old==null || old.capacity<required) {
+                        long capacity=old==null?required:Math.min(limit,Long.highestOneBit(required-1)<<1);
+                        slot.allocation=allocate(slot,capacity,stack);
+                        retire(old);
+                    }
                     slot.range=required;
-                    retire(old);
                     vkCmdFillBuffer(cmd,slot.allocation.buffer,0,required,0);
                 }
                 continue;
