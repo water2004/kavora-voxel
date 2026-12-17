@@ -149,6 +149,11 @@ public final class Capture {
             preparing = server.submit(() -> Scene.optics(server.overworld()));
             return;
         }
+        if (scene.name().startsWith("LAMP_") && !built) {
+            built = true;
+            preparing = server.submit(() -> Scene.lamps(server.overworld()));
+            return;
+        }
         if (scene.name().startsWith("SHADE_")) {
             if (!built) {
                 built = true;

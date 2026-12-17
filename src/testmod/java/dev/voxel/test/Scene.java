@@ -37,6 +37,11 @@ enum Scene {
     CONE_NEAR(342, 201, -56, 0, 17, 10100),
     CONE_SIDE(342, 206, -88, 0, 12, 10100),
     CONE_HIGH(342, 228, -56, 0, 52, 10100),
+    // A single torch, a bank of cold lamps and a one-block occluder on the same receiver.
+    LAMP_NEAR(496.5, 196, -18, 0, 6, 18000),
+    LAMP_MID(496.5, 196, -38, 0, 3, 18000),
+    LAMP_FAR(496.5, 196, -64, 0, 2, 18000),
+    LAMP_PULL(496.5, 196, -18, 0, 6, 18000, new Sweep(0, 0, -46, 0, -4)),
     // Scoped takes start outside Sodium's six-chunk radius. Visit the
     // corresponding ground scene first to seed its observation record.
     SCOPEHOUSE(1055,129,936,90,21.55f,7600),
@@ -474,6 +479,19 @@ enum Scene {
             int height = 18-(int)Math.round(2*Math.hypot(x,z));
             for (int y=1; y<=height; y++) set(level, origin.offset(x, y, z), STONE);
         }
+    }
+
+    static void lamps(ServerLevel level) {
+        var base = new BlockPos(496, 192, 0);
+        for (int x=-23;x<=23;x++) {
+            for (int z=-10;z<=5;z++) set(level,base.offset(x,0,z),SMOOTH_QUARTZ);
+            for (int y=1;y<=10;y++) set(level,base.offset(x,y,5),SMOOTH_QUARTZ);
+        }
+        set(level,base.offset(-14,1,2),Blocks.TORCH);
+        for (int y=1;y<=6;y++) for (int x=3;x<=13;x+=2)
+            set(level,base.offset(x,y,2),END_ROD);
+        for (int y=1;y<=7;y++) for (int x=3;x<=7;x++)
+            set(level,base.offset(x,y,0),SMOOTH_QUARTZ);
     }
 
     // Fixed dark room. Only the size of a flush lava pool and its lid
