@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.world.HeldLights;
 import dev.voxel.world.VoxelWorld;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4f;
@@ -30,8 +31,6 @@ public final class SceneCapture implements AutoCloseable {
     public VoxelWorld localWorld() { return world; }
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
-    public boolean hasKeyLight() { return keyLight; }
-    public float sunAngle() { return sunAngle; }
     public boolean replacedWeather() { return weather; }
     public boolean replacesSediment() { return sediment; }
 
@@ -71,7 +70,18 @@ public final class SceneCapture implements AutoCloseable {
                 ? Minecraft.getInstance().gameRenderer.lightmap() : bound;
     }
 
-    public void copyOpaque(RenderTarget target) {
+    /** Both the actor depth test and the scene copy require the solid pass to be closed. */
+    public void finishOpaque(GameRenderer renderer) {
+        var target = renderer.mainRenderTarget();
+        try {
+            if (keyLight) {
+                var camera = renderer.gameRenderState().levelRenderState.cameraRenderState;
+                ActorPass.INSTANCE.sun.render(camera.pos, sunAngle);
+            }
+            terrain.recordActors(target.getDepthTextureView());
+        } finally {
+            ActorMotion.INSTANCE.end();
+        }
         if (opaque == null) {
             opaque = new TextureTarget("Opaque world",target.width,target.height,GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
         } else if (target.width != opaque.width || target.height != opaque.height) {

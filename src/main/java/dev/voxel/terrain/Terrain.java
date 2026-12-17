@@ -6,11 +6,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
-import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import java.util.function.Consumer;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector4f;
 
@@ -79,9 +79,7 @@ public final class Terrain implements AutoCloseable {
         hasVelocity = ActorPass.INSTANCE.writeData(solidData(), depth, translucentData(),solidLab());
     }
 
-    public void draw(RenderTarget target, ChunkSectionsToRender chunks, GpuSampler sampler, GpuTextureView atlas,
-                     ChunkSectionLayerGroup group) {
-        if (!chunks.getClass().getName().equals("net.caffeinemc.mods.sodium.client.util.SodiumChunkSection")) return;
+    public void draw(RenderTarget target, ChunkSectionLayerGroup group, Consumer<RenderPass> render) {
         if (opaque == null) {
             opaque = new TextureTarget("Solid material", target.width, target.height, GpuFormat.RGBA8_UNORM, null);
             transparent = new TextureTarget("Translucent material", target.width, target.height, GpuFormat.RGBA8_UNORM, null);
@@ -117,7 +115,7 @@ public final class Terrain implements AutoCloseable {
             if (withLab) pass.setUniform("u_LabIndex",materials.index,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             drawing = true;
-            chunks.renderGroup(group, pass, sampler, atlas, false);
+            render.accept(pass);
             captured = true;
         } finally {
             drawing = false;
