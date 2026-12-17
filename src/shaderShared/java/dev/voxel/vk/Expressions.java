@@ -115,6 +115,7 @@ public final class Expressions {
                 case "<" -> (x,y)->x<y?1:0; case ">" -> (x,y)->x>y?1:0;
                 case "<=" -> (x,y)->x<=y?1:0; case ">=" -> (x,y)->x>=y?1:0;
                 case "min" -> Math::min; case "max" -> Math::max; case "rem" -> Math::IEEEremainder;
+                case "pow" -> Math::pow;
                 default -> throw new IllegalArgumentException("Unknown operator " + op);
             };
             return () -> f.applyAsDouble(a.get(),b.get());
