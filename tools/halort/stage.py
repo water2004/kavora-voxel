@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK = ROOT / ".dev" / "halo" / "project"
 VK = WORK / "src/main/java/dev/voxel/vk"
+PASSES = WORK / "src/shaderShared/java/dev/voxel/vk/Pass.java"
 SHADERS = WORK / "src/main/resources/voxel"
 CAMERAS = ("cloud_rim,cloud_face,cloud_noon,cloud_bands,cloud_west,clouddawn,cloud_top,cloud_rain,"
            "cloud_sea,cloud_above,highnoon,cloud_over,pines,dusk,cloud_deck,clouddusk")
@@ -108,7 +109,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                     "kernels.descriptors(s,104);\n        halo.bindPhase(sets.get(103),s);")
             replace(java, "halo = new HaloProbe(device,s,w,h);", """halo = new HaloProbe(device,s,w,h);
         create(cmd, s, 101, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
-            replace(VK / "Pass.java", "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
+            replace(PASSES, "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
             replace(java, "case VOLUME -> {", """case PT_FIELD -> {
                         if (daylight && halo.first()) kernels.run(cmd,pass,sets,1024,1024,96);
                     }
@@ -127,7 +128,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                         "                            kernels.run(cmd,pass,sets,8*((width+1)/2),"
                         f"8*Math.ceilDiv((height+1)/2,{stripes}));")
             return
-        replace(VK / "Pass.java", "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, HALO_PROFILE, VOLUME,")
+        replace(PASSES, "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, HALO_PROFILE, VOLUME,")
         replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {
                         if (daylight) {
                             kernels.run(cmd, pass, sets, (width+1)/2, (height+1)/2);

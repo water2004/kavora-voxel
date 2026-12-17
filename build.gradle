@@ -36,10 +36,14 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 
+// Compile the same pure shader code into the mod and the offline tool.
+// Changing unrelated Java classes must not invalidate every SPIR-V binary.
 sourceSets {
+    main.java.srcDir 'src/shaderShared/java'
     shaderTool {
-        compileClasspath += configurations.compileClasspath + main.output.classesDirs
-        runtimeClasspath += configurations.runtimeClasspath + main.output.classesDirs
+        java.srcDir 'src/shaderShared/java'
+        compileClasspath += configurations.compileClasspath
+        runtimeClasspath += configurations.runtimeClasspath
     }
     testmod {
         compileClasspath += main.compileClasspath + main.output
