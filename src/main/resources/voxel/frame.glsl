@@ -71,6 +71,8 @@ layout(binding=27) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
+#define externalResolve ((sizeFlags.z & 65536) != 0)
+vec2 resolvedUv(vec2 uv) { return externalResolve ? vec2(uv.x,1.-uv.y) : uv; }
 #define hasMovingLights ((sizeFlags.z & 32768) != 0)
 #define hasMaterials ((sizeFlags.z & 1) != 0)
 #define weatherRadius ((sizeFlags.z >> 4)&15)

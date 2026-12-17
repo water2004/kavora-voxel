@@ -39,7 +39,7 @@ final class ComputeKernels {
         var shaders = new ShaderSources(directory);
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                if (!pass.shouldCompile(prediction, profile.rays())) continue;
+                if (!pass.shouldCompile(prediction, profile.rays(), profile.reconstruction())) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 byte[] code;

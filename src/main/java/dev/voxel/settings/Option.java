@@ -12,7 +12,10 @@ public enum Option {
     TERRAIN_MIB(Page.VIDEO, 128, 32, Unit.BUFFER_MIB, 32, Unit.MEM, true),
     MODEL_MIB(Page.VIDEO, 0, 0, Unit.BUFFER_MIB, 32, Unit.MEM, true),
 
-    TAA(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE),
+    UPSCALER(Page.RECONSTRUCTION, 0, 0, 3, 1, Unit.CHOICE),
+    SR_QUALITY(Page.RECONSTRUCTION, 1, 0, 4, 1, Unit.CHOICE),
+    FRAME_GENERATION(Page.RECONSTRUCTION, 0, 0, 2, 1, Unit.CHOICE),
+    TAA(Page.RECONSTRUCTION, 1, 0, 1, 1, Unit.TOGGLE),
     LAB_PBR(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE, true),
     FULL_CLOUDS(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
     FULL_SKY(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
@@ -50,11 +53,11 @@ public enum Option {
     CONTRAST(Page.IMAGE, 100, 50, 150, 1, Unit.PCT),
     WARMTH(Page.IMAGE, 0, -100, 100, 5, Unit.PCT);
 
-    public enum Page { VIDEO, QUALITY, LIGHT, SKY, WATER, IMAGE;
+    public enum Page { VIDEO, QUALITY, RECONSTRUCTION, LIGHT, SKY, WATER, IMAGE;
         public Component title() { return Component.translatable("kv.page." + name().toLowerCase(Locale.ROOT)); }
     }
     enum Unit {
-        TOGGLE, PCT, PX, US, MEM, EV;
+        TOGGLE, CHOICE, PCT, PX, US, MEM, EV;
         // The world buffer uses signed int byte offsets. The final allocation
         // also accounts for other regions and the device's descriptor range.
         static final int BUFFER_MIB = Math.ceilDiv(Integer.MAX_VALUE, 1 << 20);
@@ -82,6 +85,20 @@ public enum Option {
     }
 
     public boolean video() { return page == Page.VIDEO; }
+    boolean choice() { return unit == Unit.CHOICE; }
+
+    private boolean supported(int id) {
+        if (id == 0 || this == SR_QUALITY) return true;
+        var profile = dev.voxel.vk.DeviceProfile.of(com.mojang.blaze3d.systems.RenderSystem.tryGetDevice());
+        return profile != null && profile.supports(id, this == FRAME_GENERATION);
+    }
+
+    int cycle(int value, int direction) {
+        do value = Math.floorMod(value + direction, max+1);
+        while (!supported(value));
+        return value;
+    }
+
     public boolean toggle() { return unit == Unit.TOGGLE; }
     public Component label() { return Component.translatable("kv.option." + key); }
     public Component hint() {
@@ -94,6 +111,9 @@ public enum Option {
         if(this==SHADOW_MODE) return Component.translatable(value==0 ? "kv.shadow.soft" : "kv.shadow.ray");
         if(this==CLOUD_RENDERING) return Component.translatable(value==0 ? "kv.cloud.standard" : "kv.cloud.detailed");
         return switch (unit) {
+            case CHOICE -> this == SR_QUALITY ? Component.translatable("kv.quality." + value)
+                    : value == 0 ? Component.translatable("options.off")
+                    : Component.literal(switch(value) { case 1 -> "DLSS"; case 2 -> "FSR"; default -> "XeSS"; });
             case TOGGLE -> Component.translatable(value == 0 ? "options.off" : "options.on");
             case PCT -> Component.literal(value + "%");
             case PX -> Component.literal(value + " px");
@@ -123,6 +143,9 @@ public enum Option {
 
     public boolean available(Settings value) {
         return switch (this) {
+            case UPSCALER, FRAME_GENERATION -> value.get(this) != 0 || cycle(0, 1) != 0;
+            case SR_QUALITY -> value.get(UPSCALER) != 0 && UPSCALER.supported(value.get(UPSCALER));
+            case TAA -> value.get(UPSCALER) == 0 || !UPSCALER.supported(value.get(UPSCALER));
             case MODEL_DETAIL -> value.on(HORIZON) && value.on(MODELS);
             case FULL_CLOUDS, COVER, CLOUD_SHADOW, CLOUD_RENDERING -> value.on(CLOUDS);
             case SHAFTS -> value.get(FOG) > 0;

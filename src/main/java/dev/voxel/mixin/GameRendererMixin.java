@@ -1,6 +1,8 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -20,6 +22,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(GameRenderer.class)
 abstract class GameRendererMixin {
+    @ModifyReturnValue(method = "mainRenderTarget", at = @At("RETURN"))
+    private RenderTarget voxel$world(RenderTarget original) {
+        return HybridRenderer.INSTANCE.worldTarget(original);
+    }
+
     // Capture the mutable local before Sodium copies it. Minecraft subsequently appends bob and hurt.
     @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "org/joml/Matrix4f"))
     private Matrix4f voxel$projection(Matrix4f matrix) {
@@ -46,6 +53,7 @@ abstract class GameRendererMixin {
             target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
     private void voxel$shade(CallbackInfo ci) {
         HybridRenderer.INSTANCE.shade((GameRenderer)(Object)this);
+        HybridRenderer.INSTANCE.generate();
     }
 
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target =

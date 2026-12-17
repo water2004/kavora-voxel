@@ -34,7 +34,7 @@ final class ShaderOptionWidget extends AbstractWidget {
         this.screen = screen;
         this.option = option;
         var tip = option.hint().copy().append("\n").append(Component.translatable(
-                option.toggle() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
+                option.toggle() || option.choice() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
         setTooltip(Tooltip.create(tip));
         setTooltipDelay(Duration.ofMillis(500));
     }
@@ -52,8 +52,8 @@ final class ShaderOptionWidget extends AbstractWidget {
 
     @Override protected void extractWidgetRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
-        double position = option.toggle() ? -1 : (double)(number-option.min)/(option.max-option.min);
-        if (!option.toggle() && active && (isHoveredOrFocused() || dragging)) {
+        double position = option.toggle() || option.choice() ? -1 : (double)(number-option.min)/(option.max-option.min);
+        if (!option.toggle() && !option.choice() && active && (isHoveredOrFocused() || dragging)) {
             IrisWidgets.drawSlider(gui, font, value, getX(), getY(), width, height, isFocused(), dragging, position);
         } else {
             IrisWidgets.drawOption(gui, font, getMessage(), value, getX(), getY(), width, height,
@@ -68,6 +68,8 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public void onClick(MouseButtonEvent event, boolean doubleClick) {
         dragging = false;
         if (event.hasShiftDown()) screen.change(option, option.initial);
+        else if (option.choice()) screen.change(option, option.cycle(number,
+                event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? -1 : 1));
         else if (option.toggle()) screen.change(option, 1-number);
         else if (event.hasControlDown() || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) screen.edit(option);
         else {
@@ -91,6 +93,8 @@ final class ShaderOptionWidget extends AbstractWidget {
     @Override public boolean keyPressed(KeyEvent event) {
         if (!active || !visible) return false;
         if (event.isConfirmation() && event.hasShiftDown()) screen.change(option, option.initial);
+        else if (option.choice() && (event.isConfirmation() || event.isRight() || event.isLeft()))
+            screen.change(option, option.cycle(number, event.isLeft() ? -1 : 1));
         else if (option.toggle() && (event.isConfirmation() || event.isRight() || event.isLeft()))
             screen.change(option, 1-number);
         else if (event.isConfirmation()) screen.edit(option);

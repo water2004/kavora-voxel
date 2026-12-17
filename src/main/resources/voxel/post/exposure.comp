@@ -8,7 +8,7 @@ void main() {
     for (int i=0;i<144;i++) {
         ivec2 xy = ivec2(gl_LocalInvocationID.xy)+8*ivec2(i&15,i>>4);
         vec2 uv = (vec2(xy)+.5)/vec2(128,72);
-        float y = luminance(textureLod(resolvedTex,uv,0.).rgb);
+        float y = luminance(textureLod(resolvedTex,resolvedUv(uv),0.).rgb);
         float bin = clamp((log2(max(1e-5,y))+12.)*4.,0.,63.);
         atomicAdd(bins[uint(bin)],1u);
     }

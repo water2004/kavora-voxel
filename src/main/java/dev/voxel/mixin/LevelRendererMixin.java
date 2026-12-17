@@ -112,6 +112,7 @@ abstract class LevelRendererMixin {
             // Keep weather, late particles, world border and outlines out of the
             // material buffers. All geometry passes have closed at this point.
             renderer.shade(gameRenderer);
+            target = gameRenderer.mainRenderTarget();
         }
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Voxel translucency", target.getColorTextureView(), Optional.empty(),

@@ -197,6 +197,18 @@ public final class HybridRenderer {
         if (compute != null) compute.endFrame();
     }
 
+    public RenderTarget worldTarget(RenderTarget target) {
+        return compute == null ? target : compute.frames.target(target);
+    }
+
+    public void generate() {
+        if (compute != null) compute.generate();
+    }
+
+    public com.mojang.renderpearl.api.textures.GpuTextureView present(com.mojang.renderpearl.api.textures.GpuTextureView color) {
+        return compute == null ? color : compute.present(color);
+    }
+
     public Matrix4f prepare(GameRenderer renderer, Matrix4f matrix) {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
@@ -235,9 +247,9 @@ public final class HybridRenderer {
         state.cloudColor = 0;
         int sample = frame & 7;
         projection = matrix;
-        if (!frameSettings.on(TAA)) return matrix;
-        return matrix.m20(matrix.m20() + 2 * JITTER_X[sample] / target.width)
-                .m21(matrix.m21() + 2 * JITTER_Y[sample] / target.height);
+        if (compute.frames.begin(target)) history = false;
+        boolean taa = frameSettings.on(TAA);
+        return compute.frames.jitter(matrix,frame,taa ? JITTER_X[sample] : 0,taa ? JITTER_Y[sample] : 0);
     }
 
     public void copyOpaque(RenderTarget target) {
@@ -373,6 +385,7 @@ public final class HybridRenderer {
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
                 | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0)
                 | (surfaceInstances>0 ? 1 << 13 : 0) | (terrain.labIndex()!=null ? 1 << 14 : 0);
+        if (compute.frames.reconstructing()) flags |= 1 << 16;
         if (mobile.hasRemaining()) flags |= 1 << 15;
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
@@ -383,10 +396,7 @@ public final class HybridRenderer {
         uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
                 .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(ActorPass.INSTANCE.sun.phaseCode());
         prevTime = seconds;
-        int sample = (frame-1)&7, last = (frame-2)&7;
-        if (!frameSettings.on(TAA)) uniforms.putLong(0).putLong(0);
-        else uniforms.putFloat(JITTER_X[sample]).putFloat(JITTER_Y[sample])
-                .putFloat(JITTER_X[last]).putFloat(JITTER_Y[last]);
+        compute.frames.camera(uniforms,camera,projection,elapsed,valid);
         int mask = uniforms.position();
         for (int i = 0; i < 22; i++) uniforms.putLong(0);
         if (radius > 0) {
