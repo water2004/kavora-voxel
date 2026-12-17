@@ -1,0 +1,98 @@
+#include "ripple.glsl"
+#include "sky.glsl"
+#include "trace.glsl"
+#include "geometry.glsl"
+#include "solid_receiver.glsl"
+#include "finish.glsl"
+#include "ridge.glsl"
+#include "terrain_sun.glsl"
+#include "water_medium.glsl"
+#include "ray_sun.glsl"
+
+layout(binding=107) uniform sampler2D diskRanks;
+#include "ray_signal.glsl"
+
+// Angular and radial shifts advance independently of the 8-phase camera.
+// Unsigned wraparound keeps precision independent of session length.
+vec2 diskShift(ivec2 p,bool temporal) {
+    vec2 rank=texelFetch(diskRanks,p%textureSize(diskRanks,0),0).rg;
+    vec2 shift=(rank*255.+.5)/256.;
+    uvec2 stepper=uint(originFrame.w)*uvec2(0xc13fa9a9u,0x91e10da5u);
+    return temporal ? fract(shift+vec2(stepper>>8)*(1./16777216.)) : shift;
+}
+
+vec4 sampleSun(ivec2 pixel,vec3 p,vec3 L,out float variance) {
+    bool temporal=gradeScale.w>.5;
+    int pairs=solarPairs();
+    vec2 shift=diskShift(pixel,temporal);
+    vec3 lateral=vec3(L.y,-L.x,0.);
+    vec3 sum=vec3(0.),square=vec3(0.);
+    float range=0.,weight=0.;
+    // Cover every equal-area annulus with one antipodal pair. Finish
+    // the disk: stopping on a unanimous inner pattern biases both tails.
+    for (int i=0;i<pairs;i++) {
+        float angle=3.14159265*(shift.x+float(i)/float(pairs));
+        float radius=SUN_RADIUS*sqrt(fract(shift.y+float(i)/float(pairs)));
+        vec3 d=(cos(angle)*lateral+vec3(0.,0.,sin(angle)))*radius;
+        for (int side=0;side<2;side++) {
+            vec4 ray=traceDiskRay(p,normalize(L+(side==0 ? d : -d)));
+            sum+=ray.rgb;
+            square+=ray.rgb*ray.rgb;
+            float w=1.-luminance(ray.rgb);
+            range+=w*ray.w;
+            weight+=w;
+        }
+    }
+    float inv=1./float(2*pairs);
+    vec3 mean=sum*inv;
+    vec3 outer=any(greaterThan(mean,vec3(0.))) ? outsideBeam(p,L) : vec3(1.);
+    vec3 v=max(vec3(0.),square*inv-mean*mean)*outer*outer;
+    variance=max(v.r,max(v.g,v.b));
+    return vec4(mean*outer,weight>0. ? range/weight : 0.);
+}
+
+vec2 encodeGuide(vec3 n) {
+    n/=dot(abs(n),vec3(1.));
+    if (n.z<0.) n.xy=(1.-abs(n.yx))*mix(vec2(-1.),vec2(1.),greaterThanEqual(n.xy,vec2(0.)));
+    return n.xy*.5+.5;
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    // Zero range excludes non-receivers from both reconstruction stages.
+    imageStore(sunGuide,p,vec4(0.));
+    imageStore(sunSignal,p,vec4(1.,1.,1.,0.));
+    float z=texelFetch(solidDepth,p,0).r;
+    if (z<=0.) return;
+    vec3 pos=reconstruct(pixelUv(p),z);
+    vec4 data=texelFetch(solidMaterial,p,0);
+    vec3 ns,n;
+    int id=solidReceiver(p,pos,texelFetch(solidColor,p,0),data,ns,n);
+    Lab lab=id==0 ? unpainted(ns) : readLab(p,ns,false);
+    vec3 q=eye+pos,L=mainLight();
+    vec3 front=q+n*.025;
+    uint medium=kind(atPoint(front));
+    float proximity=medium==0u ? 0. : coverage(q);
+    float depth=proximity<1. ? observedWaterDepth(front) : 0.;
+    vec3 start;
+    if (depth>0.) {
+        // Follow the distant bed's refracted path to the air interface.
+        vec3 bent=refractedSun(L);
+        start=front+bent*(depth/bent.y)+.012*L;
+    } else if (medium==3u && proximity>=1.) {
+        // The detailed water path does its own interface traversal.
+        return;
+    } else if (dot(n,L)>0.) {
+        start=q+n*.015;
+    } else if (!hasSpec(lab) && foliageReceiver(id,atPoint(q-n*.025))) {
+        start=q-n*.015;
+    } else if (labScatter(lab)>0.) {
+        start=q-n*1.025;
+    } else return;
+    float variance;
+    vec4 raw=sampleSun(p,start,L,variance);
+    float distanceToEye=length(pos);
+    imageStore(sunSignal,p,raw);
+    imageStore(sunGuide,p,vec4(encodeGuide(n),id==16 ? -distanceToEye : distanceToEye,variance));
+}

@@ -21,6 +21,7 @@ final class RayScene implements AutoCloseable {
     private static final int SLOT_BYTES = 32, HEADER_BYTES = 32;
     private static final int TRACE = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     private final RayMemory memory;
+    private final RayHistory shadows;
     private final LinkedHashMap<Section, RayMemory.Tree> sections = new LinkedHashMap<>();
     private RayMemory.Tree top;
     private RayMemory.Buffer instances;
@@ -31,9 +32,10 @@ final class RayScene implements AutoCloseable {
 
     RayScene(VulkanDevice backend, VulkanCommandEncoder encoder) {
         memory = new RayMemory(backend, encoder);
+        shadows = new RayHistory(backend, encoder);
     }
 
-    long bytes() { return memory.live; }
+    long bytes() { return memory.live + shadows.bytes(); }
     boolean expired() { return generation != RayMeshes.generation; }
 
     private static void triangles(VkAccelerationStructureGeometryKHR g, long vertices, int quads, boolean solid) {
@@ -204,10 +206,14 @@ final class RayScene implements AutoCloseable {
         RayMeshes.pending.clear();
     }
 
-    boolean bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer descriptors) {
+    boolean bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer descriptors, int width, int height) {
         try {
             update(cmd);
-            if (top == null) return false;
+            if (top == null) {
+                shadows.close();
+                return false;
+            }
+            shadows.bind(cmd, s, descriptors, width, height);
             var binding = VkWriteDescriptorSetAccelerationStructureKHR.calloc(s).sType$Default()
                     .pAccelerationStructures(s.longs(top.handle));
             descriptors.get(98).descriptorType(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext(binding.address());
@@ -230,6 +236,7 @@ final class RayScene implements AutoCloseable {
     }
 
     @Override public void close() {
+        shadows.close();
         if (builds > 0) LOG.info("KHR shadows retired {} resident BLAS, {} builds, {} submitted triangles, {} MiB resident",
                 sections.size(), builds, triangles, memory.live >> 20);
         releaseTop();

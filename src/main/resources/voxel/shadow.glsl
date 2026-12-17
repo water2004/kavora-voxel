@@ -127,7 +127,16 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
 }
 
 #ifdef RAY_SHADOWS
-#include "ray_sun.glsl"
+// The receiver pass resolves terrain alone. Actors and moving cloud
+// shadows remain independent and never enter the terrain history.
+#include "ray_signal.glsl"
+vec3 terrainShadow(vec3 p,vec3 n,vec3 L) {
+    return imageLoad(sunSignal,ivec2(gl_GlobalInvocationID.xy)).rgb;
+}
+
+vec3 surfaceShadow(vec3 p,vec3 n,vec3 L,float local,bool secondary) {
+    return terrainShadow(p,n,L)*actorVisibility(p,n,L);
+}
 #else
 #include "sun_pages.glsl"
 

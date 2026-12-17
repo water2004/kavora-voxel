@@ -1,0 +1,76 @@
+#include "ray_signal.glsl"
+
+// Radius is measured across the light beam. A grazing sun stretches
+// its footprint on the receiver. Test actual 3-D offsets, not texel depth.
+struct Receiver {
+    vec3 pos;
+    vec3 normal;
+    float range;
+    float pixel;
+    float radius;
+};
+
+struct Estimate {
+    vec3 sum;
+    float weight;
+    float variance;
+    float extent;
+};
+
+void gatherSun(ivec2 q,Receiver r,inout Estimate e) {
+    if (any(greaterThanEqual(uvec2(q),uvec2(screen)))) return;
+    vec4 g=imageLoad(sunGuide,q);
+    if (r.range*g.z<=0.) return;
+    float align=dot(r.normal,decodeNormal(g.xy));
+    if (align<.88) return;
+    vec4 v=imageLoad(sunSignal,q);
+    float radius=v.w*SUN_RADIUS;
+    // A miss has no blocker depth. Borrow the neighbour's support.
+    // A contact always limits the support of a more distant caster.
+    if (r.radius>0.) radius=radius>0. ? min(r.radius,radius) : r.radius;
+    if (radius<=0.) return;
+    vec3 delta=reconstruct(pixelUv(q),texelFetch(solidDepth,q,0).r)-r.pos;
+    float height=abs(dot(r.normal,delta));
+    float plane=1.-smoothstep(.06,.46,height/r.pixel);
+    if (plane<=0.) return;
+    vec3 lateral=cross(mainLight(),delta);
+    float distance2=dot(lateral,lateral)+.04*dot(delta,delta);
+    // A sigma of 0.12 disk radii damps sampling noise without
+    // convolving the full solar disk a second time.
+    float w=plane*smoothstep(.88,.995,align)*exp2(-48.*distance2/(radius*radius));
+    e.sum+=w*v.rgb;
+    e.weight+=w;
+    e.variance+=w*w*g.w;
+    e.extent=max(e.extent,w*radius);
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    vec4 g=imageLoad(sunGuide,p);
+    vec4 raw=imageLoad(sunSignal,p);
+    if (g.z==0.) {
+        imageStore(spatialSun,p,vec4(raw.rgb,0.));
+        return;
+    }
+    vec3 pos=reconstruct(pixelUv(p),texelFetch(solidDepth,p,0).r);
+    float pixel=max(1e-6,2.*length(inverseVP[1].xyz)*(vp*vec4(pos,1.)).w/float(screen.y));
+    Receiver r=Receiver(pos,decodeNormal(g.xy),g.z,pixel,raw.w*SUN_RADIUS);
+    Estimate e=Estimate(raw.rgb,1.,g.w,r.radius);
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        if (x!=0 || y!=0) gatherSun(p+ivec2(x,y),r,e);
+    }
+    // Resolve the immediate neighbourhood densely, then place the next
+    // ring farther out on wide penumbrae. Only sample the shadow signal.
+    if (e.extent>pixel*2.) {
+        float stepPx=max(1.,.09*e.extent/pixel);
+        for (int i=-2;i<=2;i++) for (int j=-2;j<=2;j++) {
+            if (max(abs(i),abs(j))==2)
+                gatherSun(p+ivec2(round(vec2(i,j)*stepPx)),r,e);
+        }
+    }
+    // Per-channel variance is taken before materials, fog and exposure.
+    // Use the squared weights to estimate the remaining standard error.
+    float error=sqrt(e.variance/float(2*solarPairs()-1))/e.weight;
+    imageStore(spatialSun,p,vec4(e.sum/e.weight,error));
+}

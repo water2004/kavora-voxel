@@ -15,12 +15,16 @@ enum Pass {
     WIND_ROWS, WIND_COLUMNS, CAUSTIC_CLEAR, CAUSTIC_TRACE, CAUSTIC_FILTER,
     FROXEL, INTEGRATE, CLOUD_FEATURES, CLOUD_SCATTER, CLOUD_COMPOSE, VOLUME,
     SURFACES, HORIZON, GALAXY, ISLANDS, WEATHER_CLEAR, PRECIPITATION,
-    LIGHTING, RAY_LIGHTING, GLOSS, POLISH, WATER, TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
+    RAY_VISIBILITY, RAY_FILTER, RAY_STABILIZE, LIGHTING, RAY_LIGHTING, GLOSS, POLISH, WATER, TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
 
+    static final int DISK_TILE = 64;
     static final Pass[] ORDER = values();
     private static final Pattern INCLUDE = Pattern.compile("#include \"([a-z_0-9]+[.]glsl)\"");
     final String name = name().toLowerCase(Locale.ROOT);
 
+    boolean rayPass() {
+        return this==RAY_VISIBILITY || this==RAY_FILTER || this==RAY_STABILIZE || this==RAY_LIGHTING;
+    }
     boolean inference() { return this==CLOUD_SCATTER || this==MAP_SCATTER; }
     boolean predicted() { return this==CLOUD_FEATURES || this==CLOUD_COMPOSE || this==MAP_FEATURES || this==MAP_COMPOSE; }
     boolean compute(boolean matrices) { return this!=SURFACES && this!=RAY_BUILD && !inference() && (matrices || !predicted()); }
@@ -37,8 +41,9 @@ enum Pass {
     }
 
     String load(Path directory) throws IOException {
-        StringBuilder out = new StringBuilder(header(this==RAY_LIGHTING));
-        if(this==RAY_LIGHTING) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n#define RAY_SHADOWS\n");
+        StringBuilder out = new StringBuilder(header(this==RAY_VISIBILITY));
+        if(this==RAY_VISIBILITY) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n");
+        if(this==RAY_LIGHTING) out.append("#define RAY_SHADOWS\n");
         if(this==CLOUD_COMPOSE || this==MAP_COMPOSE) out.append("#define CLOUD_PREDICTION\n");
         if(this==MAP_FEATURES || this==MAP_COMPOSE) out.append("#define CLOUD_MAP\n");
         append(out, directory, "frame.glsl");

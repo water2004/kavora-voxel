@@ -51,12 +51,16 @@ vec2 shadowUV(uint raw) {
     return vec2((uvec2(raw)>>uvec2(0,16))&32767u)/32768.;
 }
 
-vec3 traceDiskRay(vec3 p, vec3 L) {
+// RGB is direct transmittance, W is the blocker range in metres.
+// Traversal order is unspecified. Take the closest committed opaque hit
+// or, on a transmitted path, the first attenuating layer along the ray.
+vec4 traceDiskRay(vec3 p, vec3 L) {
     vec3 origin=p+vec3(originFrame.xyz-rays.anchor.xyz);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query,casters,gl_RayFlagsTerminateOnFirstHitEXT,255u,
+    rayQueryInitializeEXT(query,casters,gl_RayFlagsNoneEXT,255u,
                           origin,0.,L,length(origin)+rays.extent.x);
     vec3 tr=vec3(1.);
+    float layer=1e30;
     while (rayQueryProceedEXT(query)) {
         // Only the non-opaque triangle geometry reports candidates. A
         // primitive index is relative to its geometry, two per Sodium quad.
@@ -78,6 +82,7 @@ vec3 traceDiskRay(vec3 p, vec3 L) {
                 if (o.kind==5) v=uvec2((5u<<24)|(o.paint>>16),0u);
             }
             if (kind(v)==5u) {
+                layer=min(layer,t);
                 tr*=glassTransmission(v);
                 continue;
             }
@@ -88,54 +93,17 @@ vec3 traceDiskRay(vec3 p, vec3 L) {
                +shadowUV(faces.words[at+((i-at+2u)&3u)])*b.y;
         vec4 texel=textureLod(blockAtlas,uv,0.);
         if (material>=4u && material<=6u) {
+            layer=min(layer,rayQueryGetIntersectionTEXT(query,false));
             tr*=pow(mix(vec3(.08),vec3(.98),texel.rgb),vec3(materialScale.w));
         } else if (texel.a>.1) {
-            if (material==2u) tr*=mix(vec3(1.),vec3(.26,.43,.16),texel.a);
+            if (material==2u) {
+                layer=min(layer,rayQueryGetIntersectionTEXT(query,false));
+                tr*=mix(vec3(1.),vec3(.26,.43,.16),texel.a);
+            }
             else rayQueryConfirmIntersectionEXT(query);
         }
     }
-    return rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT ? tr : vec3(0.);
-}
-
-vec3 terrainShadow(vec3 p,vec3 n,vec3 L) {
-    // Antipodal pairs cancel the first angular moment of the disk.
-    // The inner and outer rings exchange radius over eight camera phases.
-    // At a mixed edge interleave a second pattern rotated by 45 degrees.
-    // Without TAA the entire quadrature is fixed in a single frame.
-    bool temporal=gradeScale.w>.5;
-    float phase=temporal ? float(originFrame.w&7) : 0.;
-    vec2 pixel=vec2(gl_GlobalInvocationID.xy);
-    float shuffle=noise(pixel.yx);
-    float radial=temporal ? fract(.0625+phase*.375+shuffle) : .5;
-    float rotation=noise(pixel)+.61803399*phase;
-    vec3 lateral=vec3(L.y,-L.x,0.);
-    vec3 sum=vec3(0.),first=vec3(0.);
-    bool mixed=false;
-    int samples=temporal ? 8 : 12;
-    for (int i=0;i<samples;i++) {
-        int pair=i>>1;
-        float angle, ring;
-        if (temporal) {
-            angle=rotation+.5*float(pair&1)+.25*float(pair>>1);
-            ring=.5*(float(pair&1)+(pair<2 ? radial : fract(radial+.5)));
-        } else {
-            angle=rotation+.61803399*float(pair);
-            ring=(float(pair)+.5)/6.;
-        }
-        angle*=3.14159265;
-        float radius=SUN_RADIUS*sqrt(ring);
-        vec2 d=vec2(cos(angle),sin(angle))*((i&1)==0 ? radius : -radius);
-        vec3 dir=normalize(L+lateral*d.x+vec3(0.,0.,d.y));
-        vec3 tr=traceDiskRay(p,dir);
-        if (i==0) first=tr;
-        mixed=mixed || any(notEqual(first,tr));
-        sum+=tr;
-        if (temporal && i==3 && !mixed) break;
-    }
-    if (all(equal(sum,vec3(0.)))) return vec3(0.);
-    return (temporal && !mixed ? first : sum/float(samples))*outsideBeam(p,L);
-}
-
-vec3 surfaceShadow(vec3 p,vec3 n,vec3 L,float local,bool secondary) {
-    return terrainShadow(p,n,L)*actorVisibility(p,n,L);
+    if (rayQueryGetIntersectionTypeEXT(query,true)!=gl_RayQueryCommittedIntersectionNoneEXT)
+        return vec4(0.,0.,0.,rayQueryGetIntersectionTEXT(query,true));
+    return vec4(tr,layer<1e30 ? layer : 0.);
 }

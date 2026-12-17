@@ -38,7 +38,7 @@ final class ComputeKernels {
         this.device = device;
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                if (!pass.compute(prediction) || (pass==Pass.RAY_LIGHTING && !RayFeatures.available())) continue;
+                if (!pass.compute(prediction) || (pass.rayPass() && !RayFeatures.available())) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 byte[] code;
@@ -56,7 +56,7 @@ final class ComputeKernels {
                 try {
                     createPipeline(pass, code);
                 } catch (RuntimeException e) {
-                    if (pass != Pass.RAY_LIGHTING) throw e;
+                    if (!pass.rayPass()) throw e;
                     RayFeatures.disable(e);
                 }
             }

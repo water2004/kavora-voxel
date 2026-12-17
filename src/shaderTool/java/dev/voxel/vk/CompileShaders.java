@@ -10,6 +10,7 @@ public final class CompileShaders {
     public static void main(String[] args) throws IOException {
         Path source = Path.of(args[0]);
         Path output = Files.createDirectories(Path.of(args[1]));
+        Files.write(output.resolve("shadow.rg8"), ShadowNoise.generate());
         var kernels = new HashSet<Path>();
         try (var compiler = new ShaderCompiler()) {
             for (var op : CloudModel.Op.values()) {

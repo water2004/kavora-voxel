@@ -1,0 +1,102 @@
+#include "edited.glsl"
+
+#include "ray_signal.glsl"
+layout(binding=104,rgba16f) uniform readonly image2D lastSun;
+layout(binding=105,rgba16f) uniform readonly image2D lastGuide;
+
+// A block edit can shadow an entirely different section. Walk the
+// central light ray through the changed-section mask, including its
+// former path beyond the current hit, so removing a block works too.
+bool editedBeam(vec3 p) {
+    ivec3 cell=ivec3(floor(p));
+    if (!inLocalVolume(cell)) return false;
+    ivec2 stepDir=ivec2(mainLight().x<0. ? -1 : 1,1);
+    vec2 inv=vec2(stepDir)/max(abs(mainLight().xy),vec2(1e-20));
+    ivec2 edge=max(stepDir,ivec2(0))*16;
+    while (inLocalVolume(cell)) {
+        if (editedSection(cell)) return true;
+        vec2 next=(vec2((cell.xy&~15)+edge)-p.xy)*inv;
+        cell.xy+=16*stepDir*ivec2(lessThanEqual(next,next.yx));
+    }
+    return false;
+}
+
+// Shadow samples live at raster centres. Both projection matrices
+// contain jitter, so this reprojection keeps both subpixel offsets.
+vec4 historyAt(vec3 before,vec3 normal,bool actor,out float support) {
+    support=0.;
+    vec4 clip=previousVP*vec4(before,1.);
+    if (clip.w<=0.) return vec4(0.);
+    vec2 center=(.5*clip.xy/clip.w+.5)*vec2(screen)-.5;
+    if (any(lessThan(center,vec2(-1.))) || any(greaterThanEqual(center,vec2(screen)))) return vec4(0.);
+    ivec2 base=ivec2(floor(center));
+    float range=length(before);
+    float pixel=2.*length(inverseVP[1].xyz)*clip.w/float(screen.y);
+    float slope=abs(dot(normal,before))/max(.001,range);
+    // Half precision range quantisation plus subpixel receiver tilt.
+    float tolerance=.0006*range+pixel*(.32+sqrt(max(0.,1.-slope*slope))/max(.08,slope));
+    vec4 sum=vec4(0.);
+    for (int i=0;i<4;i++) {
+        ivec2 q=base+ivec2(i&1,i>>1);
+        if (any(greaterThanEqual(uvec2(q),uvec2(screen)))) continue;
+        vec4 g=imageLoad(lastGuide,q);
+        if (g.z==0. || (g.z<0.)!=actor) continue;
+        float angle=dot(normal,decodeNormal(g.xy));
+        vec2 b=1.-abs(center-vec2(q));
+        float w=b.x*b.y*smoothstep(.90,.995,angle)*
+                (1.-smoothstep(.5,1.5,abs(abs(g.z)-range)/max(tolerance,1e-6)));
+        sum+=w*imageLoad(lastSun,q);
+        support+=w;
+    }
+    return sum/max(1e-6,support);
+}
+
+vec4 stabilize(ivec2 p,vec4 now) {
+    vec4 fresh=vec4(now.rgb,1.);
+    vec4 g=imageLoad(sunGuide,p);
+    // A resolved contact has no Monte Carlo uncertainty. Repeated
+    // bilinear reprojection would spread its silhouette across the floor.
+    if (g.z==0. || now.a==0. || eyeHistory.w==0. || gradeScale.w<.5) return fresh;
+    vec3 pos=reconstruct(pixelUv(p),texelFetch(solidDepth,p,0).r);
+    if (eyeHistory.w<0. && editedBeam(eye+pos)) return fresh;
+    bool actor=g.z<0.;
+    vec3 before=pos+deltaFar.xyz;
+    if (actor && !previousActorPosition(p,before)) return fresh;
+    float support;
+    vec3 normal=decodeNormal(g.xy);
+    vec4 old=historyAt(before,normal,actor,support);
+    if (support<=0.) return fresh;
+
+    // Fit the temporal interval to the local signal with a small allowance
+    // for sampling error. A fully changed or disoccluded region snaps to now.
+    vec3 lo=now.rgb,hi=now.rgb;
+    float error=now.a;
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        ivec2 q=clamp(p+ivec2(x,y),ivec2(0),screen-1);
+        vec4 v=imageLoad(spatialSun,q);
+        vec4 guide=imageLoad(sunGuide,q);
+        if (g.z*guide.z<=0. || dot(normal,decodeNormal(guide.xy))<.9) continue;
+        lo=min(lo,v.rgb);
+        hi=max(hi,v.rgb);
+        error=max(error,v.a*.5);
+    }
+    // Neighbourhood bounds alone include both sides of a thin shadow.
+    // Restrict history to the receiver's own uncertainty as well.
+    vec3 bounded=clamp(old.rgb,max(lo-error,now.rgb-2.*now.a),
+                              min(hi+error,now.rgb+2.*now.a));
+    vec3 residual=abs(old.rgb-bounded);
+    float reject=smoothstep(error,3.*error+.025,max(residual.x,max(residual.y,residual.z)));
+    // Compare the sun's angular motion to its own disk, even at rest.
+    float drift=abs(endFlash.y)/SUN_RADIUS;
+    float trust=support*(1.-reject)*exp2(-6.*drift);
+    // Keep the shadow history short. Final antialiasing owns subpixel
+    // silhouettes, particularly when crossing a contact edge.
+    float count=min(old.a,actor ? 2. : 5.)*trust;
+    return vec4(mix(now.rgb,bounded,count/(count+1.)),count+1.);
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    imageStore(sunSignal,p,stabilize(p,imageLoad(spatialSun,p)));
+}

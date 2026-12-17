@@ -59,7 +59,7 @@ public final class HybridCompute implements AutoCloseable {
     private final StorageImage[] history = new StorageImage[2];
     private ComputeKernels kernels;
     private VulkanGpuSampler nearest, linear, periodic, mipmapped, longitude;
-    private SkyTexture galaxy, stars;
+    private TextureAsset galaxy, stars, shadowNoise;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private int width, height, historyIndex;
     private StorageImage display;
@@ -119,8 +119,12 @@ public final class HybridCompute implements AutoCloseable {
             longitude = new VulkanGpuSampler(device, AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE,
                     FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
             cloudFields = new CloudFields(device,encoder);
-            galaxy = SkyTexture.load(device, "galaxy.rg8", GpuFormat.RG8_UNORM, 8192, 1024, 6);
-            stars = SkyTexture.load(device, "stars.rgba8", GpuFormat.RGBA8_UNORM, 162, 6 * 162, 1);
+            galaxy = TextureAsset.load(device, "sky/galaxy.rg8", GpuFormat.RG8_UNORM, 8192, 1024, 6);
+            stars = TextureAsset.load(device, "sky/stars.rgba8", GpuFormat.RGBA8_UNORM, 162, 6 * 162, 1);
+            if (RayFeatures.available()) {
+                shadowNoise = TextureAsset.load(device, "voxel/shadow.rg8", GpuFormat.RG8_UNORM,
+                        Pass.DISK_TILE, Pass.DISK_TILE, 1);
+            }
             var handle = s.mallocLong(1);
             var allocation = s.mallocPointer(1);
             var info = VkBufferCreateInfo.calloc(s).sType$Default().size(worldBytes + FIELD_BYTES + CloudFields.PHASE_BYTES)
@@ -130,7 +134,8 @@ public final class HybridCompute implements AutoCloseable {
             check(vmaCreateBuffer(device.vma(), info, alloc, handle, allocation, allocInfo), "voxel SSBO");
             worldBuffer = handle.get(0);
             worldAllocation = allocation.get(0);
-            allocatedBytes = allocInfo.size() + galaxy.allocatedBytes() + stars.allocatedBytes() + cloudFields.allocatedBytes();
+            allocatedBytes = allocInfo.size() + galaxy.allocatedBytes() + stars.allocatedBytes() + cloudFields.allocatedBytes()
+                    + (shadowNoise == null ? 0 : shadowNoise.allocatedBytes());
             // Incremental uploads may take several frames to populate the volume.
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             CloudFields.uploadPhase(encoder,cmd,worldBuffer,worldBytes+FIELD_BYTES);
@@ -367,11 +372,14 @@ public final class HybridCompute implements AutoCloseable {
                     case RAY_BUILD -> {
                         if (daylight && RayMeshes.enabled()) {
                             if (rayScene == null) rayScene = new RayScene(device, encoder);
-                            rayActive = rayScene.bind(cmd, stack, sets);
+                            rayActive = rayScene.bind(cmd, stack, sets, width, height);
                         } else if (rayScene != null) {
                             rayScene.close();
                             rayScene = null;
                         }
+                    }
+                    case RAY_VISIBILITY, RAY_FILTER, RAY_STABILIZE -> {
+                        if (rayActive) kernels.run(cmd, pass, sets, width, height);
                     }
                     case LIGHTING, RAY_LIGHTING -> {
                         if ((pass == Pass.RAY_LIGHTING) == rayActive) kernels.run(cmd, pass, sets, width, height);
@@ -484,7 +492,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s,CloudPipelines.ARENA+1);
+        var sets = kernels.descriptors(s,Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING) + 1);
         var solidData = terrain.solidData();
         var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
@@ -518,6 +526,7 @@ public final class HybridCompute implements AutoCloseable {
         image(s, sets.get(27), ((VulkanGpuTextureView) blockAtlas).vkImageView(), mipmapped.vkSampler());
         image(s, sets.get(82), galaxy.view().vkImageView(), longitude.vkSampler());
         image(s, sets.get(83), stars.view().vkImageView(), point);
+        if (shadowNoise != null) image(s, sets.get(RayHistory.NOISE), shadowNoise.view().vkImageView(), point);
         image(s,sets.get(90),cloudFields.maps.view(),periodic.vkSampler());
         image(s,sets.get(91),cloudFields.body.view(),periodic.vkSampler());
         image(s,sets.get(92),cloudFields.curl.view(),periodic.vkSampler());
@@ -531,7 +540,7 @@ public final class HybridCompute implements AutoCloseable {
         return sets;
     }
 
-    private static void image(MemoryStack stack, VkWriteDescriptorSet set, long view, long sampler) {
+    static void image(MemoryStack stack, VkWriteDescriptorSet set, long view, long sampler) {
         set.descriptorType(sampler == VK_NULL_HANDLE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         set.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
             .imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL).sampler(sampler));
@@ -638,6 +647,7 @@ public final class HybridCompute implements AutoCloseable {
         if(cloudPipelines!=null) encoder.queueForDestroy(cloudPipelines::destroy);
         releaseImages();
         if (cloudFields != null) encoder.queueForDestroy(() -> cloudFields.destroy(device));
+        if (shadowNoise != null) shadowNoise.close();
         if (stars != null) stars.close();
         if (galaxy != null) galaxy.close();
         if (longitude != null) longitude.close();

@@ -16,11 +16,11 @@ import java.nio.channels.Channels;
 import static org.lwjgl.vulkan.VK12.vkGetImageMemoryRequirements;
 
 /** Immutable sampled data. RenderPearl owns upload ordering and deferred disposal. */
-record SkyTexture(VulkanGpuTextureView view, long allocatedBytes) implements AutoCloseable {
-    static SkyTexture load(VulkanDevice device, String file, GpuFormat format, int w, int h, int levels)
+record TextureAsset(VulkanGpuTextureView view, long allocatedBytes) implements AutoCloseable {
+    static TextureAsset load(VulkanDevice device, String file, GpuFormat format, int w, int h, int levels)
             throws IOException {
-        var stream = SkyTexture.class.getResourceAsStream("/sky/" + file);
-        if (stream == null) throw new IOException("Missing sky data " + file);
+        var stream = TextureAsset.class.getResourceAsStream("/" + file);
+        if (stream == null) throw new IOException("Missing texture data " + file);
         try (var input = Channels.newChannel(stream); var stack = MemoryStack.stackPush()) {
             var image = (VulkanGpuTexture)device.createTexture(file,
                     GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, format, w, h, 1, levels);
@@ -41,7 +41,7 @@ record SkyTexture(VulkanGpuTextureView view, long allocatedBytes) implements Aut
                 } finally {
                     MemoryUtil.memFree(data);
                 }
-                return new SkyTexture((VulkanGpuTextureView)device.createTextureView(image, 0, levels), info.size());
+                return new TextureAsset((VulkanGpuTextureView)device.createTextureView(image, 0, levels), info.size());
             } catch (IOException | RuntimeException | Error e) {
                 image.close();
                 throw e;
