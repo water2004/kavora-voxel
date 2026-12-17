@@ -108,7 +108,7 @@ public final class PackSpec {
         Buffer[] buffers = {};
         Raster raster;
         Batch batch;
-        int output = -1;
+        int output = -1, foreground = -1;
     }
 
     public int api;
@@ -280,7 +280,7 @@ public final class PackSpec {
             add(data.batch.input,Port.buffer);
             for(var space:data.batch.spaces.values()) if (space.size.length!=2) throw new IOException("Invalid batch size");
         }
-        boolean output=false;
+        boolean output=false, foreground=false;
         int resolved=0;
         for (var t:data.images) {
             add(t.binding,Port.storage);
@@ -294,7 +294,10 @@ public final class PackSpec {
             }
             if (t.size.length<2 || t.size.length>3) throw new IOException("Invalid size for " + t.binding);
             if (t.binding==data.output) output=true;
+            if (t.binding==data.foreground) foreground=true;
         }
+        if (data.foreground!=-1 && (!foreground || data.foreground==data.output))
+            throw new IOException("Foreground must reference a separate display image");
         boolean hdr="TEMPORAL_HDR".equals(exports);
         if (!hdr && !"MOTION_DEPTH".equals(exports) && !"COLOR".equals(exports)) throw new IOException("Unknown export contract");
         if (!"COLOR".equals(exports)) { binding(Input.frameDepth); binding(Input.motion); }

@@ -39,7 +39,7 @@ final class PackResources implements AutoCloseable {
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     private int rasterWidth,rasterHeight,rasterFormat;
-    private StorageImage surface, depth, output;
+    private StorageImage surface, depth, output, foreground;
     private long bytes;
 
     PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
@@ -54,6 +54,7 @@ final class PackResources implements AutoCloseable {
 
     long bytes() { return bytes+buffers.bytes(); }
     long output() { return output.image(); }
+    long foreground() { return foreground==null?0:foreground.image(); }
     // Publish only after a successful submission. A skipped producer must
     // leave the previous image visible even when other histories advance.
     void publish() {
@@ -160,11 +161,12 @@ final class PackResources implements AutoCloseable {
                     t.frames[i].initialize(cmd,s,t.frames.length==2);
                 }
             }
-            if (def.binding==spec.data.output) {
+            if (def.binding==spec.data.output || def.binding==spec.data.foreground) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
                         !(def.format.equals("r32ui") || def.format.equals("rgba8")))
                     throw new IllegalArgumentException("Output must be a display-sized r32ui or rgba8 image");
-                output=t.frames[0];
+                if (def.binding==spec.data.output) output=t.frames[0];
+                else foreground=t.frames[0];
             }
         }
         if (output==null) throw new IllegalArgumentException("Pack did not allocate an output");

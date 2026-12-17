@@ -338,7 +338,7 @@ public final class GraphExecutor implements AutoCloseable {
                 op.completed();
             }
             if (profile!=null) profile.mark(cmd,plan.operations.length+2);
-            frame.finish(cmd,stack,resources.output());
+            frame.finish(cmd,stack,resources.output(),resources.foreground());
             if (profile!=null) {
                 profile.mark(cmd,plan.operations.length+3);
                 long total=allocatedBytes+resources.bytes()+frame.allocatedBytes()+(rayScene==null?0:rayScene.bytes());

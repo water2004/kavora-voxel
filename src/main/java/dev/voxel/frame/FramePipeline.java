@@ -54,7 +54,8 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private final Foreground foreground = new Foreground();
     private final ArrayList<StorageImage> images = new ArrayList<>();
     private RenderTarget main;
-    private TextureTarget reduced, middle, deferred;
+    private TextureTarget reduced, middle, deferred, packLayer;
+    private boolean layerReady;
     private boolean queued, due;
     private StorageImage hdr, depth, motion, mask, resolved, clean, generated;
     private NativeEffect sr, fg;
@@ -98,7 +99,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         due = queued;
         queued = false;
         previousRendered = rendered;
-        rendered = inputsReady = middleReady = inWorld = false;
+        rendered = inputsReady = middleReady = inWorld = layerReady = false;
     }
 
     void begin(RenderTarget target, CameraRenderState state, Matrix4f matrix) {
@@ -291,13 +292,18 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         vkCmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,dst,VK_IMAGE_LAYOUT_GENERAL,copy);
     }
 
-    @Override public void finish(VkCommandBuffer cmd, MemoryStack s, long displayImage) {
+    @Override public void finish(VkCommandBuffer cmd, MemoryStack s, long displayImage, long foregroundImage) {
         if (!inWorld || (needsInputs() && !acquired) || (temporal == Temporal.LOADER && !reconstructed))
             throw new IllegalStateException("Incomplete world render");
         if (displayImage == 0 && reduced != null)
             throw new IllegalArgumentException("A reduced world needs display-size output");
         VulkanCommandEncoder.memoryBarrier(cmd,s);
         if (displayImage != 0) copy(cmd,s,displayImage,main);
+        if (foregroundImage!=0) {
+            if (packLayer==null) packLayer=new TextureTarget("Pack foreground",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
+            copy(cmd,s,foregroundImage,packLayer);
+            layerReady=true;
+        }
         if (reduced != null) {
             long from = ((VulkanGpuTexture)reduced.getDepthTexture()).vkImage();
             long to = ((VulkanGpuTexture)main.getDepthTexture()).vkImage();
@@ -366,6 +372,14 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         }
     }
 
+    void publishForeground() {
+        if (!layerReady) return;
+        layerReady=false;
+        var view=packLayer.getColorTextureView();
+        Foreground.composite(main,view);
+        if (middleReady) Foreground.composite(middle,view);
+    }
+
     GpuTextureView foregroundTarget(GpuTextureView original) {
         if (!middleReady || due || original != main.getColorTextureView()) return original;
         // The previous real frame has already been presented. Its storage is
@@ -403,6 +417,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         if (sr != null) encoder.queueForDestroy(sr::close);
         if (fg != null) encoder.queueForDestroy(fg::close);
         if (reduced != null) reduced.destroyBuffers();
+        if (packLayer != null) packLayer.destroyBuffers();
         if (middle != null) middle.destroyBuffers();
         if (deferred != null) deferred.destroyBuffers();
         foreground.reset();
@@ -410,7 +425,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         for (var texture : images) encoder.queueForDestroy(() -> texture.destroy(device));
         images.clear();
         sr = fg = null;
-        reduced = middle = deferred = null;
+        reduced = middle = deferred = packLayer = null;
         hdr = depth = motion = mask = resolved = clean = generated = null;
         views = null;
         rendered = false;

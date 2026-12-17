@@ -37,8 +37,8 @@ final class Foreground {
     void finish(RenderTarget real, RenderTarget generated) {
         if (layer == null) return;
         try {
-            composite(real);
-            composite(generated);
+            composite(real,layer);
+            composite(generated,layer);
         } finally {
             reset();
         }
@@ -46,7 +46,7 @@ final class Foreground {
 
     void reset() { layer = null; }
 
-    private void composite(RenderTarget target) {
+    static void composite(RenderTarget target,GpuTextureView layer) {
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         try (var pass = encoder.createRenderPass(() -> "Composite foreground", target.getColorTextureView(), Optional.empty())) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(OVER));

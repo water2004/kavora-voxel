@@ -42,9 +42,10 @@ public interface ShaderFrame {
     /** Only for LOADER. Replaces the pack's temporal resolve, before exposure and bloom. */
     void reconstruct(VkCommandBuffer cmd, MemoryStack stack);
 
-    /** Publish a display-size RGBA8-compatible VkImage, bottom-left, with no hand or HUD.
-     * Use zero when the pack has drawn directly into the full-size game target. */
-    void finish(VkCommandBuffer cmd, MemoryStack stack, long displayImage);
+    /** Publish display-size RGBA8 images, bottom-left. Zero displayImage means
+     * direct rendering. Optional premultiplied foreground is applied after
+     * interpolation at both presentation times, before screen effects and HUD. */
+    void finish(VkCommandBuffer cmd, MemoryStack stack, long displayImage, long foregroundImage);
 
     long allocatedBytes();
 }

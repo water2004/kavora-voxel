@@ -108,6 +108,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         frames.generate(frames.interpolating() && !client.isPaused() && client.gui.screen()==null && client.gui.overlay()==null
                 && renderer.getAppliedPostEffects().isEmpty());
         pack.mark(Boundary.AFTER_INTERPOLATION);
+        frames.publishForeground();
     }
 
     public GpuTextureView foregroundTarget(GpuTextureView original) {
