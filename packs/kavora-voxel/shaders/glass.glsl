@@ -15,8 +15,8 @@ uvec2 opticalCell(ivec3 cell) {
     if (worldKind(v)!=0u) return v;
     Octant o=residentCell(cell);
     if (o.lod<0) return uvec2(0);
-    if (o.kind==0) return uvec2(1u<<24,0u);
-    return uvec2((uint(o.kind)<<24)|(o.paint>>16),0u);
+    if (o.kind==0) return worldSample(KV_AIR,0u,0u);
+    return worldSample(uint(o.kind),o.paint>>16,0u);
 }
 
 Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {

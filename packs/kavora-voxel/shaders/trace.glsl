@@ -49,7 +49,7 @@ vec3 transmission(Hit h) {
 vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float span) {
     uint id = worldModel(v);
     if (id==0u) return vec4(.5,.5,.5,1.);
-    return blockFace(id,faceIndex(normal),local,span,unpackUnorm4x8(palette[id].info.y).rgb);
+    return blockFace(id,faceIndex(normal),local,span,modelColorMultiplier(id));
 }
 
 #include "outline.glsl"
@@ -59,11 +59,6 @@ bool shapeHit(uvec2 v,vec3 o,vec3 inv,float end,inout Hit h) {
     if (modelBoxCount(id)==0u) return worldKind(v)!=7u || worldEmission(v)>.1;
     return outlineHit(id,o,inv,end,h.t,h.normal);
 }
-
-int brickInfo(ivec3 p) { return bricks[worldBrick(p)]; }
-
-// Visibility and volume queries only need contiguous water boundaries.
-int flatLayers(ivec3 p) { return brickInfo(p)&~8; }
 
 #include "sheets.glsl"
 
@@ -82,7 +77,7 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
         if (target.x>=0 && all(equal(p,target))) break;
         if (limit>=20 && target.x<0) {
             if (any(greaterThanEqual(uvec3(p),uvec3(extent)))) break;
-            int layers = visibility ? flatLayers(p) : brickInfo(p);
+            int layers = worldFlatLayers(p,!visibility);
             if (uint(layers)<=4u) {
                 ivec3 brick = p & ~3;
                 precise vec3 exitAt = (vec3(brick+4*edge)-origin)*inv;
@@ -111,7 +106,7 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
         uint k = worldKind(v);
         if (k == 0u) break;
         float t = min(tMax.x,min(tMax.y,tMax.z));
-        if (!visibility && isSheet(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
+        if (!visibility && worldHasSheets(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
             hitCell = p;
             return h;
         }

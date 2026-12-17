@@ -55,7 +55,7 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
             uvec2 v=atPoint(pos);
             if (worldKind(v)!=5u) {
                 Octant o=residentCell(ivec3(floor(pos)));
-                if (o.kind==5) v=uvec2((5u<<24)|(o.paint>>16),0u);
+                if (o.kind==5) v=worldSample(KV_GLASS,o.paint>>16,0u);
             }
             if (worldKind(v)==5u) {
                 layer=min(layer,t);

@@ -30,7 +30,8 @@ layout(std430,binding=KV_BIND_AREA_SOURCES) readonly buffer AreaSources {
 };
 #endif
 #ifdef KV_BIND_EMITTER_BRICKS
+struct EmitterSection { uint summary[64]; uvec2 points; uvec2 areas; };
 layout(std430,binding=KV_BIND_EMITTER_BRICKS) readonly buffer EmitterBricks {
-    uint quarters[1048576]; // 4 m source and medium summaries in a 32 x 16 x 32 section ring
+    EmitterSection emitterSections[16384]; // 4 m summaries in a 32 x 16 x 32 section ring
 };
 #endif

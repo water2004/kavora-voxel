@@ -39,7 +39,7 @@ void main() {
     ivec3 cell = ivec3(clamp(ivec2(floor(o.xy+t*d.xy)),ivec2(0),extent.xy-1),int(o.z));
     for (int i=0;i<194;i++) {
         if (t>=end || any(greaterThanEqual(uvec2(cell.xy),uvec2(extent.xy)))) break;
-        int layers = flatLayers(cell);
+        int layers = worldFlatLayers(cell,false);
         if (layers>=0) {
             ivec2 brick = cell.xy & ~3;
             vec2 farPlane = (vec2(brick+edge*4)-o.xy)*inv;

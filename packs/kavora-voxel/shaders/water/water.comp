@@ -229,7 +229,7 @@ float clippedWater(vec3 nearPoint) {
     if (abs(height)>abs(nearPoint.y)+.002 || (nearPoint.y>0.)!=immersed) return 0.;
     ivec3 c = ivec3(floor(eye));
     uvec2 v = worldLoad(c);
-    if (worldKind(v)!=3u || (palette[worldModel(v)].info.z&(1u<<25u))==0u) return 0.;
+    if (worldKind(v)!=3u || !modelWaterSource(worldModel(v))) return 0.;
     uint above = worldKind(worldLoad(c+ivec3(0,1,0)));
     if (above!=1u && above!=7u) return 0.;
     float t = min(1.,max(.0001,abs(height))/max(.0001,abs(nearPoint.y)));

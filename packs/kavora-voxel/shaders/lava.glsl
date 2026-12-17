@@ -1,32 +1,15 @@
-// Axial rectangle emitters on the same 16³ section lattice as the
-// receivers. XYZ base, two extents, and an oriented normal fit in 31 bits.
-const int LAVA_STRIDE = patches.length()/256;
-
-int lavaList(ivec3 cell) {
-    ivec3 section = cell>>4;
-    return LAVA_STRIDE*(section.x + 8*section.z + 64*section.y);
-}
-
-ivec3 lavaBase(uint code) {
-    return ivec3((uvec3(code)>>uvec3(0,14,7))&uvec3(127,63,127));
-}
-
-ivec2 lavaSize(uint code) {
-    return ivec2((uvec2(code)>>uvec2(20,24))&15u)+1;
-}
-
 // Remove only those hits integrated explicitly below. Small fragments
 // outside the analytic budget still belong to the diffuse quadrature.
 bool integratedFace(int list,ivec3 p,ivec3 normal) {
     int axis = normal.x!=0 ? 0 : normal.y!=0 ? 1 : 2;
     int a = (axis+1)%3, b = (axis+2)%3;
     uint face = uint(2*axis+int(normal[axis]>0));
-    int count = int(patches[list]);
-    for (int i=1;i<=count;i++) {
-        uint code = patches[list+i];
-        if ((code>>28u)!=face) continue;
-        ivec3 delta = p-lavaBase(code);
-        if (delta[axis]==0 && all(lessThan(uvec2(delta[a],delta[b]),uvec2(lavaSize(code))))) return true;
+    int count = worldAreaCount(list);
+    for (int i=0;i<count;i++) {
+        WorldArea area = worldArea(list,i);
+        if (area.face!=face) continue;
+        ivec3 delta = p-area.origin;
+        if (delta[axis]==0 && all(lessThan(uvec2(delta[a],delta[b]),uvec2(area.size)))) return true;
     }
     return false;
 }
@@ -39,19 +22,19 @@ vec3 edgeIntegral(vec3 x,vec2 y,float h) {
 }
 
 void lavaIrradiance(int list,ivec3 cell,inout mat3 plus,inout mat3 minus) {
-    int count = int(patches[list]);
+    int count = worldAreaCount(list);
     vec3 p = vec3(cell)+.5;
-    for (int i=1;i<=count;i++) {
-        uint code = patches[list+i];
-        int axis = int(code>>29u);
+    for (int i=0;i<count;i++) {
+        WorldArea area = worldArea(list,i);
+        int axis = int(area.face>>1u);
         int a = (axis+1)%3, b = (axis+2)%3;
-        bool positive = (code&(1u<<28u))!=0u;
-        vec3 delta = vec3(lavaBase(code))-p;
+        bool positive = (area.face&1u)!=0u;
+        vec3 delta = vec3(area.origin)-p;
         delta[axis] += positive ? 1. : 0.;
         float h = positive ? -delta[axis] : delta[axis];
         if (h<=0. || h>=32.) continue;
         vec2 lo = vec2(delta[a],delta[b]);
-        vec2 size = vec2(lavaSize(code));
+        vec2 size = vec2(area.size);
         vec2 hi = lo+size;
         vec2 split = clamp(vec2(0.),lo,hi);
         float r2 = h*h+dot(split,split);

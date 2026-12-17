@@ -17,14 +17,7 @@ vec3 veins(vec3 base,bool chorus) {
     return VEIN_RED*red+VEIN_BLUE*blue;
 }
 
-// High byte of the palette mean. Six face bits and a two-bit family.
-// Integrate the mask over all five animation frames for the stock stem
-// textures. The average green separates the pale flower from its stalk.
-uint veinType(uint id,vec3 n) {
-    uint info = palette[id].info.w>>24;
-    if ((info&(1u<<faceIndex(n)))==0u) return 0u;
-    return info>>6;
-}
+uint veinType(uint id,vec3 n) { return modelGlowGroup(id,faceIndex(n)); }
 
 vec3 meanVeins(uint family,vec3 mean) {
     if (family==1u) return VEIN_RED*.267;

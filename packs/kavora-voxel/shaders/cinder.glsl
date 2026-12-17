@@ -1,7 +1,7 @@
 // Artist-defined equilibrium radiance and extinction (m^-1) for each
 // volcanic aerosol. Local emitters and their bounce enter separately.
 vec4 ashAt(ivec3 quart) {
-    uint tag = (lightBrick(quart)>>27)&7u;
+    uint tag = brickClimate(worldBrickSummary(quart));
     if (tag==1u) return vec4(.0006,.0085,.013,.022);
     if (tag==2u) return vec4(.020,.0008,.0014,.016);
     if (tag==3u) return vec4(.0016,.0028,.011,.016);

@@ -2,7 +2,7 @@
 vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec3 point = p + dir*hit.t;
     float span = pixelSpan(length(point-eye))*inversesqrt(max(.001,abs(dot(hit.normal,dir))));
-    bool thin = isSheet(hit.data);
+    bool thin = worldHasSheets(hit.data);
     vec3 albedo = hit.sheet;
     Lab lab=unpainted(hit.normal);
     if (!thin) {
@@ -11,7 +11,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
         lab=faceLab(worldModel(hit.data),faceIndex(hit.normal),local,hit.normal,dir,span);
         albedo = mix(worldAlbedo(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
     }
-    if (!hasSpec(lab) && (hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
+    if (!hasSpec(lab) && worldAreaSource(hit.data)) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
     float ao;
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao,false);

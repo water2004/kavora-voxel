@@ -15,25 +15,26 @@ import java.util.function.BiConsumer;
 
 /**
  * Four-metre emitter and aerosol summaries in a 512 × 256 × 512 m window.
- * Each 16³ section takes 256 bytes. A page contains no triangles or duplicate
- * block states. Its dominant emitter points into the live optical palette.
+ * A section contains 64 summaries plus point and area occupancy masks.
+ * Each representative references the live palette without copying block states.
  * Vertical neighbours are contiguous so a chunk replacement is one upload.
  */
 final class LightBricks {
     private static final int COUNT = 32 * 32 * 16;
-    private static final int STRIDE = 64;
+    private static final int POINT = 1 << 4; // after four bits of emission
+    private static final int CELLS = 64, STRIDE = CELLS + 4;
     private static final int BYTES_PER_PAGE = STRIDE * 4;
     static final int BYTES = COUNT * BYTES_PER_PAGE;
     private static final byte[] EMPTY = new byte[BYTES_PER_PAGE];
     private final BlockOptics optics;
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer words = data.asIntBuffer();
-    private final int[] result = new int[STRIDE], priority = new int[STRIDE];
+    private final int[] result = new int[STRIDE], priority = new int[CELLS];
     private final BitSet occupied = new BitSet(COUNT), dirty = new BitSet(COUNT);
     private final BitSet pending = new BitSet(COUNT), edits = new BitSet(COUNT);
     // Sum the local coordinates of sources of the representative material.
     // Even a full brick fits in three bytes (64 * 3 < 256).
-    private final int[] sums = new int[STRIDE];
+    private final int[] sums = new int[CELLS];
     private long molten;
     private int minX, minY, minZ, cursor;
     private boolean first = true;
@@ -107,7 +108,7 @@ final class LightBricks {
         int loc = (j & 3) | (j >> 2 & 12) | (j >> 4 & 48);
         int xyz = (loc&3) | (loc>>2&3)<<8 | (loc>>4)<<16;
         if (lava) molten |= 1L << i;
-        int rank = intensity + (lava ? 0 : 16);
+        int rank = intensity | (lava ? 0 : POINT);
         if (rank > priority[i]) {
             priority[i] = rank;
             sums[i] = xyz;
@@ -225,7 +226,12 @@ final class LightBricks {
 
     private void publish(int p) {
         boolean any = false, changed = false;
-        for (int i=0;i<64;i++) {
+        long points = 0, areas = 0;
+        for (int i=0;i<CELLS;i++) {
+            // A group can contain both. Mark the type of the stored model
+            // here. Its independent coverage flag still feeds medium queries.
+            if ((priority[i] & POINT) != 0) points |= 1L << i;
+            else if (priority[i] != 0) areas |= 1L << i;
             int n = 1+(result[i]>>21 & 63);
             // A single lamp remains exact. Groups use the centroid rather
             // than the first occupied corner. Keep thermal area codes intact.
@@ -239,6 +245,10 @@ final class LightBricks {
             changed |= words.get(p*STRIDE+i) != result[i];
         }
         if (!changed) return;
+        result[CELLS] = (int)points;
+        result[CELLS+1] = (int)(points >>> 32);
+        result[CELLS+2] = (int)areas;
+        result[CELLS+3] = (int)(areas >>> 32);
         occupied.set(p,any);
         words.put(p*STRIDE,result);
         dirty.set(p);

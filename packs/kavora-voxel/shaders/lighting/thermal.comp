@@ -16,13 +16,13 @@ float furnaceRay(vec3 origin,vec3 d) {
     float t = 0., tr = 1., light = 0.;
     for (int i=0;i<32;i++) {
         if (t>=72. || tr<.015) break;
-        uint word = lightBrick(cell);
+        uint word = worldBrickSummary(cell);
         float end = min(next.x,min(next.y,next.z));
         float fraction = min(1.,(end-t)*.50);
-        bool solid = (word&0x80000000u)!=0u;
-        if ((word&(1u<<30))!=0u) {
-            float top = float((word>>15)&7u)/7.;
-            float inner = float((word>>18)&7u)/7.;
+        bool solid = brickSolid(word);
+        if (brickHasArea(word)) {
+            vec2 coverage = brickAreaCoverage(word);
+            float top = coverage.x, inner = coverage.y;
             // Probes lie at cell corners. A source flush with the
             // probe's own plane subtends no vertical solid angle.
             float area = top*smoothstep(0.,3.9,-t*d.y)+inner*smoothstep(-.06,.26,-d.y);
@@ -37,8 +37,8 @@ float furnaceRay(vec3 origin,vec3 d) {
             // A diagonal that only clips a corner should not occlude
             // the entire bundle. An axial pass through the brick can.
             tr *= 1.-fraction;
-        } else if (brickLamp(word)==0u) {
-            int solid = bitCount((word>>15u)&255u);
+        } else if (brickModel(word)==0u) {
+            int solid = brickSolidSamples(word);
             tr *= 1.-fraction*.16*float(solid);
         }
         ivec3 advance = ivec3(lessThanEqual(next,vec3(end)));

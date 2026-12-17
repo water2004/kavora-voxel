@@ -21,7 +21,7 @@ vec3 terrainAlbedo(TerrainHit hit,vec3 p,vec3 ray,out Lab lab) {
     if (id==0u) return base*base;
     // Tint was measured on the upward-facing sprite. Preserve it for
     // the grass overlay, with the original untinted dirt showing through.
-    float grey = float(palette[id].info.x>>24)/255.;
+    float grey = modelTopGrey(id);
     vec3 tint = clamp(base/max(.04,grey),vec3(0.),vec3(1.));
     float pitch = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));

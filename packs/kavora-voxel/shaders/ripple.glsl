@@ -26,7 +26,7 @@ mat3 rainPatch(vec3 p,float footprint,bool motion) {
     vec2 xz = p.xz-floor(eye.xz);
     float d = length(xz);
     if (d>=7.8) return mat3(0.);
-    ivec2 hit = rainColumn(ivec2(floor(p.xz)));
+    ivec2 hit = worldPrecipitation(ivec2(floor(p.xz)));
     if (hit.y!=1 || abs(p.y-float(hit.x))>.75) return mat3(0.);
     float weight = (1.-smoothstep(6.,7.8,d))*(1.-smoothstep(.025,.12,footprint));
     vec2 pos = xz*32.+255.5;

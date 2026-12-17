@@ -24,8 +24,8 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
         uint k = worldKind(v);
         if (k==0u) { p -= stepDir; break; }
         if (k==1u || k==7u) continue;
-        if ((v.x&0x8000u)!=0u) {
-            if (integratedFace(lavaList(cell),p,-stepDir)) return vec3(0.);
+        if (worldAreaSource(v)) {
+            if (integratedFace(worldAreaList(cell),p,-stepDir)) return vec3(0.);
             if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
             return throughput*MOLTEN;
         }

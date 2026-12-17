@@ -16,7 +16,7 @@ vec3 gatherLamp(ivec3 p,ivec3 stepDir) {
         if (k==KV_GLASS) { tr *= glassTransmission(v); continue; }
         if (k==KV_WATER) { tr *= exp(-WATER_EXTINCTION); continue; }
         if (k==KV_PARTIAL) { tr *= .58; continue; }
-        if ((v.x&0x8000u)!=0u) return MOLTEN*tr;
+        if (worldAreaSource(v)) return MOLTEN*tr;
         vec3 albedo = worldAlbedo(v);
         vec3 light = cosineResponse(lampAt(p-stepDir),-vec3(stepDir));
         return tr*min(vec3(.83),albedo*albedo)*light;
@@ -51,7 +51,7 @@ void main() {
         if (k!=KV_SOLID && k!=KV_UNKNOWN && k!=KV_GLASS) open |= 1u<<i;
     }
     vec3 total = vec3(0.), first = vec3(0.);
-    if (open!=0u && (lit!=0u || patches[lavaList(base)]!=0u)) {
+    if (open!=0u && (lit!=0u || worldAreaCount(worldAreaList(base))!=0)) {
         for (int face=0;face<6;face++) {
             int axis = face>>1;
             ivec3 dir = ivec3(0);

@@ -162,7 +162,7 @@ vec3 paneTint(vec3 pigment,bool clear) {
 }
 
 vec3 paneTint(uint id) {
-    return paneTint(modelTint(id),(palette[id].info.z&(1u<<25))!=0u);
+    return paneTint(modelTint(id),modelClearGlass(id));
 }
 
 float frameOpacity(float alpha) { return saturate((alpha-.36)*1.5625); }

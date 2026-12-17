@@ -21,9 +21,9 @@ uint surfaceLamp(vec3 p,vec3 n) {
         o=residentCell(front);
         if (o.kind==7) return o.paint>>16;
     }
-    uint code=lightBrick(cell>>2);
-    if (brickLamp(code)==0u || lavaBrick(code)) code=lightBrick(front>>2);
-    return lavaBrick(code) ? 0u : brickLamp(code);
+    uint code=worldBrickSummary(cell>>2);
+    if (brickModel(code)==0u || lavaBrick(code)) code=worldBrickSummary(front>>2);
+    return lavaBrick(code) ? 0u : brickModel(code);
 }
 
 vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
@@ -76,7 +76,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
         uint slotId=worldEmission(block)>0. ? worldModel(block) : surfaceLamp(p,n);
         if (slotId!=0u && !modelLava(slotId)) {
             uint e = modelEmission(slotId);
-            uvec2 source = uvec2((brickEmitterKind(slotId)<<24)|slotId,e<<24);
+            uvec2 source = worldSample(modelEmitterKind(slotId),slotId,e);
             glow += emitted(source,albedo,1.-proximity);
         }
     }

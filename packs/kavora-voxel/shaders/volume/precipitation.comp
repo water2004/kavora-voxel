@@ -122,7 +122,7 @@ bool intercepted(vec3 p,ivec2 column,int height,float speed) {
         int k = edge.x<edge.y ? 0 : 1;
         float rise = speed*edge[k];
         column[k]--;
-        int h = rainColumn(column).x;
+        int h = worldPrecipitation(column).x;
         if (h>height && float(h)>p.y+rise) return true;
         edge[k] += 1./RAIN_WIND[k];
     }
@@ -135,7 +135,7 @@ void impact(ivec2 cell,vec3 base,float clock,float speed,vec4 seed,uint lane) {
     // less than one metre. Invert each candidate's height independently.
     for (int i=0;i<4;i++) {
         ivec2 column = cell-ivec2(i&1,i>>1);
-        ivec2 hit = rainColumn(column);
+        ivec2 hit = worldPrecipitation(column);
         float dt = clock-(base.y-float(hit.x))/speed;
         if (hit.y!=1 || dt<0. || dt>.67) continue;
         ivec3 ground = ivec3(column.x,hit.x-1,column.y);
@@ -214,7 +214,7 @@ void main() {
     float first = 32.*seed.z-float(originFrame.y&31);
     float base = first-32.*floor((first-speed*clock-eye.y+16.)/32.);
     float y = base-speed*clock-eye.y;
-    float top = float(rainColumn(cell).x);
+    float top = float(worldPrecipitation(cell).x);
     vec3 start = vec3(xz.x,y,xz.y);
     if (!snow) impact(cell,vec3(launch.x,base,launch.y),clock,speed,seed,lane);
     if (eye.y+y<top) return;

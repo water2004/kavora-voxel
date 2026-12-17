@@ -35,8 +35,8 @@ vec4 blockFace(uint id,int face,vec3 local,float span,vec3 tint) {
     if ((flags&4u)!=0u) f.y = 1.-f.y;
     vec4 rgba = atlasRegion(packed,f,span);
     if (modelTinted(id,face)) rgba.rgb *= tint;
-    if (face>=2 && (palette[id].info.z&(1u<<27u))!=0u) {
-        vec4 overlay = atlasRegion(palette[id].boxes[0].xy,f,span);
+    if (face>=2 && modelHasOverlay(id)) {
+        vec4 overlay = atlasRegion(modelOverlay(id),f,span);
         rgba.rgb = mix(rgba.rgb,overlay.rgb*tint,overlay.a);
     }
     return rgba;

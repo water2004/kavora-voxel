@@ -33,11 +33,11 @@ float poolSupport(vec2 p,ivec2 cell,int height) {
     vec2 edge = min(f,1.-f);
     float support = 1.;
     if (edge.x<.14) {
-        ivec2 next = rainColumn(cell+ivec2(f.x<.5 ? -1 : 1,0));
+        ivec2 next = worldPrecipitation(cell+ivec2(f.x<.5 ? -1 : 1,0));
         if (next.x!=height || next.y!=1) support *= smoothstep(.012,next.x<height ? .14 : .08,edge.x);
     }
     if (edge.y<.14) {
-        ivec2 next = rainColumn(cell+ivec2(0,f.y<.5 ? -1 : 1));
+        ivec2 next = worldPrecipitation(cell+ivec2(0,f.y<.5 ? -1 : 1));
         if (next.x!=height || next.y!=1) support *= smoothstep(.012,next.x<height ? .14 : .08,edge.y);
     }
     return support;
@@ -51,7 +51,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     if (level<=.001) return 0.;
     bool top = n.y>.65;
     ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));
-    ivec2 hit = rainColumn(cell.xz);
+    ivec2 hit = worldPrecipitation(cell.xz);
     if (hit.y!=1 || cell.y+(top ? 1 : 0)<hit.x) return 0.;
     float cover = coverage(p);
     if (cover<=0.) return 0.;

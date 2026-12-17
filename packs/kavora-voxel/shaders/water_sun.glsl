@@ -13,7 +13,7 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
     float entered = 0.;
     for (int i=0;i<140;i++) {
         if (any(greaterThanEqual(uvec3(cell),uvec3(extent)))) break;
-        int layers = detailed ? brickInfo(cell) : flatLayers(cell);
+        int layers = worldFlatLayers(cell,detailed);
         ivec2 brick = cell.xy & ~3;
         if (layers>=0 && layers<=4) {
             if (cell.y>=brick.y+layers) return entered;
@@ -36,7 +36,7 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
         if (type==2u || type==0u) return -1.;
         if (type!=3u) return entered;
         precise vec2 t = (vec2(cell.xy+edge)-p.xy)*inv;
-        if (detailed && isSheet(data)) {
+        if (detailed && worldHasSheets(data)) {
             // Thin kelp can cut a beam without sealing a whole cubic metre.
             // Skip the first few cm to avoid intersecting the receiver.
             Hit leaf;
