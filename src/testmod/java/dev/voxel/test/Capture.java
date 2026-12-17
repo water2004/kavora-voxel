@@ -141,10 +141,14 @@ public final class Capture {
             preparing = server.submit(() -> Scene.optics(server.overworld()));
             return;
         }
-        if (scene.name().startsWith("SHADE_") && !built) {
-            built = true;
-            preparing = server.submit(() -> scene.courtyard(server.overworld()));
-            return;
+        if (scene.name().startsWith("SHADE_")) {
+            if (!built) {
+                built = true;
+                preparing = server.submit(() -> scene.courtyard(server.overworld()));
+                return;
+            }
+            // Server completion can precede the client's block updates.
+            if (!scene.courtyardReady(mc.level)) return;
         }
         if (scene.name().startsWith("CONE_") && !built) {
             built = true;

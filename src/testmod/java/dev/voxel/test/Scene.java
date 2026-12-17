@@ -421,8 +421,17 @@ enum Scene {
 
     // A raised beam should cast a detached shadow, with sunlight under
     // the span. The adjacent glass and fence test tint and partial shapes.
+    private static final BlockPos COURTYARD = new BlockPos(240, 192, -32);
+
+    boolean courtyardReady(Level level) {
+        Block expected = this==SHADE_OPEN ? AIR : STONE_BRICKS;
+        for (int z=-3; z<=3; z++) for (int x=-11; x<=-9; x++)
+            if (!level.getBlockState(COURTYARD.offset(x, 8, z)).is(expected)) return false;
+        return true;
+    }
+
     void courtyard(ServerLevel level) {
-        BlockPos origin = new BlockPos(240, 192, -32);
+        BlockPos origin = COURTYARD;
         for (int x=-18; x<=18; x++) for (int z=-12; z<=12; z++)
             set(level, origin.offset(x, 0, z), SMOOTH_QUARTZ);
         for (int z=-8; z<=8; z++) {
