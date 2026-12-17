@@ -32,6 +32,8 @@ final class SceneBindings {
         texture(Input.opaqueDepth,Layers::opaqueDepth,true,"nearest");
         texture(Input.forwardColor,Layers::forwardColor,false,"nearest");
         texture(Input.forwardDepth,Layers::forwardDepth,true,"nearest");
+        texture(Input.handColor,Layers::handColor,false,"nearest");
+        texture(Input.handDepth,Layers::handDepth,true,"nearest");
         texture(Input.actorDepth,Layers::actorDepth,true,"nearest");
         texture(Input.labIndex,Layers::labIndex,false,"nearest");
         texture(Input.atlas,l -> Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS)

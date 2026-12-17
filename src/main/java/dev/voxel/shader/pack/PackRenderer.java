@@ -395,8 +395,11 @@ public final class PackRenderer implements PackAdapter {
                 world!=null && world.edited());
         if (capture) uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
         uniforms.update(plan,state,radius>0);
+        var hands=ActorPass.INSTANCE.hands;
+        if (capture) hands.prepare(mobile==null?null:held.viewLighting());
+        if (spec.handLayer()) dynamic.renderHands(output.displaySize().width(),output.displaySize().height());
         history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers(),surfaceInstances);
-        if (history && capture) ActorPass.INSTANCE.hands.prepare(mobile==null?null:held.viewLighting());
+        if (history && spec.handLayer()) hands.composed();
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);
         if (!history) scene.observe(null);

@@ -52,7 +52,7 @@ public final class DynamicScene implements AutoCloseable {
         if (spec==null) return null;
         boolean mesh=spec.reads(input);
         var fields=spec.capture==null?List.<Attribute>of():spec.capture.attributes(stage);
-        boolean capture=mesh || !fields.isEmpty();
+        boolean capture=mesh || !fields.isEmpty() || (stage==Stage.hand && spec.handLayer());
         return capture?new ActorGeometry(mesh,fields,textures):null;
     }
 
@@ -179,6 +179,10 @@ public final class DynamicScene implements AutoCloseable {
     }
 
     public static boolean hasViewFrame() { return active!=null && active.prepared!=null; }
+
+    public void renderHands(int width,int height) {
+        ActorPass.INSTANCE.hands.capture(projection,prepared,width,height);
+    }
 
     public static PreparedFrame takeViewFrame() {
         var frame=active.prepared;

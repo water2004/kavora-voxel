@@ -68,6 +68,13 @@ abstract class GameRendererMixin {
         SHADERS.endWorld((GameRenderer)(Object)this);
     }
 
+    @WrapOperation(method="render3dHud",at=@At(value="INVOKE",target=
+            "Lnet/minecraft/client/renderer/GameRenderer;renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
+    private void voxel$handLayer(GameRenderer renderer,CameraRenderState camera,PlayerRenderState player,
+                                 GpuTextureView depth,Operation<Void> draw) {
+        if (!ActorPass.INSTANCE.hands.restoreDepth(depth)) draw.call(renderer,camera,player,depth);
+    }
+
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;renderAllFeatures(Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"))
     private void voxel$hands(RenderPass pass, FeatureRenderDispatcher.PreparedFrame frame, Operation<Void> draw) {

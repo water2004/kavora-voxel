@@ -34,6 +34,8 @@ public record Input(String path,Port port) {
     public static final Input models=define("terrain.instances",Port.buffer);
     public static final Input actors=define("scene.actors",Port.buffer);
     public static final Input hands=define("scene.hands",Port.buffer);
+    public static final Input handColor=define("hand.color",Port.sampler);
+    public static final Input handDepth=define("hand.depth",Port.sampler);
     public static final Input lights=define("scene.lights",Port.buffer);
     public static final Input rasterColor=define("raster.color",Port.sampler);
     public static final Input rasterDepth=define("raster.depth",Port.sampler);

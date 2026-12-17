@@ -49,11 +49,11 @@ public final class SceneSpec {
     public Shadow shadow;
     public record Attachment(String format,boolean lab) {}
     public Map<String,Attachment> attachments=Map.of();
-    public String[] opaque={}, translucent={}, actor={};
+    public String[] opaque={}, translucent={}, actor={}, hand={};
 
     private void validateTargets() throws IOException {
         var existing=new java.util.HashSet<String>();
-        for (var group:java.util.List.of(opaque,translucent,actor)) {
+        for (var group:java.util.List.of(opaque,translucent,actor,hand)) {
             var used=new java.util.HashSet<String>();
             boolean conditional=false;
             for (String name:group) {
@@ -64,6 +64,8 @@ public final class SceneSpec {
                     throw new IOException("Unsupported draw format "+definition.format);
                 if (definition.format.equals("r32ui") && group==translucent)
                     throw new IOException("Integer targets cannot use source-alpha blending");
+                if (group==hand && (definition.lab || existing.contains(name)))
+                    throw new IOException("Hand targets are independent display-sized attachments");
                 if (conditional && !definition.lab) throw new IOException("Conditional targets must come last");
                 conditional=definition.lab;
                 existing.add(name);
@@ -104,8 +106,14 @@ public final class SceneSpec {
             }
             scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),java.util.List.copyOf(attributes)));
         }
-        for (var stage:java.util.List.of(Stage.opaque,Stage.translucent,Stage.actor)) {
-            var targets=stage==Stage.opaque?scene.opaque:stage==Stage.translucent?scene.translucent:scene.actor;
+        for (var stage:java.util.List.of(Stage.opaque,Stage.translucent,Stage.actor,Stage.hand)) {
+            var targets=switch(stage) {
+                case opaque -> scene.opaque;
+                case translucent -> scene.translucent;
+                case actor -> scene.actor;
+                case hand -> scene.hand;
+                default -> throw new AssertionError(stage);
+            };
             if (targets.length!=0 && !scene.sources.containsKey(stage))
                 throw new IOException("Attachments without a producer for "+stage);
         }

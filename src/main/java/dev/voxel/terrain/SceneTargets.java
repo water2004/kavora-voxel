@@ -19,6 +19,7 @@ public final class SceneTargets implements AutoCloseable {
     private static final class Attachment {
         final GpuFormat format;
         final boolean lab;
+        boolean hand;
         TextureTarget target;
         boolean written;
 
@@ -29,8 +30,8 @@ public final class SceneTargets implements AutoCloseable {
                 case "rgba16" -> GpuFormat.RGBA16_UNORM;
                 case "rgba16f" -> GpuFormat.RGBA16_FLOAT;
                 case "rg16f" -> GpuFormat.RG16_FLOAT;
-                case "r32ui" -> GpuFormat.R32_UINT;
                 case "r32f" -> GpuFormat.R32_FLOAT;
+                case "r32ui" -> GpuFormat.R32_UINT;
                 case "rgba32f" -> GpuFormat.RGBA32_FLOAT;
                 default -> throw new IllegalArgumentException(spec.format());
             };
@@ -46,19 +47,29 @@ public final class SceneTargets implements AutoCloseable {
         this.spec=spec;
         lab=spec.usesLab();
         spec.attachments.forEach((key,value) -> targets.put(key,new Attachment(value)));
+        for (var name:spec.hand) targets.get(name).hand=true;
     }
 
     public static void validate(SceneSpec spec) {
-        if (spec!=null && Math.max(spec.actor.length,1+Math.max(spec.opaque.length,spec.translucent.length))
+        if (spec!=null && Math.max(Math.max(spec.actor.length,spec.hand.length),1+Math.max(spec.opaque.length,spec.translucent.length))
                 >ColorTargetState.MAX_COLOR_TARGETS)
             throw new IllegalArgumentException("Too many color attachments for RenderPearl");
     }
 
     void begin(RenderTarget frame,boolean lab) {
         mapped=lab;
+        resize(frame,false);
+    }
+
+    void reset() {
+        for (var attachment:targets.values()) attachment.written=false;
+    }
+
+    void resize(RenderTarget frame,boolean hand) {
         targets.forEach((name,a) -> {
+            if (a.hand!=hand) return;
             a.written=false;
-            if (a.lab && !lab) return;
+            if (a.lab && !mapped) return;
             if (a.target==null) a.target=new TextureTarget(name,frame.width,frame.height,a.format,null);
             else if (a.target.width!=frame.width || a.target.height!=frame.height)
                 a.target.resize(frame.width,frame.height);

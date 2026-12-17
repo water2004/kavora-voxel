@@ -22,7 +22,8 @@ public final class SceneCapture implements AutoCloseable {
      * black, with reversed depth initially copied from the opaque scene. */
     public record Layers(GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                          GpuTextureView forwardDepth, GpuTextureView forwardColor,
-                         GpuTextureView actorDepth, GpuTextureView labIndex, SceneTargets attachments) {}
+                         GpuTextureView actorDepth, GpuTextureView labIndex, SceneTargets attachments,
+                         GpuTextureView handColor,GpuTextureView handDepth) {}
 
     private TextureTarget opaque, forward;
     private boolean separateForward;
@@ -46,6 +47,7 @@ public final class SceneCapture implements AutoCloseable {
         copied = weather = false;
         if (!active) sediment = false;
         terrain.reset();
+        if (SceneShaders.targets!=null) SceneShaders.targets.reset();
         held.begin(level);
         ActorPass.INSTANCE.begin();
         ActorMotion.INSTANCE.begin(level,eye);
@@ -90,10 +92,12 @@ public final class SceneCapture implements AutoCloseable {
 
     public Layers layers() {
         boolean split = copied && separateForward;
+        var hands=ActorPass.INSTANCE.hands.layer();
         return new Layers(copied ? opaque.getDepthTextureView() : null, copied ? opaque.getColorTextureView() : null,
                 split ? forward.getDepthTextureView() : null, split ? forward.getColorTextureView() : null,
                 copied ? ActorPass.INSTANCE.sun.depth() : null, terrain.labIndex(),
-                terrain.captured() ? SceneShaders.targets : null);
+                terrain.captured() || hands!=null ? SceneShaders.targets : null,
+                hands==null ? null : hands.getColorTextureView(), hands==null ? null : hands.getDepthTextureView());
     }
 
     @Override public void close() {

@@ -144,6 +144,7 @@ public final class PackSpec {
         return value;
     }
     public boolean forwardLayer() { return reads(Input.forwardColor) || reads(Input.forwardDepth); }
+    public boolean handLayer() { return reads(Input.handColor); }
     public boolean voxels() { return reads(Input.cells); }
     public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
@@ -237,6 +238,10 @@ public final class PackSpec {
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
             throw new IOException("Opaque layer inputs require scene capture");
+        if (handLayer() && capture==null)
+            throw new IOException("Hand layer inputs require scene capture");
+        if (!handLayer() && (reads(Input.handDepth) || capture!=null && capture.hand.length>0))
+            throw new IOException("Import hand.color to take ownership of first-person composition");
         if (sections==null && (reads(Input.cells)
                 || reads(Input.precipitation) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");
