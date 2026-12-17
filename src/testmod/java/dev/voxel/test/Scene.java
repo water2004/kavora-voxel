@@ -4,6 +4,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -78,6 +80,18 @@ enum Scene {
     PASSAGE(-334, 74.6, -456, 0, 6, 2100),
     SWITCH(18000),
     TORCH_BREAK(-331.5, 74, -462.5, 0, 0, 18000),
+    HAND_EMPTY(-332,74,-464,0,14,18000),
+    HAND_TORCH(-332,74,-464,0,14,18000),
+    HAND_SOUL(-332,74,-464,0,14,18000),
+    HAND_PAIR(-332,74,-464,0,14,18000),
+    HAND_PLACED(-332,74,-464,0,14,18000),
+    HAND_BACK(-332,74,-462,0,14,18000),
+    HAND_THIRD(-332,74,-462,0,14,18000),
+    HAND_FRONT(-332,74,-462,0,-10,18000),
+    HAND_POOL(-332,74,-464,0,23,18000),
+    HAND_GLASS(-332,74,-464,0,14,18000),
+    HAND_WALL(-332,74,-464,0,14,18000),
+    HAND_SWAP(-332,74,-464,0,14,18000),
     UNDERWATER(6, 56, -76, -78, -9, 6000),
     NETHER(0, 65, 0, 30, 5, 6000),
     END(52, 87, 22, 111, 6, 6000),
@@ -372,6 +386,8 @@ enum Scene {
         };
     }
 
+    boolean held() { return name().startsWith("HAND_"); }
+
     void prepare(MinecraftServer server, UUID id, net.minecraft.world.phys.Vec3 target) {
         ServerLevel level = server.overworld();
         var player = server.getPlayerList().getPlayer(id);
@@ -387,7 +403,12 @@ enum Scene {
         server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
-        player.setGameMode(this == TORCH_BREAK ? GameType.CREATIVE : GameType.SPECTATOR);
+        player.setGameMode(this == TORCH_BREAK || held() ? GameType.CREATIVE : GameType.SPECTATOR);
+        if (this == TORCH_BREAK || held()) {
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        }
+        if (held()) setupHands(level, player);
         player.teleportTo(server.getLevel(dimension()), target.x, target.y, target.z, Set.of(), yaw, pitch, true);
         switch (this) {
             case WINDOW, DARK, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, false);
@@ -491,6 +512,23 @@ enum Scene {
     }
 
     // The room remains identical between DARK, TORCH and REMOVED.
+    private void setupHands(ServerLevel level, net.minecraft.server.level.ServerPlayer player) {
+        lodge(level, false);
+        if (this != HAND_EMPTY && this != HAND_BACK && this != HAND_SOUL && this != HAND_PLACED)
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Blocks.TORCH));
+        if (this == HAND_SOUL || this == HAND_PAIR)
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(SOUL_TORCH));
+        if (this == HAND_PLACED) set(level, LODGE.offset(0,1,3), Blocks.TORCH);
+        if (this == HAND_WALL || this == HAND_GLASS) {
+            Block screen = this == HAND_WALL ? STONE_BRICKS : STAINED_GLASS.blue();
+            for (int y=1;y<=3;y++) for (int x=-1;x<=0;x++) set(level,LODGE.offset(x,y,3),screen);
+        }
+        if (this == HAND_POOL) {
+            for (int x=-2;x<=2;x++) for (int z=3;z<=9;z++) for (int y=-1;y<=0;y++)
+                set(level, LODGE.offset(x,y,z), Blocks.WATER);
+        }
+    }
+
     static void lodge(ServerLevel level, boolean light) {
         for (int z = 0; z <= 11; z++) {
             for (int x = -6; x <= 6; x++) {

@@ -87,8 +87,14 @@ public final class Capture {
         if (server == null || mc.player == null || mc.level == null || mc.gui.screen() != null
                 || mc.gui.overlay() != null) return;
         if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
-        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
         Scene scene = scenes[index];
+        if (mc.gui.hud.isHidden() == scene.held()) mc.gui.hud.toggle();
+        var camera = switch (scene) {
+            case HAND_THIRD, HAND_BACK -> net.minecraft.client.CameraType.THIRD_PERSON_BACK;
+            case HAND_FRONT -> net.minecraft.client.CameraType.THIRD_PERSON_FRONT;
+            default -> net.minecraft.client.CameraType.FIRST_PERSON;
+        };
+        if (mc.options.getCameraType() != camera) mc.options.setCameraType(camera);
         if (preparing == null) {
             if (!server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(world)) {
                 throw new IllegalStateException("Unexpected capture path");
@@ -349,6 +355,7 @@ public final class Capture {
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
+            case HAND_SWAP -> 120;
             case DAWN_SCAN, DUSK_SCAN -> 240;
             case STARCLOCK -> 120;
             case TRANSIT -> 480;
@@ -377,6 +384,13 @@ public final class Capture {
                 var move = scene.sweep;
                 mc.player.snapTo(scene.x + move.dx()*t, scene.y + move.dy()*t, scene.z + move.dz()*t,
                         scene.yaw + move.yaw()*t, scene.pitch + move.pitch()*t);
+            } else if (scene == Scene.HAND_SWAP) {
+                if (motion == 20) mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false);
+                if (motion == 45 || motion == 80) {
+                    var stack = motion == 45 ? net.minecraft.world.item.ItemStack.EMPTY :
+                            new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SOUL_TORCH);
+                    mc.player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+                }
             } else if (scene == Scene.TORCH_BREAK) {
                 // Exercise client prediction as well as SWITCH's server packets.
                 if (motion == 35 || motion == 105) Scene.animateTorches(mc.level);
