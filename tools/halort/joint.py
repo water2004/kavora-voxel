@@ -1,9 +1,11 @@
 """Shared liquid/ice transport. One intensity and one complementary sky/ground fraction."""
 import torch
 import torch.nn.functional as F
-from adapt import condition, student
+from adapt import compress, condition, student
 from infer import load
 from survey import DATA, SAMPLES
+
+RADIUS = 3  # Match inference/attention.comp
 
 
 def inputs(path_fn, root, split):
@@ -17,9 +19,46 @@ def inputs(path_fn, root, split):
     return files
 
 
+class NeighborhoodAttention(torch.nn.Module):
+    """Every query sees the same relative offsets, independent of tile origin."""
+    def __init__(self, layer):
+        super().__init__()
+        self.norm = layer.norm
+        self.to_qkv = layer.to_qkv
+        self.mem_kv = layer.mem_kv
+        self.to_out = layer.to_out
+
+    def forward(self, x):
+        b, _, h, w = x.shape
+        q, k, v = self.to_qkv(self.norm(x)).chunk(3, dim=1)
+        _, heads, _, d = self.mem_kv.shape
+
+        def neighborhood(t, memory):
+            padded = F.pad(t, (RADIUS,)*4, mode="replicate")
+            cells = F.unfold(padded, 2*RADIUS+1).view(b, heads, d, -1, h*w)
+            return torch.cat((memory.expand(b, h*w, -1, -1, -1), cells.permute(0,4,1,3,2)), dim=3)
+
+        mk, mv = self.mem_kv.to(q.dtype).unbind()
+        queries = q.view(b, heads, d, h*w).permute(0,3,1,2).unsqueeze(3)
+        out = F.scaled_dot_product_attention(queries, neighborhood(k, mk), neighborhood(v, mv))
+        return self.to_out(out.squeeze(3).permute(0,2,3,1).reshape(b, -1, h, w))
+
+
 def build():
     net=student(True)
     net.load_state_dict(torch.load(DATA/"angular/weights.pt",map_location="cpu",weights_only=True))
+    # The two box filters implement the separable [1,2,1]/4 low pass.
+    # Keep the full-resolution skips untouched. Plan.conv folds the filter
+    # into the following learned stride-two kernel for deployment.
+    for stage in net.downs[:-1]:
+        stage[3][0] = torch.nn.Sequential(torch.nn.AvgPool2d(2, stride=1, padding=1),
+                                         torch.nn.AvgPool2d(2, stride=1), torch.nn.PixelUnshuffle(2))
+    for stage in net.ups[:-1]:
+        stage[3][0] = torch.nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False)
+    for stage in [*net.downs, *net.ups]:
+        if hasattr(stage[2], "mem_kv"):
+            stage[2] = NeighborhoodAttention(stage[2])
+    net.mid_attn = NeighborhoodAttention(net.mid_attn)
     old=net.final_conv
     head=torch.nn.Conv2d(old.in_channels,2,1,device="cuda")
     with torch.no_grad():
@@ -80,14 +119,43 @@ def prepare(files):
     return torch.stack(samples).contiguous(memory_format=torch.channels_last)
 
 
-def metrics(net, images):
+def radiance_error(a, b):
+    return .6*(a-b).abs() + .4*(compress(a)-compress(b)).abs()
+
+
+def translate(x, offset):
+    h, w = x.shape[-2:]
+    y = torch.arange(h, device=x.device) - offset[0]
+    u = torch.arange(w, device=x.device) - offset[1]
+    return x[:, :, y.clamp(0, h-1)[:, None], u.clamp(0, w-1)[None, :]]
+
+
+def errors(net, images):
     x=images[:,:12].to(dtype=next(net.parameters()).dtype,memory_format=torch.channels_last)
+    if net.training:
+        # Cover one full period of the coarsest lattice. The second view
+        # contains exactly the same rays, only their pixel indices change.
+        period = net.downsample_factor
+        offset = torch.randint(period, (2,), device=x.device) - period//2
+        x = torch.cat((x, translate(x, offset))).contiguous(memory_format=torch.channels_last)
     result=net(x).float()
+    if net.training:
+        result, moved = result.chunk(2)
     sky,escaped,truth,interaction=images[:,12:].chunk(4,1)
     # Do not assign the energy from paths truncated by the bounce limit
     # to either hemisphere. Archived directional labels have escaped=0.
     upper=torch.sigmoid(result[:,1:])*escaped
-    return result[:,:1]*interaction,truth,interaction,(upper-sky).abs(),escaped
+    direct=result[:,:1]*interaction
+    error = radiance_error(direct, truth) + .25*(upper-sky).abs()
+    loss = error.sum()
+    if net.training:
+        # No repeated border samples or cells that left the crop.
+        moved = translate(moved, -offset)
+        agreement = radiance_error(direct, moved[:,:1]*interaction)
+        agreement += .25*(upper - moved[:,1:].sigmoid()*escaped).abs()
+        edge = period//2
+        loss = loss + agreement[:, :, edge:-edge, edge:-edge].sum()
+    return loss, interaction.sum(), direct, truth
 
 
 def predict(net, features, panorama):
@@ -107,11 +175,9 @@ def predict(net, features, panorama):
 @torch.inference_mode()
 def report(root,path_fn):
     import csv
-    from padding import local_windows
     net=build()
     net.load_state_dict(torch.load(root/"joint/weights.pt",map_location="cpu",weights_only=True))
     net.eval().half()
-    local_windows(net)
     with (root/"joint/blind.csv").open("w",newline="") as f:
         writer=csv.writer(f)
         writer.writerow(["layer","projection","cloud_pixels","direct_nL1","upper_fraction_mae","unresolved_fraction"])

@@ -1,13 +1,29 @@
 #include "tensors.glsl"
 layout(local_size_x=8,local_size_y=8) in;
+
+// At 2x, output texel centers are 1/4 texel to either side of their
+// parent. Interpolate in FP32 and round once, as in align_corners=False.
+uvec2 interpolate4(uvec2 center,uvec2 horizontal,uvec2 vertical,uvec2 diagonal) {
+    vec4 a=mix(decode4(center),decode4(horizontal),.25);
+    vec4 b=mix(decode4(vertical),decode4(diagonal),.25);
+    return encode4(mix(a,b,.25));
+}
+
 void main() {
     if(inactiveLayer()) return;
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
     if(q.x>=W||q.y>=H) return;
     int c=p[4], outAt=DST+pixel(q,W)*c;
     if(p[5]<0) {
-        int at=p[3]+pixel(q/2,W/2)*c;
-        for(int j=0;j<c;++j) data[outAt+j]=data[at+j];
+        ivec2 parent=q/2;
+        ivec2 neighbor=clamp(parent+2*(q%2)-1,ivec2(0),ivec2(W,H)/2-1);
+        int at=p[3]+pixel(parent,W/2)*c;
+        ivec2 offset=(neighbor-parent)*ivec2(1,pitch(W/2))*c;
+        for(int j=0;j<c;++j) {
+            uvec4 a=data[at+j], b=data[at+j+offset.x];
+            uvec4 d=data[at+j+offset.y], e=data[at+j+offset.x+offset.y];
+            data[outAt+j]=uvec4(interpolate4(a.xy,b.xy,d.xy,e.xy),interpolate4(a.zw,b.zw,d.zw,e.zw));
+        }
         return;
     }
     int at=p[3]+pixel(q,W)*c;

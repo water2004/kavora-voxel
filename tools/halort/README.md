@@ -93,7 +93,15 @@ foreach ($layer in "liquid","ice") {
 
 逆光采集在各自的数据划分内按光源附近的光学厚度分层抽样，沿光源方向重新追踪 160 × 128 条主视线，覆盖 1080p 下两档云分辨率的角采样间距。第 12 项特征用两次散射的一阶矩 g² 计算 Henyey–Greenstein 宽瓣参考。超出宽瓣的相函数峰值按直射分量在直射与各向同性漫射估计之和中的占比加权。路径标签仍使用完整 OPAC 相函数。训练端的 `joint.features` 与运行时的 `transportPhase` 需保持一致。
 
-上面的联合训练可以从 angular 独立开始。本轮复用了 9cf7f7a 对应的联合训练检查点，先把原有 `joint` 输出目录另存为 `joint_rawphase`，再给联合训练命令传入 `--init "$dir/transport/joint_rawphase/weights.pt" --lr 0.000016`。微调会重建优化器并校验数据与初始权重摘要。运行时仅使用最后打包的权重。
+上面的联合训练可以从 angular 独立开始。本轮从 a9ec8fb 的联合检查点开始微调。把原有 `joint` 输出目录另存为 `joint_nearest`，在联合训练命令中使用 `--init "$dir/transport/joint_nearest/weights.pt" --lr 0.000016`。训练时将一份输入随机平移，在重叠区域对齐直射光与上下边界的预测，惩罚相同视线上的差异。验证集继续按原始路径追踪标签评分。每条视线在游戏中只推理一次。
+
+编码器每次减半前按两个轴分别使用 [1, 2, 1] / 4 滤波。打包时与四个相位的权重合并成步长为 2 的 4 × 4 卷积。解码器按像素中心双线性插值。注意力按查询位置取 7 × 7 邻域，越界时复制边缘，工作组之间共享相同的邻域定义。修改这些运算后需同时更新 `joint.py`、`graph.py` 和对应着色器，并重新打包 `transport.bin`。
+
+固定天气转镜测试可使用以下参数。将 `voxel.fullClouds` 改为 `false` 测半分辨率，或将 `voxel.cloudCompare` 改为 `standard` 测标准档。不同运行共用截图文件名，比较前先保存各次输出。
+
+~~~powershell
+./dev.ps1 runScenes -Pscenes=cloud_pan -Pwidth=1280 -Pheight=720 "-Dvoxel.distance=6" "-Dvoxel.fixedTime=125" "-Dvoxel.samples=64" "-Dvoxel.burst=48" "-Dvoxel.waitHorizon=false" "-Dvoxel.cloudCompare=detailed" "-Dvoxel.fullClouds=true"
+~~~
 
 用下列命令交替测量标准与细致，按次序各运行两段。每段 64 帧，跳过开头 12 帧和结尾 4 帧。主视图包括特征、推理及合成，环境贴图单列。整帧含其余渲染通道。CPU 帧间隔取下一帧开始时的记录。在 runScenes 加入 `-Dvoxel.fullClouds=true` 可按屏幕分辨率逐像素测试。上一个实验阶段的 CUDA 桥接和 NV 专用基准留在 Git 提交 f685e95 中。
 

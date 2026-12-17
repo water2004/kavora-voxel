@@ -62,8 +62,9 @@ void storePixel(ivec2 first,int lane) {
 void main() {
     if(inactiveLayer()) return;
     ivec2 first=ivec2(gl_WorkGroupID.x*16,gl_WorkGroupID.y);
-    int k=p[12], step=k==2 ? 2 : 1;
-    int base=pixel(first*step-ivec2(k==3 ? 1 : 0),W*step);
+    // Stride-two 4x4 kernels include the encoder's binomial prefilter.
+    int k=p[12], step=k==4 ? 2 : 1;
+    int base=pixel(first*step-ivec2(k>=3 ? 1 : 0),W*step);
     int a=p[4], b=p[6], weights=p[7];
     ACC acc[ROWS*COLS];
     for(int j=0;j<ROWS*COLS;++j) acc[j]=ACC(0.);

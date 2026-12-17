@@ -1,49 +1,57 @@
 #include "tensors.glsl"
-// Process a pair of heads per workgroup. Stay below the Vulkan minimum
-// shared memory limit and write complete eight-channel vectors.
+// One pair of heads per 8x8 workgroup. The tile only caches data.
+// Every query uses a centered 7x7 neighborhood and the learned memory,
+// even at workgroup seams. Total shared storage is 15104 bytes.
 layout(local_size_x=128) in;
-const int MAX_KV=152; // 8 memory keys, then a 12 x 12 window including its two-pixel halo
-shared vec4 keys[2*MAX_KV], vals[2*MAX_KV], result[128];
+const int TILE=8, RADIUS=3, MEMORY=8;
+const int WIDTH=TILE+2*RADIUS, WINDOW=2*RADIUS+1;
+const int CACHE=MEMORY+WIDTH*WIDTH, COUNT=MEMORY+WINDOW*WINDOW;
+shared vec4 keys[2*CACHE], vals[2*CACHE], result[128];
+
+int address(int i,int start,int first) {
+    if(i<MEMORY) return start+i;
+    int cell=i-MEMORY;
+    return first+(cell/WINDOW)*WIDTH+cell%WINDOW;
+}
+
 void main() {
     if(inactiveLayer()) return;
     int tid=int(gl_LocalInvocationIndex);
     int lane=tid%64,pair=int(gl_WorkGroupID.z),head=pair*2+tid/64;
-    int b=p[4], w=b+4, n=8+w*w;
-    ivec2 base=ivec2(gl_WorkGroupID.xy)*b;
-    ivec2 extent=ivec2(gl_NumWorkGroups.xy)*b;
-    for(int i=lane;i<n;i+=64) {
-        int dest=(tid/64)*MAX_KV+i;
-        if(i<8){
-            keys[dest]=load4(p[5],8*head+i);
-            vals[dest]=load4(p[5],32+8*head+i);
+    int start=(tid/64)*CACHE;
+    ivec2 base=ivec2(gl_WorkGroupID.xy)*TILE;
+    for(int i=lane;i<CACHE;i+=64) {
+        if(i<MEMORY) {
+            keys[start+i]=load4(p[5],MEMORY*head+i);
+            vals[start+i]=load4(p[5],MEMORY*(4+head)+i);
         } else {
-            ivec2 q=abs(base+ivec2((i-8)%w,(i-8)/w)-2);
-            // Reflection outside the attention window grid. Replicate
-            // boundary pixels in partial windows before this reflection.
-            q=min(min(q,2*(extent-1)-q),ivec2(W,H)-1);
-            int at=p[3]+pixel(q,W)*6;
-            keys[dest]=load4(at+2,head);
-            vals[dest]=load4(at+4,head);
+            int cell=i-MEMORY;
+            ivec2 q=base+ivec2(cell%WIDTH,cell/WIDTH)-RADIUS;
+            int at=p[3]+pixel(clamp(q,ivec2(0),ivec2(W,H)-1),W)*6;
+            keys[start+i]=load4(at+2,head);
+            vals[start+i]=load4(at+4,head);
         }
     }
     barrier();
-    ivec2 q=base+ivec2(lane%b,lane/b);
-    if(lane<b*b && q.x<W && q.y<H){
+    ivec2 local=ivec2(lane%TILE,lane/TILE);
+    ivec2 q=base+local;
+    if(q.x<W && q.y<H) {
         vec4 query=load4(p[3]+pixel(q,W)*6,head)*.5;
+        int first=start+MEMORY+local.y*WIDTH+local.x;
         float peak=-1e30;
-        int start=MAX_KV*(tid/64);
-        for(int i=0;i<n;++i) peak=max(peak,dot(query,keys[start+i]));
+        for(int i=0;i<COUNT;++i) peak=max(peak,dot(query,keys[address(i,start,first)]));
         float total=0.;
         vec4 sum=vec4(0.);
-        for(int i=0;i<n;++i) {
-            float a=exp(dot(query,keys[start+i])-peak);
+        for(int i=0;i<COUNT;++i) {
+            int at=address(i,start,first);
+            float a=exp(dot(query,keys[at])-peak);
             total+=a;
-            sum+=a*vals[start+i];
+            sum+=a*vals[at];
         }
         result[tid]=sum/total;
     }
     barrier();
-    if(tid<64 && lane<b*b && q.x<W && q.y<H){
+    if(tid<64 && q.x<W && q.y<H) {
         data[DST+pixel(q,W)*2+pair]=uvec4(encode4(result[lane]),encode4(result[lane+64]));
     }
 }

@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 import joint
 
-from adapt import compress, examples, student
+from adapt import examples, student
 from survey import DATA, SAMPLES
 
 SEED = 3729
@@ -54,14 +54,10 @@ def prepare_data(files, mode):
 
 def errors(net, images):
     if images.shape[1] == 16:
-        prediction, truth, interaction, boundary, _ = joint.metrics(net, images)
-    else:
-        x, truth, interaction = images[:, :-2], images[:, -2:-1], images[:, -1:]
-        prediction = net(x.contiguous(memory_format=torch.channels_last)).float() * interaction
-        boundary = 0.
-    linear = (prediction-truth).abs()
-    error = .6*linear + .4*(compress(prediction)-compress(truth)).abs() + .25*boundary
-    return error.sum(), interaction.sum(), prediction, truth
+        return joint.errors(net, images)
+    x, truth, interaction = images[:, :-2], images[:, -2:-1], images[:, -1:]
+    prediction = net(x.contiguous(memory_format=torch.channels_last)).float() * interaction
+    return joint.radiance_error(prediction, truth).sum(), interaction.sum(), prediction, truth
 
 
 @torch.inference_mode()
@@ -140,6 +136,7 @@ def train(args, mode):
     manifests = [root/name for root in sorted({f.parent for f in files}) for name in ("trace.json","views.json")]
     if mode=="joint":
         manifests.append(DATA/"angular/weights.pt")
+        manifests.append(Path(joint.__file__))
     if args.init:
         manifests.append(args.init)
     for f in [*manifests, *files, *validation]:
@@ -169,6 +166,8 @@ def train(args, mode):
         ema.load_state_dict(state["ema"])
         opt.load_state_dict(state["opt"])
         rng.setstate(state["rng"])
+        if mode == "joint":
+            shift_rng = state["shift_rng"]
         epoch, step, stale = state["epoch"], state["step"], state["stale"]
         anchor, best, best_step = state["anchor"], state["best"], state["best_step"]
         history = state["history"]
@@ -182,6 +181,9 @@ def train(args, mode):
     elapsed = history[-1]["seconds"] if history else 0.
     then = time.monotonic()
     backward = Backward(net, training[:batch], not args.eager)
+    # Graph warmup also draws offsets. Restore the next pair only after capture.
+    if history and mode == "joint":
+        torch.cuda.set_rng_state(shift_rng)
     # The exponential average spans a fraction of one shuffle, so a
     # particularly bright rim near the end cannot select a checkpoint.
     ema_rate = -math.expm1(-4*batch/n)
@@ -234,6 +236,7 @@ def train(args, mode):
                             valid_loss=valid_loss, valid_nL1=valid_nl1, valid_bias=bias, event=event,
                             best_step=best_step, seconds=round(elapsed+time.monotonic()-then, 2)))
         atomic_save(dict(settings=settings, net=net.state_dict(), ema=ema.state_dict(), opt=opt.state_dict(),
+                         shift_rng=torch.cuda.get_rng_state() if mode == "joint" else None,
                          rng=rng.getstate(), epoch=epoch, step=step, stale=stale, anchor=anchor, best=best,
                          best_step=best_step, history=history, done=done), checkpoint)
         log(dest, history)

@@ -32,7 +32,7 @@ class Plan:
             skips.append(x)
             x = self.conv(layer+".3.1", x, down=True) if i < 6 else self.conv(layer+".3", x)
         x = self.block("mid_block1", x)
-        x = self.attention("mid_attn", x, 4)
+        x = self.attention("mid_attn", x)
         x = self.block("mid_block2", x)
         for i in range(7):
             layer = f"ups.{i}"
@@ -64,9 +64,15 @@ class Plan:
         if name == "init_conv":
             weight = np.pad(weight, ((0,0), (0,4), (0,0), (0,0)))
         if down:
-            # Pixel unshuffle then 1x1 projection equals a stride-two 2x2 convolution.
-            weight = weight.reshape(oc, ic//4, 2, 2)
-            k = 2
+            # Compose the binomial prefilter and the learned four phases.
+            # One tap of zero border suffices for this stride-two 4x4 kernel.
+            phases = weight.reshape(oc, ic//4, 2, 2)
+            lowpass = np.outer([1, 2, 1], [1, 2, 1]).astype(weight.dtype)/16
+            k = 4
+            weight = np.zeros((oc, ic//4, k, k), dtype=phases.dtype)
+            for y in range(2):
+                for x in range(2):
+                    weight[:, :, y:y+3, x:x+3] += phases[:, :, y:y+1, x:x+1]*lowpass
         assert weight.shape[1] == a.channels + (b.channels if b else 0)
         assert not b or a.divisor == b.divisor
         step = 2 if down else 1
@@ -87,16 +93,16 @@ class Plan:
         # The published forward adds attn(x) to x even when attn is identity.
         attention = name+".2.mem_kv" in self.state
         x = self.block(name+".1", a, b, double=not attention)
-        return self.attention(name+".2", x, 8) if attention else x
+        return self.attention(name+".2", x) if attention else x
 
-    def attention(self, name, x, tile):
+    def attention(self, name, x):
         unit = Map(x.divisor, x.channels)
         self.add("transform", unit, x, x.channels//8, self.pack(self.state[name+".norm.g"]))
         qkv = self.conv(name+".to_qkv", unit)
         y = Map(x.divisor, 16)
         memory = self.state[name+".mem_kv"]
         assert memory.shape == (2,4,8,4)
-        self.add("attention", y, qkv, tile, self.pack(memory))
+        self.add("attention", y, qkv, 8, self.pack(memory))
         return self.conv(name+".to_out", y, skip=x)
 
     def allocate(self):

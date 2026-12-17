@@ -20,7 +20,7 @@ def package(checkpoint, dest):
         values.extend([0]*(16-len(values)))
         commands += struct.pack("<16si16i", op.encode(), mask, *values)
     with dest.open("wb") as f:
-        f.write(struct.pack("<4s3i",b"KVN1",len(plan.slots),len(plan.commands),len(plan.params)))
+        f.write(struct.pack("<4s3i",b"KVN2",len(plan.slots),len(plan.commands),len(plan.params)))
         for div,channels in plan.slots:
             f.write(struct.pack("<2i",div,channels))
         f.write(commands)

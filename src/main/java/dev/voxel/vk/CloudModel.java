@@ -38,7 +38,7 @@ final class CloudModel {
         try (var stream = CloudModel.class.getResourceAsStream("/sky/clouds/transport.bin")) {
             if (stream==null) throw new IOException("Missing cloud model");
             var data=ByteBuffer.wrap(stream.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
-            if (data.getInt()!=0x314e564b) throw new IOException("Invalid cloud model header");
+            if (data.getInt()!=0x324e564b) throw new IOException("Invalid cloud model header");
             slots=new Slot[data.getInt()];
             layers=new Layer[data.getInt()];
             weights=new byte[data.getInt()];
