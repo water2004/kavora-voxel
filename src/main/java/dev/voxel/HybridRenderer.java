@@ -202,7 +202,7 @@ public final class HybridRenderer {
                         || (skybox == Skybox.END && level.dimension() == Level.END));
         copied = replacedWeather = false;
         terrain.reset();
-        ActorPass.INSTANCE.sun.begin();
+        ActorPass.INSTANCE.begin();
         ActorMotion.INSTANCE.begin(active ? level : null, camera.pos);
         if (!active) {
             history = false;
