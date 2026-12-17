@@ -2,17 +2,17 @@
 #include "edited.glsl"
 #include "mobile.glsl"
 
-// The game stores its origin at the bottom left. SDK images and velocity
-// coordinates use the top left. Depth stays reversed, with zero at infinity.
-layout(binding=109,rgba16f) uniform writeonly image2D inputColor;
-layout(binding=110,r32f) uniform writeonly image2D inputDepth;
-layout(binding=111,rg16f) uniform writeonly image2D inputMotion;
-layout(binding=112,r8) uniform writeonly image2D reactivity;
+// Built-in bindings. Other adapters only need the semantic image names.
+layout(binding=109,rgba16f) uniform writeonly image2D kvColor;
+layout(binding=110,r32f) uniform writeonly image2D kvDepth;
+layout(binding=111,rg16f) uniform writeonly image2D kvMotion;
+layout(binding=112,r8) uniform writeonly image2D kvReactive;
+#define KV_TEMPORAL_HDR
+#include "api/temporal.glsl"
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
-    ivec2 q = ivec2(p.x, screen.y-1-p.y);
     vec4 light = texelFetch(lightTex,p,0);
     Reprojection m = reprojectPixel(p,pixelUv(p),light.w);
     float z = texelFetch(depthTex,p,0).r;
@@ -21,15 +21,11 @@ void main() {
         vec4 clip = vp*vec4(hit,1.);
         z = clip.w>0. ? clamp(clip.z/clip.w,0.,1.) : 0.;
     } else if (m.sky) z=0.;
-    vec2 velocity = m.pixels*vec2(1.,-1.);
-    bool valid = m.inFront && eyeHistory.w!=0. && all(lessThan(abs(velocity),vec2(screen)));
+    bool valid = m.inFront && eyeHistory.w!=0. && all(lessThan(abs(m.pixels),vec2(screen)));
     float mask = m.liquid ? .45 : light.w==4. ? .3 : 0.;
     if (!m.sky) {
         mask=max(mask,movingChange(eye+m.position));
         if ((m.actor && !m.tracked) || (eyeHistory.w<0. && editedSection(ivec3(floor(eye+m.position))))) mask=1.;
     }
-    imageStore(inputColor,q,vec4(max(light.rgb,vec3(0.)),1.));
-    imageStore(inputDepth,q,vec4(z));
-    imageStore(inputMotion,q,vec4(valid ? velocity : vec2(0.),0.,0.));
-    imageStore(reactivity,q,vec4(valid ? mask : 1.));
+    kvStoreFrame(p,light.rgb,z,m.pixels,mask,valid);
 }
