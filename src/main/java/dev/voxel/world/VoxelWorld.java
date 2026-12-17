@@ -1,6 +1,6 @@
 package dev.voxel.world;
 
-import dev.voxel.vk.PackSpec.Input;
+import dev.voxel.vk.Input;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;

@@ -1,0 +1,54 @@
+package dev.voxel.vk;
+
+import dev.voxel.vk.PackSpec.Port;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Typed host endpoints. Names in the pack are local aliases, independent of these paths. */
+public record Input(String path,Port port) {
+    private static final Map<String,Input> fixed=new HashMap<>();
+    private static Input define(String path,Port type) {
+        var input=new Input(path,type);
+        if (fixed.putIfAbsent(path,input)!=null) throw new IllegalStateException(path);
+        return input;
+    }
+
+    public static final Input color=define("view.color",Port.sampler);
+    public static final Input depth=define("view.depth",Port.sampler);
+    public static final Input opaqueDepth=define("opaque.depth",Port.sampler);
+    public static final Input opaqueColor=define("opaque.color",Port.sampler);
+    public static final Input forwardColor=define("forward.color",Port.sampler);
+    public static final Input forwardDepth=define("forward.depth",Port.sampler);
+    public static final Input atlas=define("game.blocks",Port.sampler);
+    public static final Input actorDepth=define("shadow.depth",Port.sampler);
+    public static final Input labIndex=define("game.labIndex",Port.sampler);
+    public static final Input voxels=define("world.cells",Port.buffer);
+    public static final Input blockModels=define("world.models",Port.buffer);
+    public static final Input voxelIndex=define("world.bricks",Port.buffer);
+    public static final Input areaSources=define("world.emissiveFaces",Port.buffer);
+    public static final Input emitterBricks=define("world.emitters",Port.buffer);
+    public static final Input precipitation=define("world.precipitation",Port.buffer);
+    public static final Input distant=define("terrain.octree",Port.buffer);
+    public static final Input models=define("terrain.instances",Port.buffer);
+    public static final Input lights=define("scene.lights",Port.buffer);
+    public static final Input rasterColor=define("raster.color",Port.sampler);
+    public static final Input rasterDepth=define("raster.depth",Port.sampler);
+    public static final Input acceleration=define("ray.scene",Port.acceleration);
+    public static final Input geometry=define("ray.sections",Port.buffer);
+    public static final Input hdr=define("present.hdr",Port.storage);
+    public static final Input frameDepth=define("present.depth",Port.storage);
+    public static final Input motion=define("present.motion",Port.storage);
+    public static final Input reactive=define("present.reactive",Port.storage);
+    public static final Input camera=define("frame.camera",Port.uniform);
+
+    static Input resolve(String path,SceneSpec scene) throws IOException {
+        var input=fixed.get(path);
+        if (input!=null) return input;
+        if (path.startsWith("attachment.") && scene!=null && scene.attachments.containsKey(path.substring("attachment.".length())))
+            return new Input(path,Port.sampler);
+        if (path.matches("texture:[a-z0-9_.-]+:[a-z0-9_./-]+") && !path.contains(".."))
+            return new Input(path,Port.sampler);
+        throw new IOException("Unknown resource "+path);
+    }
+}

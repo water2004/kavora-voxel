@@ -22,7 +22,6 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
-import net.minecraft.data.AtlasIds;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
@@ -37,6 +36,7 @@ import org.joml.Matrix4f;
 
 import dev.voxel.vk.PipelineJob;
 import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.Input;
 import dev.voxel.vk.GraphPlan;
 import net.minecraft.network.chat.Component;
 import static dev.voxel.KavoraVoxel.LOG;
@@ -313,8 +313,8 @@ public final class PackRenderer implements PackAdapter {
             }
         }
 
-        if (!capture && spec.reads(PackSpec.Input.lights)) held.begin(level);
-        var mobile=spec.reads(PackSpec.Input.lights)?world.collectLights(held,renderer):null;
+        if (!capture && spec.reads(Input.lights)) held.begin(level);
+        var mobile=spec.reads(Input.lights)?world.collectLights(held,renderer):null;
         if (world!=null) world.uploadPalette();
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
@@ -419,9 +419,7 @@ public final class PackRenderer implements PackAdapter {
         plan.update(uniforms);
         uniforms.putInt(flagsOffset,(int)plan.flags.get());
         uniforms.flip();
-        var atlas=spec.reads(PackSpec.Input.atlas)
-                ? Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView() : null;
-        history=compute.render(output,valid,elapsed,target,uniforms,mobile,scene.layers(),atlas,surfaceInstances);
+        history=compute.render(output,valid,elapsed,target,uniforms,mobile,scene.layers(),surfaceInstances);
         if (history && mobile!=null) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);

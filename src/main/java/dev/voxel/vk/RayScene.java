@@ -214,8 +214,8 @@ final class RayScene implements AutoCloseable {
             }
             var binding = VkWriteDescriptorSetAccelerationStructureKHR.calloc(s).sType$Default()
                     .pAccelerationStructures(s.longs(top.handle));
-            descriptors.get(spec.slot(PackSpec.Input.acceleration)).descriptorType(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext(binding.address());
-            descriptors.get(spec.slot(PackSpec.Input.geometry)).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(
+            descriptors.get(spec.slot(Input.acceleration)).descriptorType(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext(binding.address());
+            descriptors.get(spec.slot(Input.geometry)).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(
                     VkDescriptorBufferInfo.calloc(1,s).buffer(instances.handle).range(tableBytes));
             return true;
         } catch (RuntimeException e) {

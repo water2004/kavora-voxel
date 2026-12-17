@@ -4,8 +4,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
-import org.joml.Vector4f;
-import java.util.Optional;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
@@ -78,7 +76,7 @@ public final class ActorPass {
         }
         var b = RenderPipeline.builder().withLocation(name).withVertexShader(SOURCE).withFragmentShader(SOURCE)
                 .withVertexBinding(0, input).withPrimitiveTopology(source.getPrimitiveTopology())
-                .withCull(source.isCull()).withColorTargetState(target)
+                .withCull(source.isCull())
                 .withDepthStencilState(data ? new DepthStencilState(CompareOp.EQUAL, false) :
                         layer ? new DepthStencilState(CompareOp.GREATER_THAN, false) : source.getDepthStencilState());
         for (var group : source.getBindGroupLayouts()) b.withBindGroupLayout(group);
@@ -86,10 +84,15 @@ public final class ActorPass {
         if (cutoff != null) b.withShaderDefine("ALPHA_CUTOUT", skin && !layer ? 1f : Float.parseFloat(cutoff));
         if (source.getShaderDefines().flags().contains("NO_OVERLAY")) b.withShaderDefine("NO_OVERLAY");
         if (input == DefaultVertexFormat.BLOCK) b.withShaderDefine("BLOCK_INPUT");
-        if (data) b.withShaderDefine("ACTOR_DATA").withColorTargetState(1, ColorTargetState.DEFAULT);
-        else if (target.blendFunction().isPresent()) b.withShaderDefine("ACTOR_BLEND");
-        if (data && lab.mode()!=Mode.DISABLED) b.withShaderDefine("LAB_TARGET").withColorTargetState(2,
-                new ColorTargetState(Optional.empty(),GpuFormat.RGBA16_UNORM,ColorTargetState.WRITE_ALL));
+        if (data) {
+            var targets=SceneShaders.targets;
+            b.withShaderDefine("ACTOR_DATA");
+            if (lab.mode()!=Mode.DISABLED) b.withShaderDefine("LAB_TARGET");
+            targets.pipeline(b,targets.spec.actor,0,target,lab.mode()!=Mode.DISABLED);
+        } else {
+            b.withColorTargetState(target);
+            if (target.blendFunction().isPresent()) b.withShaderDefine("ACTOR_BLEND");
+        }
         if (!lab.uniforms().isEmpty()) {
             var group=BindGroupLayout.builder();
             for (var sampler : lab.uniforms()) group.withUniform(sampler.name(),UniformType.COMBINED_IMAGE_SAMPLER);
@@ -154,23 +157,24 @@ public final class ActorPass {
         if (pair.data() == null) return withPipeline(type,pair.color(),lab);
         GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
         if (SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.shadow)) sun.queue(type, info);
-        replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
+        if (SceneShaders.targets.spec.actor.length!=0) replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
         return withPipeline(type,pair.color(),lab);
     }
 
     /** Run after the original solid pass closes and before copying the opaque color/depth. */
-    public boolean writeData(GpuTextureView solidData, GpuTextureView depth, GpuTextureView translucentData, GpuTextureView lab) {
-        if (replay.isEmpty()) return false;
-        var descriptor = RenderPassDescriptor.builder(() -> "Voxel actor material")
-                .withColorAttachment(solidData).withColorAttachment(translucentData, Optional.of(new Vector4f()))
-                .withDepthAttachment(depth);
-        if (lab!=null) descriptor.withColorAttachment(lab);
+    public void writeData(GpuTextureView depth) {
+        var targets=SceneShaders.targets;
+        if (targets.spec.actor.length==0) {
+            replay.clear();
+            return;
+        }
+        var descriptor=RenderPassDescriptor.builder(() -> "Actor attributes").withDepthAttachment(depth);
+        targets.attach(descriptor,targets.spec.actor);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             for (var d : replay) {
                 if (d.stream() != null) pass.setVertexBuffer(1, d.stream());
                 d.type().drawFromBuffer(d.info(), pass);
             }
-            return true;
         } finally {
             replay.clear();
         }

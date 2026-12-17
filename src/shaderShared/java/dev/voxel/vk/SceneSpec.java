@@ -36,6 +36,29 @@ public final class SceneSpec {
         }
     }
 
+    public record Attachment(String format,boolean lab) {}
+    public Map<String,Attachment> attachments=Map.of();
+    public String[] opaque={}, translucent={}, actor={};
+
+    private void validateTargets() throws IOException {
+        var existing=new java.util.HashSet<String>();
+        for (var group:java.util.List.of(opaque,translucent,actor)) {
+            var used=new java.util.HashSet<String>();
+            boolean conditional=false;
+            for (String name:group) {
+                var definition=attachments.get(name);
+                if (!name.matches("[a-zA-Z][a-zA-Z0-9_]*") || definition==null || !used.add(name))
+                    throw new IOException("Invalid draw target "+name);
+                if (!definition.format.matches("rgba8|rgba16|rgba16f|r32f|rg16f|rgba32f"))
+                    throw new IOException("Unsupported draw format "+definition.format);
+                if (conditional && !definition.lab) throw new IOException("Conditional targets must come last");
+                conditional=definition.lab;
+                existing.add(name);
+            }
+        }
+        if (!existing.equals(attachments.keySet())) throw new IOException("Unused scene attachments");
+    }
+
     private String surfaces;
     public transient Surfaces tags=new Surfaces();
     private Map<String,Program> programs=Map.of();
@@ -47,6 +70,7 @@ public final class SceneSpec {
         var scene=PackSpec.read(spec.root,spec.scene,SceneSpec.class);
         if (scene.surfaces!=null) scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
         scene.tags.validate();
+        scene.validateTargets();
         var reader=new ShaderSources(spec,null);
         for (var entry:scene.programs.entrySet()) {
             Stage stage=Stage.valueOf(entry.getKey());

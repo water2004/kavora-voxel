@@ -1,17 +1,17 @@
 package dev.voxel.world;
 
 import dev.voxel.vk.PackSpec;
-import dev.voxel.vk.PackSpec.Input;
+import dev.voxel.vk.Input;
 
 import java.nio.ByteBuffer;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.function.BiConsumer;
 
 /** Independent descriptor ranges in one allocation, chosen by the pack.
  * Producers see offsets relative to their own binding only. */
 public final class WorldInputs {
     public record Range(int offset,int bytes) {}
-    private final EnumMap<Input,Range> ranges = new EnumMap<>(Input.class);
+    private final HashMap<Input,Range> ranges = new HashMap<>();
     private int bytes;
     final PackSpec.BlockRule[] rules;
     public final boolean captureCells;

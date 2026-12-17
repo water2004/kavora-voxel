@@ -11,12 +11,7 @@ public final class PackSpec {
     public static final String DIRECTORY = "kavora";
     public static final String MANIFEST = "pack.json";
     private static final Gson JSON = new Gson();
-    public enum Input {
-        color, depth, camera, opaqueDepth, opaqueColor, forwardColor, forwardDepth, atlas, solid, translucent,
-        labIndex, labSolid, labTranslucent, actorDepth, voxels, blockModels, voxelIndex, areaSources,
-        emitterBricks, precipitation, distant, models, lights,
-        rasterColor, rasterDepth, acceleration, geometry, hdr, frameDepth, motion, reactive
-    }
+    record Import(String source,int binding) {}
     public record BlockRule(String[] blocks, Map<String,String> state, int id, String emissionColor,
                             Float emissionPower, Float transmission) {
         private void validate() throws IOException {
@@ -118,7 +113,7 @@ public final class PackSpec {
     record Space(String[] size, int mode, String clear) {}
     record Batch(String program, int input, int arena, String when, Map<String,Space> spaces) {}
     static final class Resources {
-        Map<Input,Integer> inputs = Map.of();
+        Map<String,Import> imports = Map.of();
         Image[] images = {};
         Texture[] textures = {};
         Buffer[] buffers = {};
@@ -143,9 +138,10 @@ public final class PackSpec {
     transient int bindings;
     private final transient Map<Integer,Integer> slots = new LinkedHashMap<>();
 
-    public boolean reads(Input input) { return data.inputs.containsKey(input); }
+    final transient Map<Input,Integer> imports = new LinkedHashMap<>();
+    public boolean reads(Input input) { return imports.containsKey(input); }
     int binding(Input input) {
-        var value=data.inputs.get(input);
+        var value=imports.get(input);
         if (value == null) throw new IllegalArgumentException("Missing input " + input);
         return value;
     }
@@ -193,7 +189,7 @@ public final class PackSpec {
         return spec;
     }
 
-    enum Port { sampler, storage, uniform, buffer, acceleration }
+    public enum Port { sampler, storage, uniform, buffer, acceleration }
     private final transient Map<Integer,Port> ports=new HashMap<>();
     Port port(int binding) { return ports.get(binding); }
 
@@ -210,6 +206,14 @@ public final class PackSpec {
     void eachBinding(java.util.function.BiConsumer<Integer,Integer> action) { slots.forEach(action); }
     int slot(Input input) { return slot(binding(input)); }
     private void validate() throws IOException {
+        for (var entry:data.imports.entrySet()) {
+            String alias=entry.getKey();
+            if (!alias.matches("[a-z][a-zA-Z0-9]*")) throw new IOException("Invalid import name "+alias);
+            var value=entry.getValue();
+            var input=Input.resolve(value.source,capture);
+            if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
+            add(value.binding,input.port());
+        }
         var names=new HashSet<String>();
         for (int i=0;i<steps.length;i++) {
             var p=steps[i];
@@ -225,13 +229,6 @@ public final class PackSpec {
         }
         if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
             throw new IOException("Forward capture requires materials and a forwardColor input");
-        data.inputs.forEach((input,slot) -> add(slot,switch(input) {
-            case acceleration -> Port.acceleration;
-            case camera -> Port.uniform;
-            case voxels, blockModels, voxelIndex, areaSources, emitterBricks, precipitation, distant, models, lights, geometry -> Port.buffer;
-            case hdr, frameDepth, motion, reactive -> Port.storage;
-            default -> Port.sampler;
-        }));
         for (var t:data.textures) add(t.binding,Port.sampler);
         for (var b:data.buffers) add(b.binding,Port.buffer);
         if (data.batch!=null) {

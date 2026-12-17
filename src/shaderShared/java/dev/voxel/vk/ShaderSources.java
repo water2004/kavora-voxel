@@ -24,9 +24,9 @@ final class ShaderSources {
         this.spec=spec;
         var header=new StringBuilder("#define KV_API ").append(spec.api).append('\n');
         if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
-        spec.data.inputs.forEach((input,binding)-> {
-            String key=input.name().replaceAll("([A-Z])","_$1").toUpperCase(java.util.Locale.ROOT);
-            header.append("#define KV_BIND_").append(key).append(' ').append(binding).append('\n');
+        spec.data.imports.forEach((input,binding)-> {
+            String key=input.replaceAll("([A-Z])","_$1").toUpperCase(java.util.Locale.ROOT);
+            header.append("#define KV_BIND_").append(key).append(' ').append(binding.binding()).append('\n');
         });
         bindings=header.toString();
         directory = override!=null ? override : spec.file("programs");

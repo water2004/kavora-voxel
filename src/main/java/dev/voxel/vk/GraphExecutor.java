@@ -9,7 +9,6 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -43,7 +42,7 @@ public final class GraphExecutor implements AutoCloseable {
     private final BatchPipelines batch;
     private final java.util.Map<String,Space> spaces=new java.util.LinkedHashMap<>();
     private final int worldBytes, localBytes, surfaceOffset;
-    private final WorldInputs worldInputs;
+    private final SceneBindings scene;
     private final SurfaceRaster surfaces, mappedSurfaces;
     private final ArrayList<Upload> uploads=new ArrayList<>();
     private ComputeKernels kernels;
@@ -59,9 +58,8 @@ public final class GraphExecutor implements AutoCloseable {
         capabilities=preparation.profile;
         device=capabilities.backend;
         encoder=device.createCommandEncoder();
-        this.worldInputs=worldInputs;
         localBytes=worldInputs.bytes();
-        var layout=!spec.distant() ? new WorldLayout(localBytes,localBytes) : WorldLayout.plan(capabilities,localBytes,horizon,spec.reads(PackSpec.Input.models));
+        var layout=!spec.distant() ? new WorldLayout(localBytes,localBytes) : WorldLayout.plan(capabilities,localBytes,horizon,spec.reads(Input.models));
         surfaceOffset=layout.surfaceOffset();
         worldBytes=layout.worldBytes();
         var ready=preparation.take();
@@ -70,6 +68,7 @@ public final class GraphExecutor implements AutoCloseable {
         surfaces=ready.terrain();
         mappedSurfaces=ready.lab();
         resources=new PackResources(plan,capabilities,encoder);
+        scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
             if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
                     new Space(new BatchWorkspace(batch,device,encoder,def.mode()),
@@ -249,7 +248,7 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,ByteBuffer uniforms,ByteBuffer mobile,
-                          Layers layers,GpuTextureView blockAtlas,int instances) {
+                          Layers layers,int instances) {
         if (closed || target.getColorTexture().getFormat()!=GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -267,10 +266,10 @@ public final class GraphExecutor implements AutoCloseable {
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             int bytes=copyWorld(cmd,stack);
-            var sets=bindings(stack,inputs,target,layers,blockAtlas,uniforms);
-            if (spec.reads(PackSpec.Input.lights)) {
+            var sets=bindings(stack,inputs,target,layers,uniforms);
+            if (spec.reads(Input.lights)) {
                 bytes+=mobile.remaining();
-                uploadHeld(cmd,stack,sets.get(spec.slot(PackSpec.Input.lights)),mobile);
+                uploadHeld(cmd,stack,sets.get(spec.slot(Input.lights)),mobile);
             }
             if (matrix) for (var space:spaces.values()) if (space.clear.test()) space.workspace.clearHeader(cmd);
             var edge=VkMemoryBarrier.calloc(1,stack).sType$Default();
@@ -328,50 +327,16 @@ public final class GraphExecutor implements AutoCloseable {
         }
     }
 
-    private static long view(GpuTextureView texture,long fallback) {
-        return texture==null ? fallback : ((VulkanGpuTextureView)texture).vkImageView();
-    }
-
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,
-            Layers layers,GpuTextureView blockAtlas,ByteBuffer uniforms) {
+            Layers layers,ByteBuffer uniforms) {
         var sets=kernels.descriptors(s);
-        long point=resources.sampler("nearest"), smooth=resources.sampler("linear");
-        long depth=view(target.getDepthTextureView(),0), color=view(target.getColorTextureView(),0);
-        boolean lab=layers.labIndex()!=null;
-        for (var entry:spec.data.inputs.entrySet()) {
-            var slot=sets.get(spec.slot(entry.getValue()));
-            switch(entry.getKey()) {
-                case color -> image(s,slot,color,smooth);
-                case depth -> image(s,slot,depth,point);
-                case opaqueDepth -> image(s,slot,view(layers.opaqueDepth(),depth),point);
-                case opaqueColor -> image(s,slot,view(layers.opaqueColor(),color),smooth);
-                case forwardColor -> image(s,slot,view(layers.forwardColor(),color),point);
-                case forwardDepth -> image(s,slot,view(layers.forwardDepth(),depth),point);
-                case solid -> image(s,slot,view(layers.solid(),color),point);
-                case translucent -> image(s,slot,view(layers.translucent(),color),point);
-                case actorDepth -> image(s,slot,view(layers.actorDepth(),depth),point);
-                case atlas -> image(s,slot,view(blockAtlas,color),resources.sampler("mipmapped"));
-                case labIndex -> image(s,slot,lab?view(layers.labIndex(),color):color,point);
-                case labSolid -> image(s,slot,lab?view(layers.labSolid(),color):color,point);
-                case labTranslucent -> image(s,slot,lab?view(layers.labTranslucent(),color):color,point);
-                case voxels, blockModels, voxelIndex, areaSources, emitterBricks, precipitation -> {
-                    var range=worldInputs.range(entry.getKey());
-                    buffer(s,slot,worldBuffer,range.offset(),range.bytes());
-                }
-                case distant -> buffer(s,slot,worldBuffer,localBytes,distantBytes());
-                case models -> buffer(s,slot,worldBuffer,surfaceOffset,surfaceBytes());
-                case camera -> {
-                    long alignment=device.getDeviceInfo().limits().minUniformOffsetAlignment();
-                    var params=encoder.transientMemory().uploadStaging(uniforms,alignment,GpuBuffer.USAGE_UNIFORM);
-                    slot.descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1,s)
-                            .buffer(((VulkanGpuBuffer)params.buffer()).vkBuffer()).offset(params.offset()).range(uniforms.remaining()));
-                }
-                case hdr -> { if (inputs!=null) image(s,slot,inputs.hdr(),0); }
-                case frameDepth -> { if (inputs!=null) image(s,slot,inputs.depth(),0); }
-                case motion -> { if (inputs!=null) image(s,slot,inputs.motion(),0); }
-                case reactive -> { if (inputs!=null) image(s,slot,inputs.reactive(),0); }
-                case lights, rasterColor, rasterDepth, acceleration, geometry -> { /* bound by their producer */ }
-            }
+        scene.bind(s,sets,inputs,target,layers,worldBuffer);
+        if (spec.reads(Input.camera)) {
+            long alignment=device.getDeviceInfo().limits().minUniformOffsetAlignment();
+            var params=encoder.transientMemory().uploadStaging(uniforms,alignment,GpuBuffer.USAGE_UNIFORM);
+            sets.get(spec.slot(Input.camera)).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                .pBufferInfo(VkDescriptorBufferInfo.calloc(1,s).buffer(((VulkanGpuBuffer)params.buffer()).vkBuffer())
+                    .offset(params.offset()).range(uniforms.remaining()));
         }
         resources.bind(s,sets,inputs==null?0:inputs.resolved());
         return sets;

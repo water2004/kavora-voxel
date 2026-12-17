@@ -29,13 +29,13 @@ final class SurfaceRaster {
             frag = module(s,spec.data.raster.fragment());
             var handle = s.mallocLong(1);
             var bindings = VkDescriptorSetLayoutBinding.calloc(4,s);
-            bindings.get(0).binding(spec.binding(PackSpec.Input.camera)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+            bindings.get(0).binding(spec.binding(Input.camera)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(1).binding(spec.binding(PackSpec.Input.atlas)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+            bindings.get(1).binding(spec.binding(Input.atlas)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-            bindings.get(2).binding(spec.binding(PackSpec.Input.models)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+            bindings.get(2).binding(spec.binding(Input.models)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(3).binding(spec.binding(PackSpec.Input.labIndex)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+            bindings.get(3).binding(spec.binding(Input.labIndex)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             var desc = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
                     .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
@@ -111,10 +111,10 @@ final class SurfaceRaster {
             vkCmdSetViewport(cmd,0,VkViewport.calloc(1,s).width(width).height(height).maxDepth(1));
             vkCmdSetScissor(cmd,0,rect);
             var writes = VkWriteDescriptorSet.malloc(4,s);
-            writes.get(0).set(frame.get(spec.slot(PackSpec.Input.camera)));
-            writes.get(1).set(frame.get(spec.slot(PackSpec.Input.atlas)));
-            writes.get(2).set(frame.get(spec.slot(PackSpec.Input.models)));
-            writes.get(3).set(frame.get(spec.slot(PackSpec.Input.labIndex)));
+            writes.get(0).set(frame.get(spec.slot(Input.camera)));
+            writes.get(1).set(frame.get(spec.slot(Input.atlas)));
+            writes.get(2).set(frame.get(spec.slot(Input.models)));
+            writes.get(3).set(frame.get(spec.slot(Input.labIndex)));
             vkCmdPushDescriptorSetKHR(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,writes);
             vkCmdDraw(cmd,4,count,0,0);
             vkCmdEndRenderingKHR(cmd);

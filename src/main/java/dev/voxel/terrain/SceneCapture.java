@@ -22,8 +22,7 @@ public final class SceneCapture implements AutoCloseable {
      * black, with reversed depth initially copied from the opaque scene. */
     public record Layers(GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                          GpuTextureView forwardDepth, GpuTextureView forwardColor,
-                         GpuTextureView solid, GpuTextureView translucent, GpuTextureView actorDepth,
-                         GpuTextureView labIndex, GpuTextureView labSolid, GpuTextureView labTranslucent) {}
+                         GpuTextureView actorDepth, GpuTextureView labIndex, SceneTargets attachments) {}
 
     private TextureTarget opaque, forward;
     private boolean separateForward;
@@ -93,8 +92,8 @@ public final class SceneCapture implements AutoCloseable {
         boolean split = copied && separateForward;
         return new Layers(copied ? opaque.getDepthTextureView() : null, copied ? opaque.getColorTextureView() : null,
                 split ? forward.getDepthTextureView() : null, split ? forward.getColorTextureView() : null,
-                terrain.solidData(), terrain.translucentData(), copied ? ActorPass.INSTANCE.sun.depth() : null,
-                terrain.labIndex(), terrain.solidLab(), terrain.translucentLab());
+                copied ? ActorPass.INSTANCE.sun.depth() : null, terrain.labIndex(),
+                terrain.captured() ? SceneShaders.targets : null);
     }
 
     @Override public void close() {

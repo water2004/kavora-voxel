@@ -33,6 +33,7 @@ final class PackCatalog implements AutoCloseable {
             var spec = PackSpec.open(PackSpec.resolve(root,PackSpec.DIRECTORY));
             if (!entry.id().equals(spec.id)) throw new IOException("Pack changed during selection");
             PackAdapter.Exports.valueOf(spec.exports);
+            dev.voxel.terrain.SceneTargets.validate(spec.capture);
             var graph = new GraphPlan(spec);
             controls = new PackControls(spec,entry.settings());
             plan = graph;

@@ -14,6 +14,7 @@ import java.util.Map;
 /** Render-thread ownership. The compiler only sees immutable sources of its draw. */
 public final class SceneShaders {
     private record Entry(Map<RenderPipeline,CompiledRenderPipeline> owner, RenderPipeline pipeline) {}
+    static SceneTargets targets;
     private static final ArrayList<Entry> entries = new ArrayList<>();
     private static final Map<Identifier,SceneSpec.Program> programs = new HashMap<>();
 
@@ -25,6 +26,7 @@ public final class SceneShaders {
     }
 
     public static void install(SceneSpec spec) {
+        targets=new SceneTargets(spec);
         Surface.install(spec.tags);
         for (var stage:SceneSpec.Stage.values()) {
             var program=spec.program(stage);
@@ -56,6 +58,8 @@ public final class SceneShaders {
         }
         entries.clear();
         programs.clear();
+        if (targets!=null) targets.close();
+        targets=null;
         Surface.install(null);
     }
 }

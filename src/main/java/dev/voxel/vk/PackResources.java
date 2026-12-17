@@ -203,8 +203,8 @@ final class PackResources implements AutoCloseable {
         for(var b:buffers) buffer(s,sets.get(b.slot),b.buffer,0,b.size);
         for(var t:textures) image(s,sets.get(t.slot),t.image.view(),t.sampler);
         if (surface!=null) {
-            image(s,sets.get(spec.slot(PackSpec.Input.rasterColor)),surface.view(),sampler("nearest"));
-            image(s,sets.get(spec.slot(PackSpec.Input.rasterDepth)),depth.view(),sampler("nearest"));
+            image(s,sets.get(spec.slot(Input.rasterColor)),surface.view(),sampler("nearest"));
+            image(s,sets.get(spec.slot(Input.rasterDepth)),depth.view(),sampler("nearest"));
         }
         for(var t:targets) {
             var def=t.spec;
