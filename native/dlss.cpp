@@ -61,6 +61,7 @@ class Ngx final : public Session {
     NVSDK_NGX_Parameter* parameters{};
     NVSDK_NGX_PerfQuality_Value preset{};
     PFN_vkCmdPipelineBarrier barrier{};
+    unsigned int maxGenerated = 1;
 
     NVSDK_NGX_Resource_VK image(Texture texture, VkFormat format, bool write = false, bool full = false) const {
         return NVSDK_NGX_Create_ImageView_Resource_VK(texture.view, texture.image, Texture::range, format,
@@ -118,7 +119,11 @@ public:
         rc = parameters->Get(cfg.effect == FrameGeneration ? NVSDK_NGX_Parameter_FrameGeneration_Available :
                 NVSDK_NGX_Parameter_SuperSampling_Available, &supported);
         if (NVSDK_NGX_FAILED(rc) || !supported) return NVSDK_NGX_Result_FAIL_FeatureNotSupported;
-        if (cfg.effect == Reconstruction) {
+        if (cfg.effect == FrameGeneration) {
+            unsigned int frames = 0;
+            if (NVSDK_NGX_SUCCEED(parameters->Get(NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax, &frames)) && frames)
+                maxGenerated = frames;
+        } else {
             static constexpr NVSDK_NGX_PerfQuality_Value modes[] = {NVSDK_NGX_PerfQuality_Value_DLAA,
                     NVSDK_NGX_PerfQuality_Value_MaxQuality, NVSDK_NGX_PerfQuality_Value_Balanced,
                     NVSDK_NGX_PerfQuality_Value_MaxPerf, NVSDK_NGX_PerfQuality_Value_UltraPerformance};
@@ -138,7 +143,12 @@ public:
         return NVSDK_NGX_FAILED(result) ? int32_t(result) : 0;
     }
 
-    int32_t record(const Frame& f) override {
+    unsigned int capacity() const { return maxGenerated; }
+
+    int32_t record(const Frame& f) override { return evaluate(f, 1, 1); }
+
+    int32_t evaluate(const Frame& f, unsigned int count, unsigned int index) {
+        if (!index || index > count || count > maxGenerated) return -1;
         auto depth = image(f.depth, VK_FORMAT_R32_SFLOAT);
         auto motion = image(f.motion, VK_FORMAT_R16G16_SFLOAT);
         bool sr = cfg.effect == Reconstruction;
@@ -189,6 +199,8 @@ public:
             constants.cameraMotionIncluded = constants.depthInverted = true;
             constants.motionVectorsInvalidValue = std::numeric_limits<float>::max();
             constants.reset = f.reset != 0;
+            constants.multiFrameCount = count;
+            constants.multiFrameIndex = index;
             rc = NGX_VK_EVALUATE_DLSSG(f.cmd, feature, parameters, &pass, &constants);
         }
         inputs(barrier, f, false, sr);
@@ -199,4 +211,21 @@ public:
 
 static std::unique_ptr<Session> makeSession(const Host&, const Config& cfg) {
     return std::make_unique<Ngx>(cfg);
+}
+
+// Optional indexed interpolation ABI. Query after creation of the logical
+// device, without creating a resolution-dependent feature or submitting work.
+extern "C" __declspec(dllexport) uint32_t kv_max_generated_v1(const Host* host) noexcept {
+    try {
+        Ngx query(Config{FrameGeneration});
+        return query.init(*host) == 0 ? query.capacity() : 0;
+    } catch (...) { return 0; }
+}
+
+extern "C" __declspec(dllexport) int32_t kv_interpolate_v1(Session* session, const Frame* frame,
+        uint32_t count, uint32_t index) noexcept {
+    try {
+        if (session->cfg.effect != FrameGeneration) return -1;
+        return static_cast<Ngx*>(session)->evaluate(*frame, count, index);
+    } catch (...) { return -1; }
 }

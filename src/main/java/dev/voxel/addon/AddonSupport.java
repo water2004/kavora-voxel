@@ -18,7 +18,7 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Fabric packages are constant for a launch. Requirements and results are
  * queried for the actual instance and physical/logical device each time. */
-public record AddonSupport(String provider, Result reconstruction, Result frameGeneration) {
+public record AddonSupport(String provider, Result reconstruction, Result frameGeneration, int maxGenerated) {
     public enum Status { REQUESTED, FOUND, UNSUPPORTED, REQUIRES_EXTENSIONS, UNAVAILABLE, ERROR }
     public record Result(Status state, String detail) {
         List<String> requests() { return state == Status.REQUESTED ? detail.lines().toList() : List.of(); }
@@ -27,10 +27,6 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
     private static final String KEY = "kavora-voxel:provider";
     private static final String PREFIX = "kavora-voxel-";
     private static final List<NativePack> PACKS = installed();
-
-    public static boolean installedGeneration() {
-        return PACKS.stream().anyMatch(p -> p.name().equals("dlss") || p.name().equals("fsr"));
-    }
 
     static NativePack pack(String name) {
         return PACKS.stream().filter(pack -> pack.name().equals(name)).findFirst().orElseThrow();
@@ -46,7 +42,7 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
     }
 
     public boolean supports(int selection, boolean interpolation) {
-        return provider.equals(provider(selection)) && (interpolation ? frameGeneration : reconstruction).state == Status.FOUND;
+        return provider.equals(provider(selection)) && (interpolation ? maxGenerated > 0 : reconstruction.state == Status.FOUND);
     }
 
     private static List<NativePack> installed() {
@@ -199,14 +195,17 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
             AddonSupport report;
             try (var scope = Arena.ofConfined()) {
                 var probe = new NativeProbe(scope, pack, host);
-                report = new AddonSupport(pack.name(), probe.inspect(1), probe.inspect(2));
+                var sr = probe.inspect(1);
+                var fg = probe.inspect(2);
+                int generated = device != null && fg.state == Status.FOUND ? probe.maxGenerated() : 0;
+                report = new AddonSupport(pack.name(),sr,fg,generated);
             } catch (IOException | RuntimeException | LinkageError error) {
                 var failure = new Result(Status.ERROR, error.toString());
-                report = new AddonSupport(pack.name(), failure, failure);
+                report = new AddonSupport(pack.name(), failure, failure, 0);
                 LOG.warn("Could not probe optional SDK {}", pack.name(), error);
             }
-            if (device != null) LOG.info("SDK {} on {} | reconstruction {} | frame generation {}", pack.name(),
-                    NativePack.platform(), report.reconstruction, report.frameGeneration);
+            if (device != null) LOG.info("SDK {} on {} | reconstruction {} | frame generation {} | max generated frames {}",
+                    pack.name(), NativePack.platform(), report.reconstruction, report.frameGeneration, report.maxGenerated);
             results.add(report);
         }
         return List.copyOf(results);

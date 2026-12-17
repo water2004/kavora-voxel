@@ -156,6 +156,14 @@ public final class DeviceProfile {
         return addons.stream().anyMatch(a -> a.supports(selection, interpolation));
     }
 
+    /** Includes the one real frame. Disabled or unsupported providers present it alone. */
+    public int maxMultiplier(int selection) {
+        if (selection != 0 && supports(selection,true)) {
+            for (var addon : addons) if (addon.supports(selection,true)) return 1 + addon.maxGenerated();
+        }
+        return 1;
+    }
+
     public static boolean raysAvailable() {
         var current = of(RenderSystem.tryGetDevice());
         return current != null && current.rays();

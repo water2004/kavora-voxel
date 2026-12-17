@@ -13,6 +13,7 @@ import static java.lang.foreign.ValueLayout.*;
 final class NativeProbe {
     private static final FunctionDescriptor PROBE = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT);
     private final MethodHandle probe;
+    private final SymbolLookup library;
     private final Arena scope;
     private final MemorySegment host;
 
@@ -21,7 +22,7 @@ final class NativeProbe {
 
     NativeProbe(Arena scope, NativePack pack, Host handles) throws IOException {
         this.scope = scope;
-        var library = SymbolLookup.libraryLookup(pack.library(), scope);
+        library = SymbolLookup.libraryLookup(pack.library(), scope);
         var symbol = library.find("kv_probe_v1").orElseThrow(() -> new IOException("Missing kv_probe_v1 ABI"));
         probe = Linker.nativeLinker().downcallHandle(symbol, PROBE);
         host = marshal(scope, pack, handles);
@@ -44,6 +45,23 @@ final class NativeProbe {
 
     private static MemorySegment names(Arena scope, Set<String> names) {
         return names == null ? MemorySegment.NULL : scope.allocateFrom("\n" + String.join("\n", names) + "\n");
+    }
+
+    // The base ABI produces exactly one intermediate. Indexed generation
+    // requires both a device-specific count and an indexed dispatch.
+    int maxGenerated() {
+        var query = library.find("kv_max_generated_v1");
+        if (query.isEmpty() || library.find("kv_interpolate_v1").isEmpty()) return 1;
+        try {
+            var limit = Linker.nativeLinker().downcallHandle(query.get(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            int count = (int)limit.invokeExact(host);
+            return count >= 0 && count < Integer.MAX_VALUE ? count : 0;
+        } catch (Error fatal) {
+            throw fatal;
+        } catch (Throwable e) {
+            dev.voxel.KavoraVoxel.LOG.warn("Could not query indexed frame generation",e);
+            return 1;
+        }
     }
 
     AddonSupport.Result inspect(int effect) throws IOException {
