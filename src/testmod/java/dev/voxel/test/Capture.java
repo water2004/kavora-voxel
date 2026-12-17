@@ -307,7 +307,17 @@ public final class Capture {
         sky.moonAngle = sky.sunAngle + (float)Math.PI;
     }
 
+    private static String interpolatedFile;
+
+    public static void captureInterpolated(com.mojang.blaze3d.pipeline.RenderTarget target) {
+        if (interpolatedFile == null) return;
+        PENDING.incrementAndGet();
+        Screenshot.grab(Minecraft.getInstance().gameDirectory,interpolatedFile,target,1,result -> PENDING.decrementAndGet());
+        interpolatedFile = null;
+    }
+
     public static void afterRender(Minecraft mc) {
+        interpolatedFile = null;
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
         Scene scene = scenes[index];
@@ -371,6 +381,7 @@ public final class Capture {
         PENDING.incrementAndGet();
         boolean sequence = duration > 1;
         String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
+        if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = "middle_"+file;
         Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
             LOG.info("Voxel capture {}", result.getString());
             PENDING.decrementAndGet();
