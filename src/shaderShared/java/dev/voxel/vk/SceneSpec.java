@@ -51,6 +51,8 @@ public final class SceneSpec {
     public boolean vignette=true;
     /** Use the game's fog for terrain occlusion only if it also obscures the pack scene. */
     public boolean fogOcclusion=true;
+    /** Particle spawning is independent of precipitation and camera overlays. */
+    public boolean rainSplashes=true, underwaterParticles=true;
     public record Attachment(String format,boolean lab) {}
     public Map<String,Attachment> attachments=Map.of();
     public String[] opaque={}, translucent={}, actor={}, hand={};

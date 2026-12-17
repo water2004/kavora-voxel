@@ -409,7 +409,8 @@ public final class PackRenderer implements PackAdapter {
         history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers());
         if (history && spec.handLayer()) hands.composed();
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
-        if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);
+        if (capture) scene.replaceEffects(history && replace, history && !spec.capture.rainSplashes,
+                history && !spec.capture.underwaterParticles);
         if (!history) scene.observe(null);
         previous.set(current);
         prevEye = eye;

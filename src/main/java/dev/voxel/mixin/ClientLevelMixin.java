@@ -37,7 +37,7 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
             target = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
     private boolean voxel$rainSprite(ClientLevel level, ParticleOptions particle, double x, double y, double z,
                                      double vx, double vy, double vz) {
-        return particle != ParticleTypes.RAIN || !SceneCapture.INSTANCE.replacedWeather();
+        return particle != ParticleTypes.RAIN || !SceneCapture.INSTANCE.replacesSplashes();
     }
 
     @Inject(method = "unload", at = @At("HEAD"))

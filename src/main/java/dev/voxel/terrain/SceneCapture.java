@@ -28,7 +28,7 @@ public final class SceneCapture implements AutoCloseable {
     private TextureTarget opaque, forward;
     private boolean separateForward;
     private VoxelWorld world;
-    private boolean active, copied, keyLight, weather, sediment;
+    private boolean active, copied, keyLight, weather, splashes, sediment;
     private float sunAngle;
 
     private SceneCapture() {}
@@ -37,6 +37,7 @@ public final class SceneCapture implements AutoCloseable {
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
     public boolean replacedWeather() { return weather; }
+    public boolean replacesSplashes() { return splashes; }
     public boolean replacesSediment() { return sediment; }
 
     public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, boolean separateForward) {
@@ -45,7 +46,7 @@ public final class SceneCapture implements AutoCloseable {
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
         copied = weather = false;
-        if (!active) sediment = false;
+        if (!active) splashes = sediment = false;
         terrain.reset();
         if (SceneShaders.targets!=null) SceneShaders.targets.reset();
         held.begin(level);
@@ -55,8 +56,9 @@ public final class SceneCapture implements AutoCloseable {
 
     public void end() { active = false; }
 
-    public void replaceParticles(boolean weather, boolean sediment) {
+    public void replaceEffects(boolean weather, boolean splashes, boolean sediment) {
         this.weather = weather;
+        this.splashes = splashes;
         this.sediment = sediment;
     }
 
@@ -109,6 +111,6 @@ public final class SceneCapture implements AutoCloseable {
         if (forward != null) forward.destroyBuffers();
         opaque = forward = null;
         world = null;
-        weather = sediment = active = copied = false;
+        weather = splashes = sediment = active = copied = false;
     }
 }
