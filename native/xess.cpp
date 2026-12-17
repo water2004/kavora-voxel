@@ -65,3 +65,73 @@ Status kv_probe_v1(const Host* host, Effect effect, char* details, uint32_t leng
         return info.result(Failed, "XeSS discovery failed");
     }
 }
+
+#include "effect.hpp"
+
+namespace {
+class XeSS final : public Session {
+    Module sdk;
+    xess_context_handle_t context{};
+    decltype(&xessDestroyContext) destroy;
+    decltype(&xessVKExecute) execute;
+    PFN_vkCmdPipelineBarrier barrier;
+
+    xess_vk_image_view_info image(Texture t, VkFormat format, bool full = false) const {
+        return {t.view, t.image, Texture::range, format, full ? cfg.width : cfg.renderWidth,
+                full ? cfg.height : cfg.renderHeight};
+    }
+
+public:
+    XeSS(const Host& host, Config config) : Session(config), sdk(host, L"libxess.dll"),
+            destroy(sdk.symbol<decltype(destroy)>("xessDestroyContext")),
+            execute(sdk.symbol<decltype(execute)>("xessVKExecute")),
+            barrier(reinterpret_cast<PFN_vkCmdPipelineBarrier>(host.getDeviceProc(host.device, "vkCmdPipelineBarrier"))) {}
+    ~XeSS() override { if (context) destroy(context); }
+
+    int32_t init(const Host& host) override {
+        auto create = sdk.symbol<decltype(&xessVKCreateContext)>("xessVKCreateContext");
+        auto start = sdk.symbol<decltype(&xessVKInit)>("xessVKInit");
+        auto size = sdk.symbol<decltype(&xessGetInputResolution)>("xessGetInputResolution");
+        if (!create || !start || !size || !destroy || !execute || !barrier) return -1;
+        auto rc = create(host.instance, host.gpu, host.device, &context);
+        if (rc < 0) return rc;
+        xess_vk_init_params_t init{};
+        init.outputResolution = {cfg.width, cfg.height};
+        init.qualitySetting = cfg.quality == 0 ? XESS_QUALITY_SETTING_AA :
+                              xess_quality_settings_t(XESS_QUALITY_SETTING_QUALITY + 1 - cfg.quality);
+        init.initFlags = XESS_INIT_FLAG_INVERTED_DEPTH | XESS_INIT_FLAG_ENABLE_AUTOEXPOSURE |
+                         XESS_INIT_FLAG_RESPONSIVE_PIXEL_MASK;
+        xess_2d_t input{};
+        rc = size(context, &init.outputResolution, init.qualitySetting, &input);
+        if (rc < 0) return rc;
+        cfg.renderWidth = input.x;
+        cfg.renderHeight = input.y;
+        rc = start(context, &init);
+        return rc < 0 ? rc : 0;
+    }
+
+    int32_t record(const Frame& f) override {
+        xess_vk_execute_params_t p{};
+        p.colorTexture = image(f.color, VK_FORMAT_R16G16B16A16_SFLOAT);
+        p.depthTexture = image(f.depth, VK_FORMAT_R32_SFLOAT);
+        p.velocityTexture = image(f.motion, VK_FORMAT_R16G16_SFLOAT);
+        p.responsivePixelMaskTexture = image(f.reactive, VK_FORMAT_R8_UNORM);
+        p.outputTexture = image(f.output, VK_FORMAT_R16G16B16A16_SFLOAT, true);
+        p.jitterOffsetX = f.jitterX;
+        p.jitterOffsetY = -f.jitterY;
+        p.exposureScale = 1;
+        p.resetHistory = f.reset;
+        p.inputWidth = cfg.renderWidth;
+        p.inputHeight = cfg.renderHeight;
+        inputs(barrier, f, true, true);
+        auto rc = execute(context, f.cmd, &p);
+        inputs(barrier, f, false, true);
+        return rc < 0 ? rc : 0;
+    }
+};
+}
+
+static std::unique_ptr<Session> makeSession(const Host& host, const Config& cfg) {
+    if (cfg.effect != Reconstruction) return {};
+    return std::make_unique<XeSS>(host, cfg);
+}

@@ -28,6 +28,27 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
     private static final String PREFIX = "kavora-voxel-";
     private static final List<NativePack> PACKS = installed();
 
+    public static boolean installedGeneration() {
+        return PACKS.stream().anyMatch(p -> p.name().equals("dlss") || p.name().equals("fsr"));
+    }
+
+    static NativePack pack(String name) {
+        return PACKS.stream().filter(pack -> pack.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    public static String provider(int value) {
+        return switch (value) {
+            case 1 -> "dlss";
+            case 2 -> "fsr";
+            case 3 -> "xess";
+            default -> "";
+        };
+    }
+
+    public boolean supports(int selection, boolean interpolation) {
+        return provider.equals(provider(selection)) && (interpolation ? frameGeneration : reconstruction).state == Status.FOUND;
+    }
+
     private static List<NativePack> installed() {
         var loader = FabricLoader.getInstance();
         var root = loader.getGameDir().resolve(".kavora-voxel/native");
@@ -87,10 +108,45 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
                         new VulkanPNextStruct(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.class), "mutableDescriptorType"));
     }
 
+    private static final FeatureSet INPUT_FORMATS = new FeatureSet("Kavora reconstruction inputs",
+            Set.of(), Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageExtendedFormats")));
+
     public static FeatureSet requestDevice(FeatureSet base, VkPhysicalDevice gpu, Set<String> instanceExtensions) {
         if (PACKS.isEmpty()) return base;
         var known = features();
         FeatureSet enabled = base;
+        try {
+            if (!base.contains(INPUT_FORMATS)) {
+                if (!INPUT_FORMATS.isSupported(gpu)) return base;
+                enabled = base.composite(INPUT_FORMATS);
+            }
+        } catch (BackendCreationException | RuntimeException unavailable) {
+            LOG.warn("Reconstruction storage formats unavailable", unavailable);
+            return base;
+        }
+        // The FidelityFX Vulkan backend selects a derivative shader by
+        // physical device support. Match its optional device permutation.
+        if (PACKS.stream().anyMatch(pack -> pack.name().equals("fsr"))) {
+            for (var feature : List.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderInt16"),
+                    new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "shaderFloat16"),
+                    new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageWriteWithoutFormat"))) {
+                var featureSet = new FeatureSet("FidelityFX " + feature,Set.of(),Set.of(feature));
+                try {
+                    if (!enabled.contains(featureSet) && featureSet.isSupported(gpu)) enabled = enabled.composite(featureSet);
+                } catch (BackendCreationException | RuntimeException unavailable) {
+                    LOG.debug("Optional SDK capability unavailable",unavailable);
+                }
+            }
+            var derivatives = new FeatureSet("FidelityFX compute derivatives",
+                    Set.of("VK_KHR_compute_shader_derivatives"),Set.of(new VulkanFeature(
+                    new VulkanPNextStruct(VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR.class),
+                    "computeDerivativeGroupLinear")));
+            try {
+                if (derivatives.isSupported(gpu)) enabled = enabled.composite(derivatives);
+            } catch (BackendCreationException | RuntimeException unavailable) {
+                LOG.debug("Compute derivatives unavailable", unavailable);
+            }
+        }
         for (var report : inspect(gpu, null, instanceExtensions, null)) {
             for (var effect : List.of(report.reconstruction, report.frameGeneration)) {
                 if (effect.state != Status.REQUESTED) continue;
@@ -117,7 +173,7 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
     }
 
     public static List<AddonSupport> discover(VulkanDevice backend, FeatureSet enabled) {
-        if (PACKS.isEmpty()) return List.of();
+        if (PACKS.isEmpty() || !enabled.contains(INPUT_FORMATS)) return List.of();
         var names = new HashSet<>(enabled.extensions());
         features().forEach((key, bit) -> { if (enabled.features().contains(bit)) names.add(key); });
         var device = backend.vkDevice();

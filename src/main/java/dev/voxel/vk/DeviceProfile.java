@@ -42,6 +42,7 @@ public final class DeviceProfile {
     final int pushDescriptors;
     final CloudMatrix matrix;
     public final List<AddonSupport> addons;
+    private final boolean inputFormats, depthBlit, packedInterpolation;
     private volatile Throwable rayFailure, cloudFailure;
 
     public DeviceProfile(VulkanDevice backend, FeatureSet enabled) {
@@ -68,6 +69,21 @@ public final class DeviceProfile {
                 allocationLimit == Long.MAX_VALUE ? "outside signed range" : (allocationLimit >> 20) + " MiB",
                 pushDescriptors, rayQueries, matrix);
         addons = AddonSupport.discover(backend, enabled);
+        int io = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+        inputFormats = !addons.isEmpty() && format(gpu,VK_FORMAT_R16G16_SFLOAT,io)
+                && format(gpu,VK_FORMAT_R8_UNORM,io) && format(gpu,VK_FORMAT_R32_SFLOAT,io)
+                && format(gpu,VK_FORMAT_R16G16B16A16_SFLOAT,io | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT)
+                && format(gpu,VK_FORMAT_R8G8B8A8_UNORM,io | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        depthBlit = inputFormats && format(gpu,VK_FORMAT_D32_SFLOAT,VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        packedInterpolation = inputFormats && format(gpu,VK_FORMAT_B10G11R11_UFLOAT_PACK32,io | VK_FORMAT_FEATURE_BLIT_DST_BIT);
+    }
+
+    private static boolean format(VkPhysicalDevice gpu, int format, int usage) {
+        try (var stack = MemoryStack.stackPush()) {
+            var props = VkFormatProperties.calloc(stack);
+            vkGetPhysicalDeviceFormatProperties(gpu,format,props);
+            return (props.optimalTilingFeatures() & usage) == usage;
+        }
     }
 
     // VMA is created before the RenderPearl device object exists.
@@ -80,6 +96,17 @@ public final class DeviceProfile {
     public static DeviceProfile of(GpuDevice gpu) {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof Owner owner
                 ? owner.voxel$profile() : null;
+    }
+
+    boolean reconstruction() {
+        return supports(1,false) || supports(2,false) || supports(3,false) || supports(1,true) || supports(2,true);
+    }
+
+    public boolean supports(int selection, boolean interpolation) {
+        if (selection == 0) return true;
+        if (!inputFormats || (!interpolation && !depthBlit) || (interpolation && selection == 2 && !packedInterpolation))
+            return false;
+        return addons.stream().anyMatch(a -> a.supports(selection, interpolation));
     }
 
     public static boolean raysAvailable() {

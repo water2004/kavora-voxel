@@ -24,6 +24,10 @@ final class NativeProbe {
         var library = SymbolLookup.libraryLookup(pack.library(), scope);
         var symbol = library.find("kv_probe_v1").orElseThrow(() -> new IOException("Missing kv_probe_v1 ABI"));
         probe = Linker.nativeLinker().downcallHandle(symbol, PROBE);
+        host = marshal(scope, pack, handles);
+    }
+
+    static MemorySegment marshal(Arena scope, NativePack pack, Host handles) {
         var directory = scope.allocateFrom(pack.library().getParent().toString(),
                 NativePack.platform().startsWith("windows-") ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_8);
         // Host in native/probe.hpp starts with borrowed pointers, then uint64_t apiVersion.
@@ -32,9 +36,10 @@ final class NativeProbe {
                 MemorySegment.ofAddress(handles.device), MemorySegment.ofAddress(handles.getDeviceProc),
                 directory, names(scope, handles.instanceExtensions), names(scope, handles.deviceExtensions) };
         long versionOffset = fields.length * ADDRESS.byteSize();
-        host = scope.allocate(versionOffset + Long.BYTES, Long.BYTES);
+        var host = scope.allocate(versionOffset + Long.BYTES, Long.BYTES);
         for (int i = 0; i < fields.length; i++) host.setAtIndex(ADDRESS, i, fields[i]);
         host.set(JAVA_LONG, versionOffset, Integer.toUnsignedLong(handles.apiVersion));
+        return host;
     }
 
     private static MemorySegment names(Arena scope, Set<String> names) {

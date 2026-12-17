@@ -47,7 +47,7 @@ def bundle(root, name, entry, version):
     descriptor = {
         "schemaVersion": 1, "id": mod, "version": version, "environment": "client",
         "name": f"Kavora Voxel | {name.upper()} SDK {entry['tag']}",
-        "description": "Optional Vulkan provider discovery for Kavora Voxel.",
+        "description": "Optional Vulkan rendering provider for Kavora Voxel.",
         "custom": {"kavora-voxel:provider": 1}
     }
     target = OUTPUT / f"{mod}-{version}-{PLATFORM}.jar"
