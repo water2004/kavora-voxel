@@ -13,6 +13,7 @@ import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationDescriptorSet;
 import static org.lwjgl.util.spvc.Spvc.*;
 import static org.lwjgl.vulkan.KHRPushDescriptor.*;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
@@ -37,7 +38,7 @@ final class ComputeKernels {
         this.device = device;
         try (var compiler = directory == null ? null : new ShaderCompiler()) {
             for (Pass pass : Pass.ORDER) {
-                if (!pass.compute(prediction)) continue;
+                if (!pass.compute(prediction) || (pass==Pass.RAY_LIGHTING && !RayFeatures.available())) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 byte[] code;
@@ -52,7 +53,12 @@ final class ComputeKernels {
                     if (previous != null && source.equals(previous.sources[i])) continue;
                     code = compiler.compile(pass, source);
                 }
-                createPipeline(pass, code);
+                try {
+                    createPipeline(pass, code);
+                } catch (RuntimeException e) {
+                    if (pass != Pass.RAY_LIGHTING) throw e;
+                    RayFeatures.disable(e);
+                }
             }
         } catch (IOException | RuntimeException | Error e) {
             destroy();
@@ -121,10 +127,11 @@ final class ComputeKernels {
             long list = ptr.get(0);
             var out = new ArrayList<Binding>();
             for (int type : new int[]{SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, SPVC_RESOURCE_TYPE_STORAGE_BUFFER,
-                    SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, SPVC_RESOURCE_TYPE_STORAGE_IMAGE}) {
+                    SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, SPVC_RESOURCE_TYPE_STORAGE_IMAGE, SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE}) {
                 int vkType = switch (type) {
                     case SPVC_RESOURCE_TYPE_UNIFORM_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                     case SPVC_RESOURCE_TYPE_STORAGE_BUFFER -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                    case SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE -> VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
                     case SPVC_RESOURCE_TYPE_SAMPLED_IMAGE -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                     default -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
                 };

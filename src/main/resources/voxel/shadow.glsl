@@ -126,6 +126,9 @@ vec3 filteredShadow(vec3 p,vec3 n,vec3 lightDir) {
     return sum*actorVisibility(p,n,lightDir);
 }
 
+#ifdef RAY_SHADOWS
+#include "ray_sun.glsl"
+#else
 #include "sun_pages.glsl"
 
 vec3 surfaceShadow(vec3 p,vec3 n,vec3 L,float local,bool secondary) {
@@ -137,3 +140,4 @@ vec3 surfaceShadow(vec3 p,vec3 n,vec3 L,float local,bool secondary) {
     }
     return tr;
 }
+#endif

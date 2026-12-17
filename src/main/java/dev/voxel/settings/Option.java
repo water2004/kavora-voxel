@@ -16,6 +16,7 @@ public enum Option {
     LAB_PBR(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE, true),
     FULL_CLOUDS(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
     FULL_SKY(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
+    SHADOW_MODE(Page.QUALITY, 0, 0, 1, 1, Unit.TOGGLE),
     SHADOW_TEXELS(Page.QUALITY, 8, 2, 16, 1, Unit.PX),
     PARTICLES(Page.QUALITY, 1, 0, 1, 1, Unit.TOGGLE),
     MODEL_DETAIL(Page.QUALITY, 100, 25, 400, 5, Unit.PCT),
@@ -90,6 +91,7 @@ public enum Option {
     }
 
     public Component format(int value) {
+        if(this==SHADOW_MODE) return Component.translatable(value==0 ? "kv.shadow.soft" : "kv.shadow.ray");
         if(this==CLOUD_RENDERING) return Component.translatable(value==0 ? "kv.cloud.standard" : "kv.cloud.detailed");
         return switch (unit) {
             case TOGGLE -> Component.translatable(value == 0 ? "options.off" : "options.on");

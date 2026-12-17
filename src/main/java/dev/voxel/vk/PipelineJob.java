@@ -34,7 +34,7 @@ public final class PipelineJob implements AutoCloseable {
         VkDevice device = ((VulkanDevice)((DeviceAccess)gpu).voxel$backend()).vkDevice();
         boolean matrices=device.getCapabilities().VK_KHR_cooperative_matrix;
         int count=0;
-        for(Pass pass:Pass.ORDER) if(pass.compute(matrices)) count++;
+        for(Pass pass:Pass.ORDER) if(pass.compute(matrices) && (pass!=Pass.RAY_LIGHTING || RayFeatures.available())) count++;
         total = count + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
         progress = new Progress(0, total, "");
         result = CompletableFuture.supplyAsync(() -> build(device, terrain),

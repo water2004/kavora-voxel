@@ -11,11 +11,11 @@ import java.util.regex.Pattern;
 enum Pass {
     HIZ, SPAN, BRDF, GEODESIC, TRANSMITTANCE, MULTISCATTER, SKYVIEW, CLOUD_NOISE, CLOUD_SPECTRUM, CLOUD_WEATHER, CLOUD_PROFILE,
     CLOUD_SHADOW, CLOUD_ROWS, CLOUD_COLUMNS, MAP_FEATURES, MAP_SCATTER, MAP_COMPOSE, ENVIRONMENT, STARLIGHT,
-    BOUNDS, RIDGE, THERMAL, SHADOW, SUN_CLEAR, SUN_REQUEST, SUN_PAGES, SUNLIGHT, IRRADIANCE, PANELS, FILTER,
+    BOUNDS, RIDGE, THERMAL, RAY_BUILD, SHADOW, SUN_CLEAR, SUN_REQUEST, SUN_PAGES, SUNLIGHT, IRRADIANCE, PANELS, FILTER,
     WIND_ROWS, WIND_COLUMNS, CAUSTIC_CLEAR, CAUSTIC_TRACE, CAUSTIC_FILTER,
     FROXEL, INTEGRATE, CLOUD_FEATURES, CLOUD_SCATTER, CLOUD_COMPOSE, VOLUME,
     SURFACES, HORIZON, GALAXY, ISLANDS, WEATHER_CLEAR, PRECIPITATION,
-    LIGHTING, GLOSS, POLISH, WATER, TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
+    LIGHTING, RAY_LIGHTING, GLOSS, POLISH, WATER, TEMPORAL, EXPOSURE, BLOOM, PYRAMID, GLARE, RESOLVE;
 
     static final Pass[] ORDER = values();
     private static final Pattern INCLUDE = Pattern.compile("#include \"([a-z_0-9]+[.]glsl)\"");
@@ -23,22 +23,27 @@ enum Pass {
 
     boolean inference() { return this==CLOUD_SCATTER || this==MAP_SCATTER; }
     boolean predicted() { return this==CLOUD_FEATURES || this==CLOUD_COMPOSE || this==MAP_FEATURES || this==MAP_COMPOSE; }
-    boolean compute(boolean matrices) { return this!=SURFACES && !inference() && (matrices || !predicted()); }
+    boolean compute(boolean matrices) { return this!=SURFACES && this!=RAY_BUILD && !inference() && (matrices || !predicted()); }
 
-    private static final String HEADER="#version 450\n#extension GL_GOOGLE_cpp_style_line_directive : enable\n";
+    private static String header(boolean rayQuery) {
+        return (rayQuery ? "#version 460\n" : "#version 450\n") +
+                "#extension GL_GOOGLE_cpp_style_line_directive : enable\n";
+    }
 
     static String inference(Path directory, String shader) throws IOException {
-        StringBuilder out=new StringBuilder(HEADER);
+        StringBuilder out=new StringBuilder(header(false));
         append(out,directory.resolve("inference"),shader+".comp");
         return out.toString();
     }
 
     String load(Path directory) throws IOException {
-        StringBuilder out = new StringBuilder(HEADER);
+        StringBuilder out = new StringBuilder(header(this==RAY_LIGHTING));
+        if(this==RAY_LIGHTING) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n#define RAY_SHADOWS\n");
         if(this==CLOUD_COMPOSE || this==MAP_COMPOSE) out.append("#define CLOUD_PREDICTION\n");
         if(this==MAP_FEATURES || this==MAP_COMPOSE) out.append("#define CLOUD_MAP\n");
         append(out, directory, "frame.glsl");
         Pass source=switch(this) {
+            case RAY_LIGHTING -> LIGHTING;
             case MAP_COMPOSE -> ENVIRONMENT;
             case MAP_FEATURES -> CLOUD_FEATURES;
             case CLOUD_COMPOSE -> VOLUME;

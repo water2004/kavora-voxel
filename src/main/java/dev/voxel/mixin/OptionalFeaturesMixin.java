@@ -4,18 +4,20 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import dev.voxel.vk.CloudMatrix;
+import dev.voxel.vk.RayFeatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** RenderPearl negotiates the extension alongside its other optional features. */
+/** RenderPearl selects each feature group independently before device creation. */
 @Mixin(VulkanFeatureSets.class)
-abstract class CloudFeatureMixin {
+abstract class OptionalFeaturesMixin {
     @ModifyReturnValue(method="optionalFeatureSets", at=@At("RETURN"))
-    private static Set<FeatureSet> voxel$cloudInference(Set<FeatureSet> original) {
+    private static Set<FeatureSet> voxel$optionalFeatures(Set<FeatureSet> original) {
         var features = new LinkedHashSet<>(original);
         features.add(CloudMatrix.featureSet());
+        features.add(RayFeatures.optional());
         return features;
     }
 }

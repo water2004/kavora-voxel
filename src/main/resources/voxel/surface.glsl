@@ -52,7 +52,13 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
     if (!inNether && cosine>0. && wet<1. && open>0.) {
-        vec3 trans=surfaceShadow(p+n*(secondaryRay ? .034 : .015),n,air,proximity,secondaryRay);
+        vec3 face=n;
+#ifdef RAY_SHADOWS
+        // Sodium emits both sides of crossed vegetation. Start the ray
+        // on its illuminated side even when viewing the back of a quad.
+        if (leaves && dot(n,air)<0.) face=-n;
+#endif
+        vec3 trans=surfaceShadow(p+face*(secondaryRay ? .034 : .015),face,air,proximity,secondaryRay);
         trans = mix(vec3(1.),trans,materialScale.x);
         if (air.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);

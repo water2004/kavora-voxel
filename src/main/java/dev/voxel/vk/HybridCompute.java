@@ -64,6 +64,7 @@ public final class HybridCompute implements AutoCloseable {
     private int width, height, historyIndex;
     private StorageImage display;
     private GpuProfile profile;
+    private RayScene rayScene;
     private boolean closed, atmosphereDirty, distantDirty, orbitDirty;
     private float ridgeAngle;
     private float pageAngle = Float.NaN;
@@ -156,6 +157,11 @@ public final class HybridCompute implements AutoCloseable {
     }
 
     public void beginFrame() {
+        // A world can close without another lighting dispatch.
+        if (rayScene != null && (!RayMeshes.enabled() || rayScene.expired())) {
+            rayScene.close();
+            rayScene = null;
+        }
         if (profile != null) profile.begin();
     }
 
@@ -299,6 +305,7 @@ public final class HybridCompute implements AutoCloseable {
                 0, edge, null, null);
             if (profile != null) profile.mark(cmd, 2);
             edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            boolean rayActive = false;
             for (Pass pass : Pass.ORDER) {
                 if (pass.ordinal() > 0) {
                     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -357,11 +364,23 @@ public final class HybridCompute implements AutoCloseable {
                         if (skybox == Skybox.NONE && (atmosphereDirty || bricksChanged))
                             kernels.run(cmd, pass, sets, 40, 16, 40);
                     }
+                    case RAY_BUILD -> {
+                        if (daylight && RayMeshes.enabled()) {
+                            if (rayScene == null) rayScene = new RayScene(device, encoder);
+                            rayActive = rayScene.bind(cmd, stack, sets);
+                        } else if (rayScene != null) {
+                            rayScene.close();
+                            rayScene = null;
+                        }
+                    }
+                    case LIGHTING, RAY_LIGHTING -> {
+                        if ((pass == Pass.RAY_LIGHTING) == rayActive) kernels.run(cmd, pass, sets, width, height);
+                    }
                     case SHADOW -> {
                         if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, shadowWidth(), shadowHeight());
                     }
                     case SUN_CLEAR -> {
-                        if (!daylight || !horizon) {
+                        if (!daylight || !horizon || rayActive) {
                             pageAngle = Float.NaN;
                             break;
                         }
@@ -375,10 +394,10 @@ public final class HybridCompute implements AutoCloseable {
                         pageWater = water;
                     }
                     case SUN_REQUEST -> {
-                        if (daylight && horizon) kernels.run(cmd, pass, sets, width, height);
+                        if (daylight && horizon && !rayActive) kernels.run(cmd, pass, sets, width, height);
                     }
                     case SUN_PAGES -> {
-                        if (daylight && horizon) kernels.run(cmd, pass, sets, shadowWidth(), shadowHeight());
+                        if (daylight && horizon && !rayActive) kernels.run(cmd, pass, sets, shadowWidth(), shadowHeight());
                     }
                     case SKYVIEW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
@@ -451,7 +470,8 @@ public final class HybridCompute implements AutoCloseable {
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
             if (profile != null) {
                 profile.mark(cmd, Pass.ORDER.length + 3);
-                profile.record(width, height, bytes, allocatedBytes+cloudView.allocatedBytes+cloudMap.allocatedBytes);
+                profile.record(width, height, bytes, allocatedBytes+cloudView.allocatedBytes+cloudMap.allocatedBytes
+                        +(rayScene == null ? 0 : rayScene.bytes()));
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
             encoder.execute(cmd);
@@ -611,6 +631,7 @@ public final class HybridCompute implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
+        if (rayScene != null) rayScene.close();
         if (profile != null) profile.close();
         cloudView.release();
         cloudMap.release();

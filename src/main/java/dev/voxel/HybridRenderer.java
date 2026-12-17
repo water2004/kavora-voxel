@@ -6,6 +6,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
+import dev.voxel.vk.RayMeshes;
+import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import dev.voxel.terrain.ActorPass;
 import dev.voxel.terrain.ActorMotion;
 import dev.voxel.terrain.Terrain;
@@ -76,6 +78,8 @@ public final class HybridRenderer {
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
 
+    private boolean capturingMeshes;
+
     private HybridRenderer() {}
 
     public boolean active() { return active; }
@@ -123,7 +127,8 @@ public final class HybridRenderer {
 
     public void beginFrame() {
         var client = Minecraft.getInstance();
-        if (level != client.level) {
+        boolean levelChanged = level != client.level;
+        if (levelChanged) {
             closeDistant();
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
             world = null;
@@ -134,6 +139,18 @@ public final class HybridRenderer {
             history = false;
         }
         if (disabled) return;
+        // Changing the applied mode requests the meshes already resident
+        // in Sodium once. No retained CPU mirror in the soft-shadow mode.
+        boolean capture = skybox == Skybox.OVERWORLD && RayMeshes.requested();
+        if (levelChanged || capture != capturingMeshes) {
+            capturingMeshes = capture;
+            history = false;
+            RayMeshes.capture(capture);
+            if (capture && !levelChanged) {
+                var renderer = SodiumWorldRenderer.instanceNullable();
+                if (renderer != null) renderer.reload();
+            }
+        }
         Settings next = Settings.live();
         int shadow = Settings.saved().get(SHADOW_TEXELS);
         if (next != frameSettings || appliedShadow != shadow) {

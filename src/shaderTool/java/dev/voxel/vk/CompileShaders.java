@@ -19,7 +19,7 @@ public final class CompileShaders {
                         org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader));
             }
             for (Pass pass : Pass.ORDER) {
-                if (pass.inference()) continue;
+                if (pass.inference() || pass == Pass.RAY_BUILD) continue;
                 if (pass == Pass.SURFACES) {
                     for (String file : new String[]{"surface.vert","surface.frag"}) {
                         var code = compiler.compile(file, Files.readString(source.resolve(file))
