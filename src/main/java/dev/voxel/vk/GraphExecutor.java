@@ -58,6 +58,7 @@ public final class GraphExecutor implements AutoCloseable {
         capabilities=preparation.profile;
         device=capabilities.backend;
         encoder=device.createCommandEncoder();
+        worldInputs.validate(capabilities.storageRange,capabilities.allocationLimit);
         localBytes=worldInputs.bytes();
         var layout=!spec.distant() ? new WorldLayout(localBytes,localBytes) : WorldLayout.plan(capabilities,localBytes,horizon,spec.reads(Input.models));
         surfaceOffset=layout.surfaceOffset();
@@ -73,7 +74,7 @@ public final class GraphExecutor implements AutoCloseable {
             if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
                     new Space(new BatchWorkspace(batch,device,encoder,def.mode()),
                             plan.vars.compile(def.size()),plan.vars.compile(def.clear()))));
-            resources.initialize();
+            resources.initialize(batch!=null);
             if (worldBytes!=0) initializeWorld(s);
             profile=GpuProfile.open(device,spec);
         } catch (IOException | RuntimeException | Error e) {
@@ -287,7 +288,7 @@ public final class GraphExecutor implements AutoCloseable {
                     if (profile!=null) profile.mark(cmd,2+pass.index);
                 }
                 if(op.checkpoint.test()) cmd=frame.checkpoint(cmd,stack);
-                if (!op.scheduled()) continue;
+                if (!op.scheduled(capabilities.allows(pass.requires,matrix))) continue;
                 if (pass.workspace!=null) {
                     var next=spaces.get(pass.workspace);
                     if (!matrix || next==null) throw new IllegalStateException("Inactive workspace in " + pass);

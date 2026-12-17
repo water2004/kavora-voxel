@@ -1,6 +1,7 @@
 {
   "sun": "end?-1.254:sunAngle",
-  "trace": "daylight&&shadow_mode",
+  "device": {"rayQuery": "vulkan.rayQuery"},
+  "trace": "daylight&&shadow_mode&&rayQuery",
   "particles": "particles",
   "wetness": "max(rain,moisture-gameDelta/40)",
   "queries": {

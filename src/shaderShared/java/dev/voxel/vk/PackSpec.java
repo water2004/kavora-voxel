@@ -83,7 +83,7 @@ public final class PackSpec {
     }
     public static final class Frame {
         public String sun = "sunAngle", trace = "0", particles = "0", wetness = "rain";
-        public Map<String,String> queries = Map.of();
+        public Map<String,String> queries = Map.of(), device = Map.of();
         public String[] parameters = {};
         public Map<String,String> variables = Map.of();
         public Map<String,String> dispatch = Map.of();
@@ -96,7 +96,7 @@ public final class PackSpec {
         boolean samplePrevious, resolved;
         String publish;
     }
-    record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String requires) {}
+    record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String[] requires) {}
     record Buffer(int binding, int bytes, String file) {}
     record Raster(String vertex, String fragment) {}
     record Space(String[] size, int mode, String clear) {}

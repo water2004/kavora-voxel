@@ -52,7 +52,7 @@ final class ComputeKernels {
         try (var compiler=new ShaderCompiler()) {
             var cache=new KernelCache(spec,compiler);
             for (Pass pass:spec.steps) {
-                if (!pass.shouldCompile(matrix, profile.rays(), profile.reconstruction())) continue;
+                if (pass.shader==null || !profile.allows(pass.requires,matrix)) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
                 String source=sources[i]=shaders.compute(pass);
@@ -61,7 +61,7 @@ final class ComputeKernels {
                 try {
                     createPipeline(pass, code, profile.pushDescriptors);
                 } catch (RuntimeException e) {
-                    if (pass.requires!=Pass.Feature.rays || e instanceof IllegalArgumentException) throw e;
+                    if (!java.util.Arrays.asList(pass.requires).contains(DeviceProfile.RAY_QUERY) || e instanceof IllegalArgumentException) throw e;
                     profile.disableRays(e);
                 }
             }

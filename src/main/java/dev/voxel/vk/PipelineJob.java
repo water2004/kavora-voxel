@@ -35,7 +35,7 @@ public final class PipelineJob implements AutoCloseable, Compilation {
         this.profile = profile;
         boolean matrices = profile.matrices() && spec.hasBatch();
         int count=0;
-        for(Pass pass:spec.steps) if(pass.shouldCompile(matrices, profile.rays(), profile.reconstruction())) count++;
+        for(Pass pass:spec.steps) if(pass.shader!=null && profile.allows(pass.requires,matrices)) count++;
         total = count + (terrain ? 2 : 0) + (matrices ? spec.program.kernels().length : 0);
         progress = new Progress(0, total, "");
         result = CompletableFuture.supplyAsync(() -> build(terrain),

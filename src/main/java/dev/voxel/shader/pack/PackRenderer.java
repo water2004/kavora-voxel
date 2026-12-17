@@ -114,11 +114,11 @@ public final class PackRenderer implements PackAdapter {
     boolean supports(String feature) {
         if (feature==null) return true;
         var profile=DeviceProfile.of(RenderSystem.tryGetDevice());
-        return switch(feature) {
-            case "matrix" -> compute==null ? profile!=null && profile.matrices() : compute.matrixAvailable();
-            case "rays" -> DeviceProfile.raysAvailable();
-            default -> false;
-        };
+        return profile!=null && profile.property(feature,batchAvailable())!=0;
+    }
+
+    private boolean batchAvailable() {
+        return compute==null ? spec.hasBatch() : compute.matrixAvailable();
     }
 
     /** Capture clients can vary declared values without writing user configuration. */
@@ -178,6 +178,11 @@ public final class PackRenderer implements PackAdapter {
         }
         if (disabled) return;
         if (catalog.controls.bind(plan.vars)) history=false;
+        if (!spec.params.device.isEmpty()) {
+            var profile=DeviceProfile.of(RenderSystem.tryGetDevice());
+            boolean batch=batchAvailable();
+            spec.params.device.forEach((name,path) -> plan.vars.set(name,profile==null?0:profile.property(path,batch)));
+        }
         plan.vars.set("daylight",skybox==Skybox.OVERWORLD);
         plan.vars.set("nether",skybox==Skybox.NONE);
         plan.vars.set("end",skybox==Skybox.END);

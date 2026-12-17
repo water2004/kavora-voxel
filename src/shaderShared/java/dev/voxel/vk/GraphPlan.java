@@ -37,6 +37,7 @@ public final class GraphPlan {
         }
         var p=spec.params;
         p.queries.keySet().forEach(vars::declare);
+        p.device.keySet().forEach(vars::declare);
         sun=vars.compile(p.sun);
         trace=vars.compile(p.trace);
         particles=vars.compile(p.particles);
@@ -118,8 +119,8 @@ public final class GraphPlan {
                 throw new IllegalArgumentException("Undeclared state " + key);
             store=assignments(pass.store);
         }
-        boolean scheduled() {
-            if (!when.test()) {
+        boolean scheduled(boolean available) {
+            if (!available || !when.test()) {
                 if (!pass.once) valid=false;
                 return false;
             }

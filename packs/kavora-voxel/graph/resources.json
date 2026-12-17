@@ -82,7 +82,7 @@
     {"binding": 90, "file": "textures/maps.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 6, "sampler": "periodic", "layers": 3},
     {"binding": 91, "file": "textures/body.rg16", "format": "rg16", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
     {"binding": 92, "file": "textures/curl.rgba8", "format": "rgba8", "size": [64, 64, 64], "levels": 7, "sampler": "periodic"},
-    {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": "rays"}
+    {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
     {"binding": 13, "bytes": 9175040},

@@ -60,7 +60,7 @@
   "options": [
     {"key": "full_clouds", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "enabled": "clouds"},
     {"key": "full_sky", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
-    {"key": "shadow_mode", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.shadow.soft", "kv.shadow.ray"], "capability": "rays", "deferred": true},
+    {"key": "shadow_mode", "initial": 0, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.shadow.soft", "kv.shadow.ray"], "capability": "vulkan.rayQuery", "deferred": true},
     {"key": "shadow_texels", "initial": 8, "min": 2, "max": 16, "step": 1, "unit": "PX", "deferred": true},
     {"key": "particles", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
     {"key": "sun", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
@@ -72,7 +72,7 @@
     {"key": "emissive", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
     {"key": "glass_tint", "initial": 100, "min": 0, "max": 150, "step": 5, "unit": "PCT"},
     {"key": "clouds", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
-    {"key": "cloud_rendering", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.cloud.standard", "kv.cloud.detailed"], "capability": "matrix", "enabled": "clouds"},
+    {"key": "cloud_rendering", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.cloud.standard", "kv.cloud.detailed"], "capability": "compute.matrixBatch", "enabled": "clouds"},
     {"key": "cover", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT", "enabled": "clouds"},
     {"key": "cloud_shadow", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT", "enabled": "clouds"},
     {"key": "galaxy", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},

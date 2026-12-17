@@ -19,7 +19,7 @@ record WorldLayout(int surfaceOffset, int worldBytes) {
 
     static WorldLayout fit(long range, long limit, int local, int terrainMiB, int modelMiB, int minSurface) {
         long space = Math.min(Integer.MAX_VALUE, limit) - local;
-        if (local <= 0 || local % ALIGN != 0 || local > range || space < 2 * ALIGN)
+        if (local <= 0 || local % ALIGN != 0 || range < ALIGN || space < 2 * ALIGN)
             throw new IllegalStateException("World buffer does not fit: local=" + local +
                     ", maxStorageBufferRange=" + range + ", maxMemoryAllocationSize=" + limit);
 

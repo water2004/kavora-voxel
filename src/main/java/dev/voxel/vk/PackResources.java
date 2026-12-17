@@ -97,7 +97,7 @@ final class PackResources implements AutoCloseable {
         };
     }
 
-    void initialize() throws IOException {
+    void initialize(boolean batch) throws IOException {
         if (spec.data.buffers.length==0 && spec.data.textures.length==0) return;
         try (var stack=MemoryStack.stackPush()) {
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
@@ -126,7 +126,7 @@ final class PackResources implements AutoCloseable {
                 }
             }
             for(var t:spec.data.textures) {
-                if ("rays".equals(t.requires()) && !profile.rays()) continue;
+                if (!profile.allows(t.requires(),batch)) continue;
                 load(t,cmd,stack);
             }
             VulkanCommandEncoder.memoryBarrier(cmd,stack);

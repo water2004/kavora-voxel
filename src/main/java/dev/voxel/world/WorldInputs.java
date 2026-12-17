@@ -44,6 +44,12 @@ public final class WorldInputs {
 
     // A lights-only pack still needs a valid descriptor with no visible emitters.
     public int bytes() { return active ? Math.max(bytes,256) : 0; }
+    public void validate(long maxRange,long maxAllocation) {
+        if (bytes()>maxAllocation) throw new IllegalArgumentException("World streams exceed maxMemoryAllocationSize");
+        for (var entry:ranges.entrySet()) if (entry.getValue().bytes()>maxRange)
+            throw new IllegalArgumentException(entry.getKey().path()+" exceeds maxStorageBufferRange");
+    }
+
     public boolean has(Input input) { return ranges.containsKey(input); }
     public Range range(Input input) { return ranges.get(input); }
 

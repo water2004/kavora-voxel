@@ -45,6 +45,11 @@ public final class DeviceProfile {
     public final List<AddonSupport> addons;
     private final boolean inputFormats, depthBlit, packedInterpolation;
     private volatile Throwable rayFailure;
+    private final java.util.Map<String,java.util.function.DoubleSupplier> facts;
+
+    static final String RAY_QUERY = "vulkan.rayQuery";
+    static final String BATCH = "compute.matrixBatch";
+    static final String INPUTS = "present.inputs";
 
     public DeviceProfile(VulkanDevice backend, FeatureSet enabled) {
         this.backend = backend;
@@ -77,6 +82,27 @@ public final class DeviceProfile {
                 && format(gpu,VK_FORMAT_R8G8B8A8_UNORM,io | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
         depthBlit = inputFormats && format(gpu,VK_FORMAT_D32_SFLOAT,VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
         packedInterpolation = inputFormats && format(gpu,VK_FORMAT_B10G11R11_UFLOAT_PACK32,io | VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        boolean exports=reconstruction();
+        facts=java.util.Map.of(
+                RAY_QUERY, () -> rays()?1:0,
+                BATCH, () -> matrices()?1:0,
+                INPUTS, () -> exports?1:0,
+                "limits.storageRange", () -> storageRange,
+                "limits.storageAlignment", () -> storageAlignment,
+                "limits.pushDescriptors", () -> pushDescriptors,
+                "limits.allocation", () -> allocationLimit);
+    }
+
+    // Unknown optional capabilities are unavailable. Never infer support from
+    // a vendor name or from an extension the game did not enable on its device.
+    public double property(String key,boolean batch) {
+        var read=facts.get(key);
+        return read==null || !batch && BATCH.equals(key) ? 0 : read.getAsDouble();
+    }
+
+    boolean allows(String[] requires,boolean batch) {
+        if (requires!=null) for (var key:requires) if (property(key,batch)==0) return false;
+        return true;
     }
 
     private static boolean format(VkPhysicalDevice gpu, int format, int usage) {
