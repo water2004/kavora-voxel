@@ -26,7 +26,10 @@ public final class TerrainGeometry {
     private int quads, generation;
     private boolean refresh;
 
-    public TerrainGeometry(boolean exportChanges) {
+    public final ResidentMesh resident;
+
+    public TerrainGeometry(boolean exportChanges,boolean exportMesh) {
+        resident=exportMesh?new ResidentMesh():null;
         changes=exportChanges ? new SceneStream() : null;
     }
 
@@ -39,6 +42,7 @@ public final class TerrainGeometry {
 
     void reset() {
         generation++;
+        if (resident!=null) resident.reset();
         refresh=false;
         publish();
     }
@@ -82,6 +86,7 @@ public final class TerrainGeometry {
     /** The section list and its vertex payload form a single atomic delta.
      * Consumers own any resident copy. An empty mesh differs from eviction. */
     public void prepare() {
+        if (resident!=null) pending.forEach(resident::replace);
         if (changes==null) return;
         changes.reset();
         // Reserve the complete delta first. Growing an append-only stream

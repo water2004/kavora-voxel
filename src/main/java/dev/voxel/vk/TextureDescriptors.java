@@ -28,7 +28,7 @@ final class TextureDescriptors {
         this.device=device;
         try (var s=MemoryStack.stackPush()) {
             var binding=VkDescriptorSetLayoutBinding.calloc(1,s).binding(0).descriptorCount(1)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
             var flags=VkDescriptorSetLayoutBindingFlagsCreateInfo.calloc(s).sType$Default()
                     .pBindingFlags(s.ints(VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT));
             var info=VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default().pNext(flags.address()).pBindings(binding);
@@ -98,8 +98,8 @@ final class TextureDescriptors {
         }
     }
 
-    void bind(VkCommandBuffer cmd,MemoryStack s,long pipelineLayout) {
-        vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout,1,s.longs(current),null);
+    void bind(VkCommandBuffer cmd,MemoryStack s,long pipelineLayout,int point) {
+        vkCmdBindDescriptorSets(cmd,point,pipelineLayout,1,s.longs(current),null);
     }
 
     void destroy() {

@@ -9,7 +9,7 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Device-only construction. Worker tasks never submit or access the game command pool. */
 public final class PipelineJob implements AutoCloseable, Compilation {
-    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, BatchPipelines batch) {
+    record Ready(GraphPipelines kernels, SurfaceRaster terrain, SurfaceRaster lab, BatchPipelines batch) {
         void destroy() {
             if (batch != null) batch.destroy();
             if (lab != null) lab.destroy();
@@ -35,7 +35,7 @@ public final class PipelineJob implements AutoCloseable, Compilation {
         this.profile = profile;
         boolean matrices = profile.matrices() && spec.hasBatch();
         int count=0;
-        for(Pass pass:spec.steps) if(pass.shader!=null && profile.allows(pass.requires,matrices)) count++;
+        for(Pass pass:spec.steps) if((pass.shader!=null || pass.draw!=null) && profile.allows(pass.requires,matrices)) count++;
         total = count + (terrain ? 2 : 0) + (matrices ? spec.program.kernels().length : 0);
         progress = new Progress(0, total, "");
         result = CompletableFuture.supplyAsync(() -> build(terrain),
@@ -50,12 +50,12 @@ public final class PipelineJob implements AutoCloseable, Compilation {
 
     private Ready build(boolean terrain) {
         var device = profile.backend.vkDevice();
-        ComputeKernels kernels = null;
+        GraphPipelines kernels = null;
         BatchPipelines batch = null;
         SurfaceRaster plain = null, lab = null;
         try {
             batch = BatchPipelines.prepare(spec,profile,this::advance);
-            kernels = new ComputeKernels(spec,profile, null, null, batch != null, this::advance);
+            kernels = new GraphPipelines(spec,profile, null, null, batch != null, this::advance);
             if (terrain) {
                 advance("terrain");
                 plain = new SurfaceRaster(spec,device, false);

@@ -32,7 +32,7 @@ public final class GraphPlan {
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
                 "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
-                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainEpoch matrix rays").split(" "))
+                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads terrainSlots terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         vars.set("regionPages",spec.region==null ? 0 : spec.region.pages());
         vars.set("worldPages",spec.sections==null ? 0 : spec.sections.pages());
@@ -120,7 +120,7 @@ public final class GraphPlan {
             this.pass=pass;
             when=vars.compile(pass.when);
             checkpoint=vars.compile(pass.checkpoint);
-            groups=vars.compile(pass.groups);
+            groups=vars.compile(pass.draw==null?pass.groups:new String[]{pass.draw.vertices,pass.draw.instances});
             keys=pass.changes==null ? new Value[0] : vars.compile(pass.changes);
             previous=new double[keys.length];
             for (String key:pass.store.keySet()) if (!spec.params.state.containsKey(key))
@@ -143,6 +143,11 @@ public final class GraphPlan {
             // pass or commit its state. Image extents still have to be positive.
             for (int i=0;i<groups.length;i++) {
                 double count=groups[i].get();
+                // Empty draws still perform their attachment clears.
+                if (count==0 && pass.draw!=null) {
+                    dispatchGroups[i]=0;
+                    continue;
+                }
                 if (count==0) {
                     valid=false;
                     return false;

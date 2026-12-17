@@ -29,8 +29,8 @@ import static org.lwjgl.vulkan.VK12.*;
  * only the bindings that survived optimization so a pass can use a small push
  * descriptor set even when the complete frame has many more resources.
  */
-final class ComputeKernels {
-    private record Binding(int index, int type) {}
+final class GraphPipelines {
+    private record Binding(int index, int type,int stages) {}
 
     private final VkDevice device;
     private final long[] sets, layouts, pipelines;
@@ -42,7 +42,7 @@ final class ComputeKernels {
     private final boolean[] indexed;
     private boolean usesTextures;
 
-    ComputeKernels(PackSpec spec,DeviceProfile profile, Path directory, ComputeKernels previous,
+    GraphPipelines(PackSpec spec,DeviceProfile profile, Path directory, GraphPipelines previous,
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
         this.device=profile.backend.vkDevice();
@@ -63,14 +63,20 @@ final class ComputeKernels {
         try (var compiler=new ShaderCompiler()) {
             var cache=new KernelCache(spec,compiler);
             for (Pass pass:spec.steps) {
-                if (pass.shader==null || !profile.allows(pass.requires,matrix)) continue;
+                if (pass.shader==null && pass.draw==null || !profile.allows(pass.requires,matrix)) continue;
                 int i = pass.ordinal();
                 stage.accept(pass.name);
-                String source=sources[i]=shaders.compute(pass);
-                if (previous!=null && source.equals(previous.sources[i])) continue;
-                byte[] code=cache.compute(pass,source);
+                var draw=pass.draw;
+                String source=draw==null?shaders.compute(pass):shaders.graphics(pass,draw.vertex);
+                String fragment=draw==null?null:shaders.graphics(pass,draw.fragment);
+                sources[i]=fragment==null?source:source+'\0'+fragment;
+                if (previous!=null && sources[i].equals(previous.sources[i])) continue;
+                byte[] code=draw==null?cache.compute(pass,source):
+                        compiler.compile(draw.vertex,source,org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_vertex_shader);
+                byte[] pixels=draw==null?null:
+                        compiler.compile(draw.fragment,fragment,org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_fragment_shader);
                 try {
-                    createPipeline(pass, code, profile.pushDescriptors);
+                    createPipeline(pass,code,pixels,profile.pushDescriptors);
                 } catch (RuntimeException e) {
                     if (!java.util.Arrays.asList(pass.requires).contains(DeviceProfile.RAY_QUERY) || e instanceof IllegalArgumentException) throw e;
                     profile.disableRays(e);
@@ -116,17 +122,36 @@ final class ComputeKernels {
         };
     }
 
-    private void createPipeline(Pass pass, byte[] data, int maxPush) {
-        int i = pass.ordinal();
-        ByteBuffer code = MemoryUtil.memAlloc(data.length).put(data).flip();
-        long module = 0;
-        try (MemoryStack s = MemoryStack.stackPush()) {
-            ByteBuffer entry = s.UTF8("main");
-            var result = s.mallocLong(1);
-            var shader = VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
-            check(vkCreateShaderModule(device, shader, null, result), pass + " module");
-            module = result.get(0);
-            resources[i] = reflect(s, code,i);
+    private long module(Pass pass,byte[] data,int stage,Map<Integer,Binding> used) {
+        var code=MemoryUtil.memAlloc(data.length).put(data).flip();
+        try (var s=MemoryStack.stackPush()) {
+            for(var b:reflect(s,code,pass.index,stage)) {
+                if (pass.draw!=null) for (var target:pass.draw.targets)
+                    if (target.binding==b.index || target.sampled==b.index)
+                        throw new IllegalArgumentException(pass+" reads its own attachment "+b.index);
+                used.merge(b.index,b,(a,next)->{
+                    if (a.type!=next.type) throw new IllegalArgumentException(pass+" conflicting binding "+a.index);
+                    return new Binding(a.index,a.type,a.stages|next.stages);
+                });
+            }
+            var result=s.mallocLong(1);
+            var shader=VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
+            check(vkCreateShaderModule(device,shader,null,result),pass+" module");
+            return result.get(0);
+        } finally {
+            MemoryUtil.memFree(code);
+        }
+    }
+
+    private void createPipeline(Pass pass,byte[] data,byte[] fragment,int maxPush) {
+        int i=pass.ordinal();
+        long module=0,pixels=0;
+        try (MemoryStack s=MemoryStack.stackPush()) {
+            var result=s.mallocLong(1);
+            var used=new java.util.LinkedHashMap<Integer,Binding>();
+            module=module(pass,data,fragment==null?VK_SHADER_STAGE_COMPUTE_BIT:VK_SHADER_STAGE_VERTEX_BIT,used);
+            if (fragment!=null) pixels=module(pass,fragment,VK_SHADER_STAGE_FRAGMENT_BIT,used);
+            resources[i]=used.values().toArray(Binding[]::new);
             boolean push = resources[i].length <= maxPush;
             if (!push) {
                 allocated[i] = new DescriptorSets(resources[i]);
@@ -139,7 +164,7 @@ final class ComputeKernels {
                 var expected=spec.port(b.index);
                 if (expected==null || descriptor(expected)!=b.type)
                     throw new IllegalArgumentException(pass+" has incompatible binding "+b.index+", declared "+expected);
-                bindings.get(j).binding(b.index).descriptorCount(1).descriptorType(b.type).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                bindings.get(j).binding(b.index).descriptorCount(1).descriptorType(b.type).stageFlags(b.stages);
             }
             var set = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
                     .flags(push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0).pBindings(bindings);
@@ -149,17 +174,22 @@ final class ComputeKernels {
             var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(layoutsUsed);
             check(vkCreatePipelineLayout(device, layout, null, result), pass + " pipeline layout");
             layouts[i] = result.get(0);
+            if (pass.draw!=null) {
+                pipelines[i]=GraphDraw.pipeline(device,s,layouts[i],module,pixels,pass.draw);
+                return;
+            }
+            var entry=s.UTF8("main");
             var pipeline = VkComputePipelineCreateInfo.calloc(1, s).sType$Default().layout(layouts[i]);
             pipeline.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(entry);
             check(vkCreateComputePipelines(device, VK_NULL_HANDLE, pipeline, null, result), pass + " pipeline");
             pipelines[i] = result.get(0);
         } finally {
             if (module != 0) vkDestroyShaderModule(device, module, null);
-            MemoryUtil.memFree(code);
+            if (pixels!=0) vkDestroyShaderModule(device,pixels,null);
         }
     }
 
-    private Binding[] reflect(MemoryStack s, ByteBuffer code,int pass) {
+    private Binding[] reflect(MemoryStack s,ByteBuffer code,int pass,int stage) {
         var ptr = s.mallocPointer(1);
         var count = s.mallocPointer(1);
         reflectCheck(spvc_context_create(ptr));
@@ -186,7 +216,7 @@ final class ComputeKernels {
                 for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
                     int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
                     int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
-                    if (set==0) out.add(new Binding(binding,vkType));
+                    if (set==0) out.add(new Binding(binding,vkType,stage));
                     else if (set==1 && binding==0 && textureLimit()>0 && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         indexed[pass]=usesTextures=true;
                     else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);
@@ -256,19 +286,23 @@ final class ComputeKernels {
                 if (src.descriptorType() != b.type) throw new IllegalStateException(pass + " incorrect binding " + b.index);
                 writes.get(j).set(src);
             }
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
+            int point=pass.draw==null?VK_PIPELINE_BIND_POINT_COMPUTE:VK_PIPELINE_BIND_POINT_GRAPHICS;
+            vkCmdBindPipeline(cmd,point,pipelines[i]);
             var pool = allocated[i];
-            if (pool==null) {
-                vkCmdPushDescriptorSetKHR(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layouts[i],0,writes);
+            if (writes.remaining()==0) {
+                // No descriptors in set zero.
+            } else if (pool==null) {
+                vkCmdPushDescriptorSetKHR(cmd,point,layouts[i],0,writes);
             } else {
                 long set = pool.acquire(stack,sets[i]);
                 for (int j=0;j<writes.remaining();j++) writes.get(j).dstSet(set);
                 vkUpdateDescriptorSets(device,writes,null);
-                vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layouts[i],0,stack.longs(set),null);
+                vkCmdBindDescriptorSets(cmd,point,layouts[i],0,stack.longs(set),null);
                 encoder.queueForDestroy(() -> pool.free.add(set));
             }
-            if (indexed[i]) textures.bind(cmd,stack,layouts[i]);
-            vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
+            if (indexed[i]) textures.bind(cmd,stack,layouts[i],point);
+            if (pass.draw!=null) vkCmdDraw(cmd,op.groups(0),op.groups(1),0,0);
+            else vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
         }
     }
 

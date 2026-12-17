@@ -92,6 +92,15 @@ final class ShaderSources {
         return out.toString();
     }
 
+    String graphics(Pass pass,String file) throws IOException {
+        var out=new StringBuilder("#version 460\n").append(LINES);
+        for (String extension:pass.extensions) out.append("#extension ").append(extension).append(" : require\n");
+        for (String define:pass.defines) out.append("#define ").append(define).append('\n');
+        out.append(bindings);
+        append(out,file);
+        return out.toString();
+    }
+
     String batch(String shader) throws IOException {
         var out=new StringBuilder("#version 450\n").append(LINES);
         append(out,shader);

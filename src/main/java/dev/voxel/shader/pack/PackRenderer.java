@@ -61,7 +61,8 @@ public final class PackRenderer implements PackAdapter {
                 .map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=spec==null?null:new WorldInputs(spec);
         dynamic=new DynamicScene(spec);
-        geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges));
+        geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges),
+                spec!=null && spec.reads(Input.mesh));
         capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
         uniforms=plan==null?null:new FrameUniforms(plan);
@@ -95,7 +96,7 @@ public final class PackRenderer implements PackAdapter {
     @Override public boolean installed() { return spec!=null; }
     @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
     @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
-        return !disabled && (geometry.changes!=null || capturingMeshes) ? geometry : null;
+        return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
     }
     @Override public java.util.List<Sample> jitter() { return samples; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }

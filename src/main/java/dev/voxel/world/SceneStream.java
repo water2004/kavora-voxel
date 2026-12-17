@@ -3,11 +3,35 @@ package dev.voxel.world;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/** Append-only scene data for one resource generation. A GPU consumer
+/** Scene data for one resource generation. A GPU consumer
  * tracks its own submitted cursor, never a pointer into this buffer. */
 public final class SceneStream {
     private ByteBuffer data = allocate(4096);
     private int generation;
+    private static final int PAGE=4096;
+    private final java.util.BitSet dirty=new java.util.BitSet();
+
+    public ByteBuffer rewrite(int start,int bytes) {
+        if (start<0 || bytes<=0 || start>data.position()-bytes) throw new IndexOutOfBoundsException();
+        dirty.set(start/PAGE,(start+bytes-1)/PAGE+1);
+        return data.slice(start,bytes).order(data.order());
+    }
+
+    public void truncate(int end) {
+        if (end>bytes()) throw new IndexOutOfBoundsException();
+        data.position(end);
+    }
+
+    public int nextChange(int offset) {
+        int page=dirty.nextSetBit(offset/PAGE);
+        return page<0?Integer.MAX_VALUE:page*PAGE;
+    }
+
+    public int changeEnd(int offset) {
+        return (int)Math.min(bytes(),(long)dirty.nextClearBit(offset/PAGE)*PAGE);
+    }
+
+    public void published() { dirty.clear(); }
 
     private static ByteBuffer allocate(int bytes) {
         return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
@@ -27,6 +51,7 @@ public final class SceneStream {
 
     public void reset() {
         generation++;
+        dirty.clear();
         data.clear();
     }
 

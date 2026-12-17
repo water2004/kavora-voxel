@@ -141,6 +141,16 @@ final class GraphBuffers implements AutoCloseable {
                 retire(old);
                 cursor=0;
             }
+            int prefix=Math.min(cursor,stream.bytes());
+            for (int start=stream.nextChange(0); start<prefix;) {
+                int end=Math.min(prefix,stream.changeEnd(start));
+                try (var region=MemoryStack.stackPush()) {
+                    copy(cmd,region,slot,start,stream.tail(start).limit(end-start));
+                }
+                transferred+=end-start;
+                if (end==prefix) break;
+                start=stream.nextChange(end);
+            }
             if (stream.bytes()>cursor) {
                 copy(cmd,stack,slot,cursor,stream.tail(cursor));
                 transferred+=stream.bytes()-cursor;
@@ -157,6 +167,7 @@ final class GraphBuffers implements AutoCloseable {
 
     void publish() {
         for (var slot:slots) if (slot.stream!=null) {
+            slot.stream.published();
             slot.submitted=slot.stream.bytes();
             slot.generation=slot.stream.generation();
         }

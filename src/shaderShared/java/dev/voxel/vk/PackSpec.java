@@ -94,6 +94,8 @@ public final class PackSpec {
         String format, sampler = "linear", when = "1";
         String[] size = {"w","h"};
         boolean samplePrevious, resolved;
+        transient boolean attachment;
+        boolean depth() { return "depth32f".equals(format); }
         String publish;
     }
     record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String[] requires) {}
@@ -265,6 +267,8 @@ public final class PackSpec {
             p.index=i;
             if ((p.kind==Pass.Kind.compute || p.kind==Pass.Kind.reconstruct) != (p.shader!=null)
                     || p.groups.length<1 || p.groups.length>3) throw new IOException("Invalid kernel " + p.name);
+            if ((p.kind==Pass.Kind.draw)!=(p.draw!=null)) throw new IOException("Invalid draw pass "+p);
+            if (p.draw!=null) p.draw.validate(data.images);
             if (p.kind==Pass.Kind.raster && data.raster==null) throw new IOException("Missing raster shaders");
             if ((p.workspace!=null || p.kind==Pass.Kind.batch) &&
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
@@ -305,7 +309,9 @@ public final class PackSpec {
         boolean output=false, foreground=false;
         int resolved=0;
         for (var t:data.images) {
-            add(t.binding,Port.storage);
+            if (t.depth() && (!t.attachment || t.sampled>=0 || t.previous>=0))
+                throw new IOException("Depth attachments expose a single sampled binding at "+t.binding);
+            add(t.binding,t.depth()?Port.sampler:Port.storage);
             if (t.sampled>=0) add(t.sampled,Port.sampler);
             if ((t.previous>=0)!=(t.publish!=null) || t.publish!=null && !names.contains(t.publish))
                 throw new IOException("History "+t.binding+" must name its producing pass in publish");

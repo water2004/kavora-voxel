@@ -13,7 +13,12 @@ import static org.lwjgl.vulkan.VK12.*;
 /** RenderPearl has no storage image usage, so use its VMA allocator directly. */
 public record StorageImage(long image, long view, long allocation, long allocatedBytes) {
     public static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
+        return create(device,width,height,depth,format,false);
+    }
+
+    static StorageImage create(VulkanDevice device,int width,int height,int depth,int format,boolean attachment) {
         return create(device,width,height,depth,format,VK_IMAGE_USAGE_STORAGE_BIT |
+                (attachment?VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT:0) |
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,1,1);
     }
 

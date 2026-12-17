@@ -19,7 +19,7 @@ import static org.lwjgl.vulkan.VK12.*;
  * after successful submission. All retirement uses the game device timeline. */
 final class PackResources implements AutoCloseable {
     private record Texture(int slot,StorageImage image,long sampler) {}
-    private static final class Target {
+    static final class Target {
         final GraphPlan.Target plan;
         final StorageImage[] frames;
         int current;
@@ -80,7 +80,12 @@ final class PackResources implements AutoCloseable {
         }).vkSampler();
     }
 
-    private static int format(String value) {
+    Target target(int id) {
+        for (var target:targets) if (target.plan.image.binding==id) return target;
+        throw new IllegalArgumentException("Missing image "+id);
+    }
+
+    static int format(String value) {
         return switch (value) {
             case "r8" -> VK_FORMAT_R8_UNORM;
             case "rg8" -> VK_FORMAT_R8G8_UNORM;
@@ -89,6 +94,7 @@ final class PackResources implements AutoCloseable {
             case "r32ui" -> VK_FORMAT_R32_UINT;
             case "rgba16ui" -> VK_FORMAT_R16G16B16A16_UINT;
             case "rgba32ui" -> VK_FORMAT_R32G32B32A32_UINT;
+            case "depth32f" -> VK_FORMAT_D32_SFLOAT;
             case "r32f" -> VK_FORMAT_R32_SFLOAT;
             case "r16f" -> VK_FORMAT_R16_SFLOAT;
             case "rg16f" -> VK_FORMAT_R16G16_SFLOAT;
@@ -157,8 +163,13 @@ final class PackResources implements AutoCloseable {
                 if (size.publisher==null) reset=true;
                 release(t);
                 if (size.w!=0) for (int i=0;i<t.frames.length;i++) {
-                    t.frames[i]=track(StorageImage.create(device,size.w,size.h,size.d,format(def.format)));
-                    t.frames[i].initialize(cmd,s,t.frames.length==2);
+                    t.frames[i]=track(def.depth()
+                            ? StorageImage.attachment(device,size.w,size.h,format(def.format),true)
+                            : StorageImage.create(device,size.w,size.h,size.d,format(def.format),def.attachment));
+                    try (var init=MemoryStack.stackPush()) {
+                        t.frames[i].initialize(cmd,init,t.frames.length==2,
+                                def.depth()?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT);
+                    }
                 }
             }
             if (def.binding==spec.data.output || def.binding==spec.data.foreground) {
@@ -207,7 +218,7 @@ final class PackResources implements AutoCloseable {
             if (t.plan.w==0) continue;
             var def=t.plan.image;
             long current=t.frames[t.current].view();
-            image(s,sets.get(spec.slot(def.binding)),current,0);
+            image(s,sets.get(spec.slot(def.binding)),current,def.depth()?sampler("nearest"):0);
             if (def.sampled>=0) image(s,sets.get(spec.slot(def.sampled)),current,sampler(def.sampler));
             if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[t.current^1].view(),
                     def.samplePrevious?sampler(def.sampler):0);

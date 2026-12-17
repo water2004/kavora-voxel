@@ -47,7 +47,7 @@ public final class GraphExecutor implements AutoCloseable {
     private final SceneBindings scene;
     private final SurfaceRaster surfaces, mappedSurfaces;
     private final ArrayList<Upload> uploads=new ArrayList<>();
-    private ComputeKernels kernels;
+    private GraphPipelines kernels;
     private final DynamicScene dynamic;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private long heldBuffer, heldAllocation, heldCapacity;
@@ -77,6 +77,7 @@ public final class GraphExecutor implements AutoCloseable {
         mappedSurfaces=ready.lab();
         var streams=new java.util.HashMap<>(worldInputs.streams());
         if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
+        if (geometry.resident!=null) streams.put(Input.mesh,geometry.resident.stream);
         streams.putAll(dynamic.streams());
         dynamic.textureLimit(kernels.textureLimit());
         resources=new PackResources(plan,capabilities,encoder,streams);
@@ -113,7 +114,7 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     public void reload(Path directory) throws IOException {
-        var replacement=new ComputeKernels(spec,capabilities,directory,kernels,batch!=null,ignored -> {});
+        var replacement=new GraphPipelines(spec,capabilities,directory,kernels,batch!=null,ignored -> {});
         encoder.queueForDestroy(kernels::destroy);
         kernels=replacement;
         dynamic.textureLimit(kernels.textureLimit());
@@ -283,6 +284,7 @@ public final class GraphExecutor implements AutoCloseable {
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             geometry.prepare();
+            if (geometry.resident!=null) plan.vars.set("terrainSlots",geometry.resident.slots());
             if (trace()) {
                 if (rayScene==null) rayScene=spec.terrainRays()
                         ? new TerrainScene(capabilities,encoder,geometry,spec.triangles)
@@ -336,6 +338,13 @@ public final class GraphExecutor implements AutoCloseable {
                     case reconstruct -> {
                         if (reconstruct) frame.reconstruct(cmd,stack);
                         else kernels.run(encoder,cmd,op,sets);
+                    }
+                    case draw -> {
+                        try (var drawStack=MemoryStack.stackPush()) {
+                            GraphDraw.begin(cmd,drawStack,pass.draw,resources);
+                            kernels.run(encoder,cmd,op,sets);
+                            GraphDraw.end(cmd,drawStack);
+                        }
                     }
                     case compute -> kernels.run(encoder,cmd,op,sets);
                 }
