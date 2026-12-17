@@ -51,10 +51,11 @@ final class CloudWorkspace {
     }
 
     private boolean allocate(MemoryStack s, CloudModel.Plan candidate) {
-        if(candidate.arenaBytes()>pipelines.maxRange || candidate.inputBytes()>pipelines.maxRange) return false;
-        inputOffset=Math.ceilDiv(candidate.arenaBytes(),pipelines.alignment)*pipelines.alignment;
+        DeviceProfile limits = pipelines.profile;
+        if (candidate.arenaBytes() > limits.storageRange || candidate.inputBytes() > limits.storageRange) return false;
+        inputOffset=Math.ceilDiv(candidate.arenaBytes(),limits.storageAlignment)*limits.storageAlignment;
         long bytes=inputOffset+candidate.inputBytes();
-        if(bytes>device.getDeviceInfo().limits().maxMemoryAllocationSize()) return false;
+        if(bytes>limits.allocationLimit) return false;
         var id=s.mallocLong(1);
         var alloc=s.mallocPointer(1);
         var info=VkBufferCreateInfo.calloc(s).sType$Default().size(bytes)

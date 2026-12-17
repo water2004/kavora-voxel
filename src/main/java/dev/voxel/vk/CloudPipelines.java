@@ -22,15 +22,13 @@ final class CloudPipelines {
     private final long[] kernels = new long[COUNT];
     private long set, layout;
     final CloudModel model;
-    final long maxRange, alignment;
+    final DeviceProfile profile;
 
     static CloudPipelines prepare(DeviceProfile profile, Consumer<String> stage) {
         if (!profile.clouds()) return null;
-        var matrix=profile.matrix;
-        var device=profile.backend.vkDevice();
         try {
-            var result = new CloudPipelines(device,matrix,stage);
-            LOG.info("Cloud inference uses VK_KHR_cooperative_matrix {}",matrix);
+            var result = new CloudPipelines(profile,stage);
+            LOG.info("Cloud inference uses VK_KHR_cooperative_matrix {}",profile.matrix);
             return result;
         } catch (CancellationException cancelled) {
             throw cancelled;
@@ -40,14 +38,11 @@ final class CloudPipelines {
         }
     }
 
-    private CloudPipelines(VkDevice device, CloudMatrix matrix, Consumer<String> stage) throws IOException {
-        this.device=device;
-        model=new CloudModel();
-        try (var s=MemoryStack.stackPush()) {
-            var properties=VkPhysicalDeviceProperties.calloc(s);
-            vkGetPhysicalDeviceProperties(device.getPhysicalDevice(),properties);
-            maxRange=Integer.toUnsignedLong(properties.limits().maxStorageBufferRange());
-            alignment=properties.limits().minStorageBufferOffsetAlignment();
+    private CloudPipelines(DeviceProfile profile, Consumer<String> stage) throws IOException {
+        this.profile = profile;
+        device = profile.backend.vkDevice();
+        model = new CloudModel();
+        try (var s = MemoryStack.stackPush()) {
             var id=s.mallocLong(1);
             var bindings=VkDescriptorSetLayoutBinding.calloc(2,s);
             for(int i=0;i<2;i++) bindings.get(i).binding(i==0 ? FEATURES : ARENA)
@@ -62,7 +57,7 @@ final class CloudPipelines {
             layout=id.get(0);
             for(var op:CloudModel.Op.values()) {
                 stage.accept("cloud_scatter");
-                kernels[op.ordinal()]=pipeline(op,matrix);
+                kernels[op.ordinal()]=pipeline(op,profile.matrix);
             }
         } catch (IOException | RuntimeException | Error failure) {
             destroy();

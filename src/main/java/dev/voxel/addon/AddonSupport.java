@@ -1,0 +1,158 @@
+package dev.voxel.addon;
+
+import com.mojang.renderpearl.api.device.BackendCreationException;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
+import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
+import net.fabricmc.loader.api.FabricLoader;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.util.*;
+
+import static dev.voxel.KavoraVoxel.LOG;
+
+/** Fabric packages are constant for a launch. Requirements and results are
+ * queried for the actual instance and physical/logical device each time. */
+public record AddonSupport(String provider, Result reconstruction, Result frameGeneration) {
+    public enum Status { REQUESTED, FOUND, UNSUPPORTED, REQUIRES_EXTENSIONS, UNAVAILABLE, ERROR }
+    public record Result(Status state, String detail) {
+        List<String> requests() { return state == Status.REQUESTED ? detail.lines().toList() : List.of(); }
+    }
+
+    private static final String KEY = "kavora-voxel:provider";
+    private static final String PREFIX = "kavora-voxel-";
+    private static final List<NativePack> PACKS = installed();
+
+    private static List<NativePack> installed() {
+        var loader = FabricLoader.getInstance();
+        var root = loader.getGameDir().resolve(".kavora-voxel/native");
+        var platform = NativePack.platform();
+        var packs = new ArrayList<NativePack>();
+        for (var mod : loader.getAllMods()) {
+            var metadata = mod.getMetadata();
+            String id = metadata.getId();
+            if (!id.startsWith(PREFIX) || !metadata.containsCustomValue(KEY)) continue;
+            String name = id.substring(PREFIX.length());
+            if (!name.matches("[a-z0-9_]+")) continue;
+            try {
+                if (metadata.getCustomValue(KEY).getAsNumber().intValue() != 1)
+                    throw new IOException("Incompatible provider ABI");
+                var pack = NativePack.unpack(mod, name, platform, root);
+                if (pack == null) LOG.info("Skipping SDK {}, no binaries for {}", name, platform);
+                else packs.add(pack);
+            } catch (IOException | RuntimeException error) {
+                LOG.warn("Skipping invalid SDK pack {}", name, error);
+            }
+        }
+        return List.copyOf(packs);
+    }
+
+    public static void requestInstance(Set<String> available, Set<String> enabled, VkApplicationInfo app) {
+        if (PACKS.isEmpty()) return;
+        for (var report : inspect(null, null, null, null)) {
+            for (var effect : List.of(report.reconstruction, report.frameGeneration)) {
+                for (var request : effect.requests()) {
+                    if (request.startsWith("api.")) {
+                        try {
+                            int version = Integer.parseUnsignedInt(request.substring(4));
+                            if (version > app.apiVersion() && version <= VK.getInstanceVersionSupported())
+                                app.apiVersion(version);
+                        } catch (NumberFormatException invalid) {
+                            LOG.warn("Invalid SDK API request {} from {}", request, report.provider);
+                        }
+                    } else if (available.contains(request)) enabled.add(request);
+                }
+            }
+        }
+    }
+
+    private static Map<String, VulkanFeature> features() {
+        // Use the individual 1.3 feature struct. A Vulkan13Features block
+        // would duplicate RenderPearl's dynamic rendering and sync2 structs.
+        var vk12 = VulkanFeatureSets.VK12_FEATURES_STRUCT;
+        return Map.of(
+                "vk10.shaderStorageImageWriteWithoutFormat", new VulkanFeature(
+                        VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageWriteWithoutFormat"),
+                "vk12.bufferDeviceAddress", new VulkanFeature(vk12, "bufferDeviceAddress"),
+                "vk12.scalarBlockLayout", new VulkanFeature(vk12, "scalarBlockLayout"),
+                "vk12.shaderInt8", new VulkanFeature(vk12, "shaderInt8"),
+                "vk13.shaderIntegerDotProduct", new VulkanFeature(
+                        new VulkanPNextStruct(VkPhysicalDeviceShaderIntegerDotProductFeatures.class), "shaderIntegerDotProduct"),
+                "ext.mutableDescriptorType", new VulkanFeature(
+                        new VulkanPNextStruct(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.class), "mutableDescriptorType"));
+    }
+
+    public static FeatureSet requestDevice(FeatureSet base, VkPhysicalDevice gpu, Set<String> instanceExtensions) {
+        if (PACKS.isEmpty()) return base;
+        var known = features();
+        FeatureSet enabled = base;
+        for (var report : inspect(gpu, null, instanceExtensions, null)) {
+            for (var effect : List.of(report.reconstruction, report.frameGeneration)) {
+                if (effect.state != Status.REQUESTED) continue;
+                var extensions = new HashSet<String>();
+                var bits = new HashSet<VulkanFeature>();
+                for (String name : effect.requests()) {
+                    var bit = known.get(name);
+                    if (bit != null) bits.add(bit);
+                    else extensions.add(name);
+                }
+                var group = new FeatureSet("Kavora Voxel " + report.provider, extensions, bits);
+                if (enabled.contains(group)) continue;
+                try {
+                    if (group.isSupported(gpu)) {
+                        enabled = enabled.composite(group);
+                        LOG.info("Enabling SDK {} requirements {}", report.provider, effect.requests());
+                    }
+                } catch (BackendCreationException | RuntimeException error) {
+                    LOG.warn("Skipping optional feature set {}", group.name(), error);
+                }
+            }
+        }
+        return enabled;
+    }
+
+    public static List<AddonSupport> discover(VulkanDevice backend, FeatureSet enabled) {
+        if (PACKS.isEmpty()) return List.of();
+        var names = new HashSet<>(enabled.extensions());
+        features().forEach((key, bit) -> { if (enabled.features().contains(bit)) names.add(key); });
+        var device = backend.vkDevice();
+        return inspect(device.getPhysicalDevice(), device, backend.instance().getEnabledExtensions(), names);
+    }
+
+    private static List<AddonSupport> inspect(VkPhysicalDevice gpu, VkDevice device,
+                                              Set<String> instanceExtensions, Set<String> deviceExtensions) {
+        int api = 0;
+        if (gpu != null) {
+            try (var stack = MemoryStack.stackPush()) {
+                var props = VkPhysicalDeviceProperties.malloc(stack);
+                VK10.vkGetPhysicalDeviceProperties(gpu, props);
+                api = Math.min(props.apiVersion(), gpu.getInstance().getCapabilities().apiVersion);
+            }
+        }
+        var host = new NativeProbe.Host(
+                gpu == null ? 0 : gpu.getInstance().address(), gpu == null ? 0 : gpu.address(),
+                device == null ? 0 : device.address(), device == null ? 0 : device.getCapabilities().vkGetDeviceProcAddr,
+                api, instanceExtensions, deviceExtensions);
+        var results = new ArrayList<AddonSupport>();
+        for (var pack : PACKS) {
+            AddonSupport report;
+            try (var scope = Arena.ofConfined()) {
+                var probe = new NativeProbe(scope, pack, host);
+                report = new AddonSupport(pack.name(), probe.inspect(1), probe.inspect(2));
+            } catch (IOException | RuntimeException | LinkageError error) {
+                var failure = new Result(Status.ERROR, error.toString());
+                report = new AddonSupport(pack.name(), failure, failure);
+                LOG.warn("Could not probe optional SDK {}", pack.name(), error);
+            }
+            if (device != null) LOG.info("SDK {} on {} | reconstruction {} | frame generation {}", pack.name(),
+                    NativePack.platform(), report.reconstruction, report.frameGeneration);
+            results.add(report);
+        }
+        return List.copyOf(results);
+    }
+}

@@ -80,6 +80,24 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 | `-Dvoxel.view=1` | 1 查看法线，2 查看材质分类，3 查看水面反射来源（绿为屏幕、橙为体素、紫为远景、蓝为天空），0 恢复正常 |
 | `-Dvoxel.profile=true` | 在支持时间戳的设备上将计时写入进程工作目录的 `voxel-gpu.csv`，覆盖同名文件 |
 
+## 渲染架构与可选 SDK 包
+
+游戏和 Sodium 仍负责原有的栅格化流程。RenderPearl 拥有 Vulkan 设备、提交队列、命令缓冲和交换链。每个逻辑设备各有一份 [DeviceProfile](src/main/java/dev/voxel/vk/DeviceProfile.java)，记录实际启用的特性、矩阵规格、缓冲区限制和扩展包查询结果。光追阴影和云推理分别判断可用性，分别回退到分页阴影和双流光照。
+
+- [ShaderSources](src/shaderShared/java/dev/voxel/vk/ShaderSources.java) 供离线编译和开发时重载共用。包含路径从 `voxel/` 算起。[运动重投影](src/main/resources/voxel/reconstruction/motion.glsl) 将几何、角色、水面和天空转换为去除抖动的当前帧到前一帧位移，单位是渲染像素。TAA 负责历史拒绝和滤波。
+- [AddonSupport](src/main/java/dev/voxel/addon/AddonSupport.java) 在创建实例前收集 API 版本和实例扩展，选定物理设备后逐项合并可用的功能组，最后用逻辑设备实际启用的集合复核。SDK 不参与显卡选择。
+- [NativeProbe](src/main/java/dev/voxel/addon/NativeProbe.java) 用 Java 25 FFM 调用[版本化 C 接口](native/probe.hpp)。每次查询结束就释放库和临时内存。SDK 特有的头文件、结构体和错误码留在各自的 C++ 适配库中。
+
+**当前附加包用于能力探测。** 把需要的包放入开发实例的 `mods/`，重启后在日志中查找 `SDK`。重建与帧生成分别报告。`FOUND` 只表示 SDK 查询通过或枚举到了实现。实际画面仍由内置 TAA 重建，游戏仍然逐帧呈现。目前没有调用厂商超分、插帧或低延迟接口。后续重建应在 HDR 后处理前替换 TAA。帧生成还需要单独处理无 HUD 画面、提交同步、呈现节奏和交换链重建。
+
+主包构建不需要任何厂商 SDK。可选包目前只打包 Windows x86-64，匹配 JVM 的平台和指令集架构。其他平台缺少匹配二进制时跳过该包。客户端只读取已安装的 Fabric 模组，校验后解包到实例内的 `.kavora-voxel/native/`。包内哈希用于发现损坏，请仅安装来源可信的包。
+
+在 Windows 上用 Python 3.11+、CMake 3.24+ 和对应版本的 Visual Studio C++ x64 工具链单独构建。先查阅 [NVIDIA](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)、[AMD](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/docs/license.md) 和 [Intel](https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt) 的 SDK 条款。下例按[版本和 SHA-256 清单](native/sdk.lock.json)下载构建输入至 `.dev/sdk/`，可只指定其中一家。后续离线构建省略 `--fetch`，也可以用 `--sdk` 指定已有目录。输出位于 `build/addons/`。
+
+```powershell
+python tools/addons.py --fetch dlss fsr xess
+```
+
 ## 构建与实机场景
 
 在项目根目录用 PowerShell 运行。脚本优先使用可选的 `.dev/jdk-25`，也可将 `JAVA_HOME` 指向 JDK 25。脚本将 Gradle 用户缓存和临时文件放在 `.dev/`。首次构建需联网下载依赖，构建会通过游戏自带的 shaderc 编译并打包 SPIR-V，无需另装 Vulkan SDK。
@@ -109,4 +127,4 @@ python tools/profile.py run/voxel-gpu.csv
 
 画质面板沿用 Kavora 中适配 Minecraft 26.3 的 Iris 控件和纹理。相关文件遵循 LGPL-3.0-only，见[来源、变更和许可说明](src/main/resources/META-INF/licenses/iris/NOTICE.txt)。构建和运行均无需安装 Iris。
 
-[场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/main/java/dev/voxel/vk/Pass.java)可供复现和排查。
+[场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/shaderShared/java/dev/voxel/vk/Pass.java)可供复现和排查。

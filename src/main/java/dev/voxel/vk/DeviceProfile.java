@@ -7,10 +7,12 @@ import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
+import dev.voxel.addon.AddonSupport;
 import dev.voxel.mixin.DeviceAccess;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
+import java.util.List;
 import java.util.Set;
 
 import static dev.voxel.KavoraVoxel.LOG;
@@ -34,10 +36,12 @@ public final class DeviceProfile {
                     new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery")));
 
     final VulkanDevice backend;
-    final long storageRange, allocationLimit;
+    record RayLimits(int scratchAlignment, long instances, long primitives) {}
+    final long storageRange, storageAlignment, allocationLimit;
+    final RayLimits rayLimits;
     final int pushDescriptors;
     final CloudMatrix matrix;
-    private final boolean rayQueries;
+    public final List<AddonSupport> addons;
     private volatile Throwable rayFailure, cloudFailure;
 
     public DeviceProfile(VulkanDevice backend, FeatureSet enabled) {
@@ -45,19 +49,25 @@ public final class DeviceProfile {
         VkDevice device = backend.vkDevice();
         var gpu = device.getPhysicalDevice();
         allocationLimit = backend.getDeviceInfo().limits().maxMemoryAllocationSize();
+        boolean rayQueries = enabled.contains(RAYS) && addressable(device);
         try (var stack = MemoryStack.stackPush()) {
             var push = VkPhysicalDevicePushDescriptorPropertiesKHR.calloc(stack).sType$Default();
+            var as = rayQueries ? VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack).sType$Default() : null;
+            if (as != null) push.pNext(as.address());
             var props = VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(push.address());
             vkGetPhysicalDeviceProperties2(gpu, props);
             storageRange = Integer.toUnsignedLong(props.properties().limits().maxStorageBufferRange());
+            storageAlignment = props.properties().limits().minStorageBufferOffsetAlignment();
             pushDescriptors = push.maxPushDescriptors();
+            rayLimits = as == null ? null : new RayLimits(as.minAccelerationStructureScratchOffsetAlignment(),
+                    as.maxInstanceCount(), as.maxPrimitiveCount());
         }
-        rayQueries = enabled.contains(RAYS) && addressable(device);
         matrix = enabled.contains(CLOUDS) ? CloudMatrix.query(gpu) : null;
         LOG.info("Device {} | SSBO range {} MiB | max allocation {} | push descriptors {} | ray queries {} | cloud matrix {}",
                 backend.getDeviceInfo().name(), storageRange >> 20,
-                allocationLimit == Long.MAX_VALUE ? ">= Long.MAX_VALUE" : (allocationLimit >> 20) + " MiB",
+                allocationLimit == Long.MAX_VALUE ? "outside signed range" : (allocationLimit >> 20) + " MiB",
                 pushDescriptors, rayQueries, matrix);
+        addons = AddonSupport.discover(backend, enabled);
     }
 
     // VMA is created before the RenderPearl device object exists.
@@ -77,7 +87,7 @@ public final class DeviceProfile {
         return current != null && current.rays();
     }
 
-    boolean rays() { return rayQueries && rayFailure == null; }
+    boolean rays() { return rayLimits != null && rayFailure == null; }
     public boolean clouds() { return matrix != null && cloudFailure == null; }
 
     void disableRays(Throwable reason) {

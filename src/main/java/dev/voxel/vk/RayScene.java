@@ -33,7 +33,7 @@ final class RayScene implements AutoCloseable {
     RayScene(DeviceProfile profile, VulkanCommandEncoder encoder) {
         this.profile = profile;
         var backend = profile.backend;
-        memory = new RayMemory(backend, encoder);
+        memory = new RayMemory(profile, encoder);
         shadows = new RayHistory(backend, encoder);
     }
 

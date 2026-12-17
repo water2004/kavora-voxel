@@ -23,19 +23,15 @@ final class RayMemory {
     private final int alignment;
     long live;
 
-    RayMemory(VulkanDevice backend, VulkanCommandEncoder encoder) {
-        this.backend = backend;
+    RayMemory(DeviceProfile profile, VulkanCommandEncoder encoder) {
+        this.backend = profile.backend;
         this.device = backend.vkDevice();
         this.encoder = encoder;
-        try (var s = MemoryStack.stackPush()) {
-            var as = VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(s).sType$Default();
-            var props = VkPhysicalDeviceProperties2.calloc(s).sType$Default().pNext(as.address());
-            vkGetPhysicalDeviceProperties2(device.getPhysicalDevice(), props);
-            maxTableBytes = Integer.toUnsignedLong(props.properties().limits().maxStorageBufferRange());
-            alignment = as.minAccelerationStructureScratchOffsetAlignment();
-            maxInstances = Math.min(1L << 24, as.maxInstanceCount());
-            maxPrimitives = as.maxPrimitiveCount();
-        }
+        maxTableBytes = profile.storageRange;
+        alignment = profile.rayLimits.scratchAlignment();
+        // VkAccelerationStructureInstanceKHR has a 24-bit custom index.
+        maxInstances = Math.min(1L << 24, profile.rayLimits.instances());
+        maxPrimitives = profile.rayLimits.primitives();
     }
 
     final long maxInstances, maxPrimitives, maxTableBytes;
