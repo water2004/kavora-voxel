@@ -1,0 +1,19 @@
+#include "api/actors.glsl"
+#include "actor_tree.glsl"
+
+// One workgroup reduces a level at a time, including incomplete last
+// levels. Always publish the current count, even if every model vanished.
+void main() {
+    uint lane=gl_LocalInvocationIndex;
+    uint leaves=(actorCounts.z+PACKET-1u)/PACKET;
+    if (lane==0u) actors.summary=uvec4(leaves,actorCounts.xyz);
+    if (leaves<2u) return;
+    for (uint start=1u<<findMSB(leaves-1u);start>0u;start>>=1u) {
+        for (uint i=start+lane;i<min(start*2u,leaves);i+=64u) {
+            ActorBounds a=actors.nodes[i*2u],b=actors.nodes[i*2u+1u];
+            actors.nodes[i]=ActorBounds(min(a.lo,b.lo),0u,max(a.hi,b.hi),0u);
+        }
+        memoryBarrierBuffer();
+        barrier();
+    }
+}

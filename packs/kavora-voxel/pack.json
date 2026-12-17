@@ -22,6 +22,7 @@
     {"match":["#minecraft:is_forest","#minecraft:is_taiga"],"value":5},
     {"match":["#minecraft:is_ocean"],"value":6}
   ],
+  "actorRadius": 24,
   "scene": "graph/scene.json",
   "blockMaterials": "graph/materials.json",
   "replaceWeather": true,

@@ -1,3 +1,4 @@
+#include "actor_trace.glsl"
 #ifdef RAY_SHADOWS
 #include "ray_sun.glsl"
 #endif
@@ -51,6 +52,7 @@ vec3 movingLight(vec3 p,vec3 n,bool probe,Highlight h,inout vec3 specular,inout 
         if (factor<=0.) continue;
         vec4 power=movingRecord(at+4);
         vec3 trans=probe ? movingTransmittance(p,delta,false) : movingVisibility(p,delta,d,power.w);
+        if (any(greaterThan(trans,vec3(0.)))) trans*=actorLight(p,delta,d,power.w,true);
         vec3 source=power.rgb*intensity*trans;
         sum+=source*factor;
         if (probe) first+=d*(luminance(source)*factor);

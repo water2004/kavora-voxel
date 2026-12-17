@@ -1,4 +1,6 @@
 [
+  {"name": "actor_leaves", "shader": "scene/actor_leaves.comp", "groups": ["actorTriangles/512"], "defines": ["BUILD_ACTORS"]},
+  {"name": "actor_tree", "shader": "scene/actor_tree.comp", "groups": ["1"], "defines": ["BUILD_ACTORS"]},
   {"name": "models", "shader": "scene/models.comp", "groups": ["stateCount/64"], "defines": ["BUILD_MODELS"], "changes": ["worldGeneration","stateCount"]},
   {"name": "index", "shader": "scene/index.comp", "groups": ["changedSections"], "defines": ["BUILD_INDEX"]},
   {"name": "region", "shader": "scene/region.comp", "groups": ["regionChanges"], "defines": ["BUILD_REGION"]},

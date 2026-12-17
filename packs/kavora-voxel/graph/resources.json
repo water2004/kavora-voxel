@@ -26,6 +26,7 @@
     "labTranslucent": {"source":"attachment.mappedGlass","binding":89},
     "acceleration": {"source":"ray.scene","binding":98},
     "geometry": {"source":"ray.sections","binding":99},
+    "actors": {"source":"scene.actors","binding":133},
     "lights": {"source":"scene.lights","binding":108},
     "hdr": {"source":"present.hdr","binding":109},
     "frameDepth": {"source":"present.depth","binding":110},
@@ -84,6 +85,8 @@
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
+    {"binding": 134, "bytes": "16+64*max(1,ceil(actorTriangles/8))"},
+    {"binding": 135, "bytes": "48*max(1,actorTriangles)"},
     {"binding": 132, "bytes": "regionPages*(64*8+16)"},
     {"binding": 128, "bytes": "stateCount*96"},
     {"binding": 129, "bytes": "max(1,floor(geometryWords/32))*4"},

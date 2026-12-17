@@ -1,0 +1,43 @@
+#include "api/actors.glsl"
+#include "actor_tree.glsl"
+
+// The pack chooses a geometric approximation for local occluders. Keep
+// cutout silhouettes and skip overlays, blended media and degenerate faces.
+bool occluder(ActorDraw d) {
+    return actorFeature(d)!=FEATURE_BATCH && (d.flags&(DRAW_OUTLINE|DRAW_BLEND))==0u;
+}
+
+uint containingDraw(uint base) {
+    uint lo=0u,hi=actorCounts.x;
+    while (lo+1u<hi) {
+        uint mid=(lo+hi)/2u;
+        if (actorDraw(mid).firstTriangle<=base) lo=mid;
+        else hi=mid;
+    }
+    return lo;
+}
+
+void main() {
+    uint group=gl_WorkGroupID.x*64u+gl_LocalInvocationIndex;
+    uint base=group*PACKET;
+    if (base>=actorCounts.z) return;
+    uint draw=containingDraw(base);
+    ActorDraw d=actorDraw(draw);
+    uint count=0u;
+    vec3 lo=vec3(1e30),hi=-lo;
+    for (uint i=base;i<min(base+PACKET,actorCounts.z);i++) {
+        if (i>=d.firstTriangle+triangleCount(d)) d=actorDraw(++draw);
+        if (!occluder(d)) continue;
+        uvec3 index=triangleVertices(d,i-d.firstTriangle);
+        ActorVertex a=actorVertex(index.x),b=actorVertex(index.y),c=actorVertex(index.z);
+        if (max(a.color.a,max(b.color.a,c.color.a))<=0.) continue;
+        vec3 ab=b.position-a.position,ac=c.position-a.position;
+        vec3 n=cross(ab,ac);
+        if (!(dot(n,n)>0.) || any(isinf(n))) continue;
+        lo=min(lo,min(a.position,min(b.position,c.position)));
+        hi=max(hi,max(a.position,max(b.position,c.position)));
+        dynamicMesh.faces[base+count++]=ActorTriangle(a.position,draw,ab,i-d.firstTriangle,ac,d.item);
+    }
+    uint leaves=(actorCounts.z+PACKET-1u)/PACKET;
+    actors.nodes[leaves+group]=ActorBounds(lo-.0001,base,hi+.0001,base+count);
+}

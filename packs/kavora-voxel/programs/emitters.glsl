@@ -150,6 +150,7 @@ vec3 lampRays(vec3 p,vec3 n,int tile,Highlight h,out vec3 specular) {
         if (factor<=.001) continue;
         vec3 trans = (status.x&(1u<<i))!=0u ? vec3(1.) :
             lampVisibility(p,delta,d,cell,worldKind(emitter),(cubeMask&(1u<<i))!=0u);
+        if (any(greaterThan(trans,vec3(0.)))) trans*=actorLight(p,delta,d,emitterRadius(worldKind(emitter)),false);
         vec3 source = trans*worldTint(emitter)*intensity;
         sum += source*factor;
         if (h.alpha2>0.) {
