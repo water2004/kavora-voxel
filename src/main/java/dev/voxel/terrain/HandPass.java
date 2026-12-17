@@ -35,8 +35,9 @@ public final class HandPass {
         try {
             features.run();
         } finally {
+            // The same prepared hand draws can target both frame images.
+            // begin() retires this frame's uniforms.
             rendering = null;
-            uniforms = null;
         }
     }
 

@@ -2,7 +2,6 @@
   "key.category.kavora-voxel.rendering": "Kavora Voxel",
   "kv.stage.reconstruction": "初始化超分辨率与帧生成",
   "kv.stage.inputs": "重建输入",
-  "kv.stage.ui_compose": "界面合成",
   "kv.page.reconstruction": "超分辨率与帧生成",
   "kv.option.upscaler": "超分辨率",
   "kv.option.upscaler.tip": "使用已安装且当前设备支持的附加包重建世界画面，替代内置时域抗锯齿。手部和界面保持原生分辨率。",

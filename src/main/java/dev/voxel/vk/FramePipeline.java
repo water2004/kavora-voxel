@@ -28,7 +28,7 @@ import static org.lwjgl.vulkan.VK12.*;
  * All GPU work uses the game's queue. Retire the SDKs with the images they used. */
 public final class FramePipeline implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
-    static final int BINDINGS = 118;
+    static final int BINDINGS = 114;
     private Plan plan, wanted;
     private CompletableFuture<FrameEffects> pending;
     private final DeviceProfile profile;
@@ -39,7 +39,7 @@ public final class FramePipeline implements AutoCloseable {
     private RenderTarget main;
     private TextureTarget reduced, middle, deferred;
     private boolean queued, due;
-    private StorageImage hdr, depth, motion, mask, resolved, display, clean, overlayBase, generated, composed;
+    private StorageImage hdr, depth, motion, mask, resolved, display, clean, generated;
     private NativeEffect sr, fg;
     private GpuFence generationFence;
     private boolean initialized, inWorld, inputsReady, middleReady, consecutive, failed;
@@ -160,11 +160,9 @@ public final class FramePipeline implements AutoCloseable {
                 // FFX writes float3. Its Vulkan storage image needs three channels.
                 int format = plan.interpolation() == 2 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
                 clean = allocate(plan.width(),plan.height(),format);
-                overlayBase = plan.interpolation() == 2 ? allocate(plan.width(),plan.height(),VK_FORMAT_R8G8B8A8_UNORM) : clean;
                 generated = allocate(plan.width(),plan.height(),format);
-                composed = allocate(plan.width(),plan.height(),VK_FORMAT_R8G8B8A8_UNORM);
                 deferred = new TextureTarget("Real frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
-                middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
+                middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
             }
             for (var img : images) img.initialize(cmd,s,false);
             initialized = true;
@@ -272,8 +270,6 @@ public final class FramePipeline implements AutoCloseable {
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             VulkanCommandEncoder.memoryBarrier(cmd,s);
             blit(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),clean.image(),plan.width(),plan.height(),false);
-            if (overlayBase != clean)
-                blit(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),overlayBase.image(),plan.width(),plan.height(),false);
             boolean reset = camera.reset || !consecutive;
             // FFX recycles its private image views at the next dispatch.
             // Wait only for the last use of those views. The early world
@@ -287,32 +283,28 @@ public final class FramePipeline implements AutoCloseable {
             if (plan.interpolation() == 2) generationFence = encoder.createFence();
             if (!consecutive) fg = null;
             middleReady = consecutive && !reset;
+            if (middleReady) {
+                // Flip the SDK output once. Overlay draws use the same viewport,
+                // destination blending and depth rules as the real image.
+                blit(cmd,s,generated.image(),((VulkanGpuTexture)middle.getColorTexture()).vkImage(),
+                        plan.width(),plan.height(),false);
+                VulkanCommandEncoder.memoryBarrier(cmd,s);
+            }
             check(vkEndCommandBuffer(cmd),"generate frame");
             encoder.execute(cmd);
+            if (middleReady) com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
+                    .clearDepthTexture(middle.getDepthTexture(),0.0);
         }
     }
 
-    GpuTextureView compose(ComputeKernels kernels, long sampler, GpuTextureView original) {
+    public RenderTarget overlayTarget() { return middleReady ? middle : null; }
+
+    GpuTextureView compose(GpuTextureView original) {
         if (!middleReady) return original;
         middleReady = false;
-        try (var s = MemoryStack.stackPush()) {
-            var cmd = encoder.allocateAndBeginTransientCommandBuffer();
-            VulkanCommandEncoder.memoryBarrier(cmd,s);
-            var sets = kernels.descriptors(s,BINDINGS);
-            image(s,sets.get(114),((VulkanGpuTextureView)original).vkImageView(),sampler);
-            image(s,sets.get(115),overlayBase.view(),sampler);
-            image(s,sets.get(116),generated.view(),sampler);
-            image(s,sets.get(117),composed.view(),0);
-            kernels.run(cmd,Pass.UI_COMPOSE,sets,plan.width(),plan.height());
-            VulkanCommandEncoder.memoryBarrier(cmd,s);
-            copy(cmd,s,composed,middle);
-            VulkanCommandEncoder.memoryBarrier(cmd,s);
-            check(vkEndCommandBuffer(cmd),"compose generated frame");
-            encoder.execute(cmd);
-            deferred.copyColorFrom(main);
-            queued = true;
-            return middle.getColorTextureView();
-        }
+        deferred.copyColorFrom(main);
+        queued = true;
+        return middle.getColorTextureView();
     }
 
     @Override public void close() {

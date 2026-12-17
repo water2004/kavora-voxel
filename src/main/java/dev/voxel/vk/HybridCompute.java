@@ -153,7 +153,7 @@ public final class HybridCompute implements AutoCloseable {
 
     public GpuTextureView present(GpuTextureView original) {
         if (profile != null) profile.late(2);
-        var first = frames.compose(kernels,nearest.vkSampler(),original);
+        var first = frames.compose(original);
         if (profile != null) profile.late(3);
         return first;
     }

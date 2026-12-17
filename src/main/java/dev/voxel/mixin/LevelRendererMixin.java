@@ -3,6 +3,7 @@ package dev.voxel.mixin;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -32,6 +33,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelRenderer.class)
 abstract class LevelRendererMixin {
+    @WrapOperation(method = "blitEntityOutline",
+            at = @At(value = "INVOKE",target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitAndBlendToTexture(Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
+    private void voxel$outline(RenderTarget outline,
+            GpuTextureView colour,
+            GpuTextureView depth,
+            Operation<Void> draw) {
+        var extra = HybridRenderer.INSTANCE.overlayTarget();
+        if (extra != null) draw.call(outline,extra.getColorTextureView(),extra.getDepthTextureView());
+        draw.call(outline,colour,depth);
+    }
+
     @Shadow @Final private GameRenderer gameRenderer;
     @Shadow protected abstract void executeClassicTransparency(ChunkSectionsToRender chunks, PreparedFrame features, RenderPass pass);
 

@@ -2,7 +2,6 @@
   "key.category.kavora-voxel.rendering": "Kavora Voxel",
   "kv.stage.reconstruction": "Preparing upscaling and frame generation",
   "kv.stage.inputs": "Reconstruction inputs",
-  "kv.stage.ui_compose": "HUD composition",
   "kv.page.reconstruction": "Upscaling & Frame Generation",
   "kv.option.upscaler": "Upscaling",
   "kv.option.upscaler.tip": "Reconstruct the world in place of built-in TAA. Requires a compatible add-on. Hands and UI stay at native resolution.",

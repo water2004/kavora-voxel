@@ -201,6 +201,10 @@ public final class HybridRenderer {
         return compute == null ? target : compute.frames.target(target);
     }
 
+    public RenderTarget overlayTarget() {
+        return compute == null ? null : compute.frames.overlayTarget();
+    }
+
     public void generate() {
         if (compute != null) compute.generate();
     }

@@ -88,7 +88,8 @@ public final class Capture {
                 || mc.gui.overlay() != null) return;
         if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         Scene scene = scenes[index];
-        if (mc.gui.hud.isHidden() == scene.held()) mc.gui.hud.toggle();
+        boolean showHud = scene.held() || Boolean.getBoolean("voxel.captureHud");
+        if (mc.gui.hud.isHidden() == showHud) mc.gui.hud.toggle();
         var camera = switch (scene) {
             case HAND_THIRD, HAND_BACK -> net.minecraft.client.CameraType.THIRD_PERSON_BACK;
             case HAND_FRONT -> net.minecraft.client.CameraType.THIRD_PERSON_FRONT;
