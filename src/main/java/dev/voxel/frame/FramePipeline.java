@@ -53,6 +53,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     private final FrameCamera camera = new FrameCamera();
+    private final Foreground foreground = new Foreground();
     private final ArrayList<StorageImage> images = new ArrayList<>();
     private RenderTarget main;
     private TextureTarget reduced, middle, deferred;
@@ -94,6 +95,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     boolean interpolating() { return fg != null; }
 
     void startFrame() {
+        foreground.reset();
         due = queued;
         queued = false;
         previousRendered = rendered;
@@ -362,7 +364,18 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         }
     }
 
-    RenderTarget overlayTarget() { return middleReady ? middle : null; }
+    GpuTextureView foregroundTarget(GpuTextureView original) {
+        if (!middleReady || due || original != main.getColorTextureView()) return original;
+        // The previous real frame has already been presented. Its storage is
+        // free until compose() saves the completed frame for the next present.
+        return foreground.begin(deferred);
+    }
+
+    void finishForeground() { foreground.finish(main, middle); }
+
+    RenderTarget overlayTarget(GpuTextureView destination) {
+        return middleReady && destination == main.getColorTextureView() ? middle : null;
+    }
 
     GpuTextureView compose(GpuTextureView original) {
         if (!middleReady) return original;
@@ -390,6 +403,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         if (reduced != null) reduced.destroyBuffers();
         if (middle != null) middle.destroyBuffers();
         if (deferred != null) deferred.destroyBuffers();
+        foreground.reset();
         due = queued = false;
         for (var texture : images) encoder.queueForDestroy(() -> texture.destroy(device));
         images.clear();

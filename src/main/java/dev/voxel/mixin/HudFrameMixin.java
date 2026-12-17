@@ -19,7 +19,7 @@ abstract class HudFrameMixin {
             "Lnet/minecraft/client/gui/render/GuiRenderer;executeDrawRange(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;II)V"))
     private void voxel$drawHud(GuiRenderer gui, Supplier<String> label, RenderTarget target,
                                GpuBufferSlice transforms, int from, int to, Operation<Void> draw) {
-        var extra = SHADERS.overlayTarget();
+        var extra = SHADERS.overlayTarget(target.getColorTextureView());
         if (extra != null) {
             RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(extra.getDepthTexture(),0.0);
             draw.call(gui,label,extra,transforms,from,to);

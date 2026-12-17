@@ -46,7 +46,7 @@ public interface PackAdapter extends AutoCloseable {
     default void endFrame() {}
     @Override void close();
 
-    /** Optional GPU timestamp boundaries, including the overlay replay. */
+    /** Optional GPU timestamp boundaries, including foreground compositing. */
     enum Boundary { BEFORE_INTERPOLATION, AFTER_INTERPOLATION, BEFORE_PRESENT, AFTER_PRESENT }
     default void mark(Boundary boundary) {}
 }

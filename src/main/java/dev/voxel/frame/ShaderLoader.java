@@ -106,8 +106,16 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         pack.mark(Boundary.AFTER_INTERPOLATION);
     }
 
-    public RenderTarget overlayTarget() {
-        return frames == null ? null : frames.overlayTarget();
+    public GpuTextureView foregroundTarget(GpuTextureView original) {
+        return frames == null ? original : frames.foregroundTarget(original);
+    }
+
+    public void finishForeground() {
+        if (frames != null) frames.finishForeground();
+    }
+
+    public RenderTarget overlayTarget(GpuTextureView destination) {
+        return frames == null ? null : frames.overlayTarget(destination);
     }
 
     public GpuTextureView present(GpuTextureView original) {

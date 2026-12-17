@@ -14,14 +14,10 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.DebugCrosshairRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4f;
-import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.blaze3d.systems.RenderSystem;
-import java.util.Optional;
-import java.util.OptionalDouble;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
@@ -32,7 +28,7 @@ abstract class GameRendererMixin {
     }
 
     // Capture the mutable local before Sodium copies it. Minecraft subsequently appends bob and hurt.
-    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "org/joml/Matrix4f"))
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;"))
     private Matrix4f voxel$projection(Matrix4f matrix) {
         return SHADERS.beginWorld((GameRenderer)(Object)this, matrix);
     }
@@ -49,36 +45,23 @@ abstract class GameRendererMixin {
         ActorPass.INSTANCE.hands.draw(pass, () -> draw.call(pass, frame));
     }
 
-    @Inject(method = "renderItemInHand", at = @At(value = "INVOKE", target =
+    @ModifyArg(method = {"renderItemInHand", "render3dHud"}, index = 1, at = @At(value = "INVOKE", target =
             "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
-    private void voxel$handLayer(CallbackInfo ci, @Local FeatureRenderDispatcher.PreparedFrame frame) {
-        voxel$extraLayer(frame,true);
+    private GpuTextureView voxel$foreground(GpuTextureView original) {
+        return SHADERS.foregroundTarget(original);
     }
 
     @Inject(method = "render3dHud", at = @At(value = "INVOKE", target =
-            "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
-    private void voxel$screenLayer(CallbackInfo ci, @Local FeatureRenderDispatcher.PreparedFrame frame) {
-        voxel$extraLayer(frame,false);
-    }
-
-    @Unique
-    private static void voxel$extraLayer(FeatureRenderDispatcher.PreparedFrame frame, boolean hand) {
-        var target = SHADERS.overlayTarget();
-        if (target == null) return;
-        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Interpolated overlay",target.getColorTextureView(),Optional.empty(),
-                target.getDepthTextureView(),OptionalDouble.empty())) {
-            RenderSystem.bindDefaultUniforms(pass);
-            if (hand) ActorPass.INSTANCE.hands.draw(pass, () -> FeatureRenderDispatcher.renderAllFeatures(pass,frame));
-            else FeatureRenderDispatcher.renderAllFeatures(pass,frame);
-        }
+            "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderFog(Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;)V"))
+    private void voxel$compositeForeground(CallbackInfo ci) {
+        SHADERS.finishForeground();
     }
 
     @WrapOperation(method = "render3dHud", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/client/renderer/DebugCrosshairRenderer;render(Lnet/minecraft/client/renderer/state/level/CameraRenderState;ILcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
     private void voxel$debugCrosshair(DebugCrosshairRenderer renderer, CameraRenderState camera, int scale,
                                       GpuTextureView color, GpuTextureView depth, Operation<Void> draw) {
-        var extra = SHADERS.overlayTarget();
+        var extra = SHADERS.overlayTarget(color);
         if (extra != null) draw.call(renderer,camera,scale,extra.getColorTextureView(),extra.getDepthTextureView());
         draw.call(renderer,camera,scale,color,depth);
     }
