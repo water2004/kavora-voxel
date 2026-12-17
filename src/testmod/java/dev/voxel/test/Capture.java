@@ -22,6 +22,9 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Development-only automated capture for a dedicated Loom game directory. */
@@ -38,19 +41,32 @@ public final class Capture {
     private static Vec3 target;
     private static final boolean ANIMATE = Boolean.getBoolean("voxel.animate");
     private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
+    // Keep every simulation step, but allow motion profiling without PNG readbacks.
+    private static final boolean PROFILE_MOTION = Boolean.getBoolean("voxel.profileMotion");
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
     private static final String SHADERS = System.getProperty("voxel.shaderRoot");
     private static final Path REVIEW = Path.of("voxel-review.txt");
     private static boolean idle, reviewed;
     private static final AtomicInteger PENDING = new AtomicInteger();
+    // Vanilla sends one PNG compression task per frame to the unbounded
+    // I/O pool. Under sustained capture this can starve mesh workers.
+    // Apply backpressure to the producer instead of queuing native images.
+    private static final ThreadPoolExecutor PNG = new ThreadPoolExecutor(0,
+            Math.max(1,Runtime.getRuntime().availableProcessors()/4), 5, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), Thread.ofPlatform().daemon().name("Scene PNG-",0).factory(),
+            new ThreadPoolExecutor.CallerRunsPolicy());
+    private static volatile IOException writeFailure;
     private static Scene[] scenes;
     private static Path world;
     private static CompletableFuture<Void> preparing;
     private static boolean built;
     private static int index, stableFrames, readyTicks, motion;
     private static long lastStep;
+    private static int breakFrame = -1;
+    private static long breakStart;
 
     public static void tick(Minecraft mc) {
+        if (writeFailure!=null) throw new UncheckedIOException(writeFailure);
         if (MODE.isBlank() || !mc.isGameLoadFinished()) return;
         if (scenes == null) {
             if (mc.gui.overlay() != null || mc.level != null) return;
@@ -366,7 +382,6 @@ public final class Capture {
             return;
         }
 
-        System.setProperty("voxel.scene", "warmup");
         int duration = switch (scene) {
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
@@ -384,14 +399,39 @@ public final class Capture {
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
                 || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN || scene == Scene.STARCLOCK;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
-        PENDING.incrementAndGet();
         boolean sequence = duration > 1;
-        String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
-        if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = "middle_"+file;
-        Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
-            LOG.info("Voxel capture {}", result.getString());
-            PENDING.decrementAndGet();
-        });
+        if (motion==0) System.setProperty("voxel.scene", sequence && PROFILE_MOTION ? name+"_motion" : "warmup");
+        if (scene == Scene.TORCH_BREAK && breakFrame >= 0) {
+            var world = dev.voxel.terrain.SceneCapture.INSTANCE.localWorld();
+            if (world != null && world.presentedState(Scene.torch(breakFrame == 110)).isAir()) {
+                LOG.info("Torch mesh removed at frame {} after {} frames, {} ms, {} captures pending",
+                        motion, motion-breakFrame, (System.nanoTime()-breakStart)/1_000_000, PENDING.get());
+                breakFrame = -1;
+            }
+        }
+        if (!sequence || !PROFILE_MOTION) {
+            PENDING.incrementAndGet();
+            String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
+            if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = "middle_"+file;
+            if (sequence) {
+                Path path = mc.gameDirectory.toPath().resolve(Screenshot.SCREENSHOT_DIR).resolve(file);
+                Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> PNG.execute(() -> {
+                    try (image) {
+                        Files.createDirectories(path.getParent());
+                        image.writeToFile(path);
+                    } catch (IOException error) {
+                        writeFailure = error;
+                    } finally {
+                        PENDING.decrementAndGet();
+                    }
+                }));
+            } else {
+                Screenshot.grab(mc.gameDirectory, file, mc.gameRenderer.mainRenderTarget(), 1, result -> {
+                    LOG.info("Voxel capture {}", result.getString());
+                    PENDING.decrementAndGet();
+                });
+            }
+        }
         if (sequence && ++motion < duration) {
             if (ANIMATE) dev.voxel.KavoraVoxel.SHADERS.active().setCaptureOffset(scene.offset(motion));
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
@@ -415,6 +455,8 @@ public final class Capture {
                     var pos = Scene.torch(motion == 110);
                     if (mc.level.getBlockState(pos).isAir() || !mc.gameMode.startDestroyBlock(pos, Direction.NORTH)
                             || !mc.level.getBlockState(pos).isAir()) throw new IllegalStateException("Failed to break " + pos);
+                    breakFrame = motion;
+                    breakStart = System.nanoTime();
                     LOG.info("Predicted torch break at {} before frame {}", pos, motion);
                 }
             } else if (scene == Scene.SWITCH) {
@@ -449,6 +491,8 @@ public final class Capture {
             return;
         }
         if (ANIMATE) dev.voxel.KavoraVoxel.SHADERS.active().setCaptureOffset(0);
+        if (sequence && PROFILE_MOTION) System.setProperty("voxel.scene", "warmup");
+        breakFrame = -1;
         if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
         stableFrames = readyTicks = motion = 0;
