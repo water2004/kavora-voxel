@@ -1,3 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Iris contributors
+ * SPDX-License-Identifier: LGPL-3.0-only
+ * Adapted from ShaderPackOptionList for Kavora on 2026-12-17.
+ * See META-INF/licenses/iris/NOTICE.txt.
+ */
 package dev.voxel.shader.pack;
 
 import net.minecraft.client.Minecraft;
@@ -13,9 +19,9 @@ final class MenuGrid extends ContainerObjectSelectionList<MenuGrid.Row> {
     private int cell;
     private Row last;
 
-    MenuGrid(Minecraft client,int width,int top,int bottom,int columns) {
-        super(client,width,Math.max(1,bottom-top),top,24);
-        span=Math.min(404,width-32);
+    MenuGrid(Minecraft client,int width,int top,int bottom,int columns,boolean packs) {
+        super(client,width,Math.max(1,bottom-top),top,packs?20:24);
+        span=packs ? Math.min(308,width-50) : Math.min(404,width-32);
         this.columns=Math.min(columns,Math.max(1,span/100));
     }
 
@@ -33,11 +39,9 @@ final class MenuGrid extends ContainerObjectSelectionList<MenuGrid.Row> {
         cell=(cell+1)%columns;
     }
 
-    void revealLast() { centerScrollOn(last); }
+    void reveal(int index) { centerScrollOn(children().get(index)); }
 
     @Override public int getRowWidth() { return span; }
-    @Override protected void extractListBackground(GuiGraphicsExtractor gui) {}
-    @Override protected void extractListSeparators(GuiGraphicsExtractor gui) {}
 
     static final class Row extends ContainerObjectSelectionList.Entry<Row> {
         final List<AbstractWidget> widgets=new ArrayList<>();

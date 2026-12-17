@@ -95,6 +95,17 @@ public final class PackRenderer implements PackAdapter {
     @Override public void openOptions(Screen parent) {
         Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this));
     }
+    public void reload() {
+        if (catalog.selected==null) { openOptions(null); return; }
+        var candidate=new PackRenderer(catalog.selected);
+        if (!candidate.installed()) {
+            candidate.close();
+            var player=Minecraft.getInstance().player;
+            if (player!=null) player.sendSystemMessage(Component.translatable("kv.packs.invalid"));
+            return;
+        }
+        dev.voxel.ShaderLoadingScreen.prepareReplacement(null,candidate,()->dev.voxel.KavoraVoxel.SHADERS.replace(candidate));
+    }
     @Override public Component stage(String key) {
         if (catalog.controls==null || key.equals("reconstruction"))
             return Component.translatableWithFallback("kv.stage."+key,key);

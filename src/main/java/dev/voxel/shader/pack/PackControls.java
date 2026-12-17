@@ -57,11 +57,14 @@ final class PackControls {
         return Component.literal(language.getOrDefault(key,fallback));
     }
 
-    Component preset(ShaderSettings draft) {
-        for(var p:spec.controls.presets)
+    int presetIndex(ShaderSettings draft) {
+        var presets=spec.controls.presets;
+        for (int i=0;i<presets.length;i++) {
+            var p=presets[i];
             if (p.values().entrySet().stream().allMatch(e -> draft.get(options.get(e.getKey()))==e.getValue()))
-                return text(p.name(),p.name());
-        return Component.translatable("kv.custom");
+                return i;
+        }
+        return -1;
     }
     void preview(ShaderSettings next) {
         current=next;

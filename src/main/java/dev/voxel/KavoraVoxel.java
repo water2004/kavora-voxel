@@ -52,13 +52,19 @@ public final class KavoraVoxel implements ClientModInitializer {
         });
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(ID, "rendering"));
         var toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_F8, category));
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category));
         var options = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.packs",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_O, category));
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_I, category));
+        var reload = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.reload",
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_R, category));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.gui.screen() instanceof ShaderLoadingScreen loading) loading.finishAtTickEnd();
             while (options.consumeClick()) {
                 if (client.level!=null && client.gui.screen()==null) openShaderOptions(null);
+            }
+            while (reload.consumeClick()) {
+                if (client.level!=null && client.gui.screen()==null && VideoSettings.current().on(VideoOption.ENABLED))
+                    SHADERS.active().reload();
             }
             while (toggle.consumeClick()) {
                 if (client.level == null || client.gui.screen() != null) continue;

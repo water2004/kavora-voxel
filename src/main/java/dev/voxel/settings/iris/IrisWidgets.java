@@ -20,6 +20,21 @@ public final class IrisWidgets {
 
     private IrisWidgets() {}
 
+    /** GuiUtil.Icon and ShaderPackScreen use the same 256px widget sheet. */
+    public enum Icon {
+        IMPORT(22,8,29,8,7,8), EXPORT(22,0,29,0,7,8), REFRESH(12,0,12,0,10,10),
+        HIDE(0,146,0,166,20,20), SHOW(20,146,20,166,20,20);
+        private final int u,v,hoverU,hoverV,w,h;
+        Icon(int u,int v,int hoverU,int hoverV,int w,int h) {
+            this.u=u; this.v=v; this.hoverU=hoverU; this.hoverV=hoverV; this.w=w; this.h=h;
+        }
+        public void draw(GuiGraphicsExtractor gui,int x,int y,boolean hover) {
+            if (w<20) drawButton(gui,x,y,20,20,hover,false);
+            gui.blit(RenderPipelines.GUI_TEXTURED,IRIS_WIDGETS_TEX,x+(20-w)/2,y+(20-h)/2,
+                    hover?hoverU:u,hover?hoverV:v,w,h,256,256);
+        }
+    }
+
     public static void drawButton(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height, boolean hovered, boolean disabled) {
         // Create variables for half of the width and height.
         // Will not be exact when width and height are odd, but

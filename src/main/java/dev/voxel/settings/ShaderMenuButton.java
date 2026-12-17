@@ -17,18 +17,32 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /** Compact folder and action buttons for the shader menu. */
-public final class ShaderMenuButton extends AbstractWidget {
+public class ShaderMenuButton extends AbstractWidget {
     private final boolean folder;
     private final Runnable action;
+    private final IrisWidgets.Icon icon;
 
     public ShaderMenuButton(int x, int y, int width, Component label, boolean folder, Runnable action) {
         super(x, y, width, 20, label);
         this.folder = folder;
         this.action = action;
+        this.icon = null;
+    }
+
+    public ShaderMenuButton(int x,int y,Component label,IrisWidgets.Icon icon,Runnable action) {
+        super(x,y,20,20,label);
+        this.folder=false;
+        this.action=action;
+        this.icon=icon;
+        setTooltip(net.minecraft.client.gui.components.Tooltip.create(label));
     }
 
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTick) {
+        if (icon!=null) {
+            icon.draw(gui,getX(),getY(),active && isHoveredOrFocused());
+            return;
+        }
         IrisWidgets.drawButton(gui, getX(), getY(), width, height, active && isHoveredOrFocused(), !active);
         var font = Minecraft.getInstance().font;
         String label = getMessage().getString();

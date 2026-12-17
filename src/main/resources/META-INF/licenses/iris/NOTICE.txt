@@ -21,6 +21,15 @@ Modified 2026-12-15 for Kavora Voxel:
 - assets/kavora-voxel/textures/gui/iris_widgets.png is the unchanged Iris
   assets/iris/textures/gui/widgets.png supplied with Kavora.
 
+Additional modifications on 2026-12-17 for Kavora Voxel, based on Iris 26.3
+revision 671a5c87747d33983d7ed659461a64f46dfcb1f0:
+- PackScreen adapts ShaderPackSelectionList row rendering and directory
+  watching to Kavora file identities and asynchronous pack replacement.
+- MenuGrid and SettingsScreen adapt ShaderPackOptionList navigation, the
+  header and ProfileElementWidget controls to the Kavora menu schema.
+- IrisWidgets and ShaderMenuButton use GuiUtil.Icon and the show/hide
+  button regions of the existing Iris widget texture.
+
 The above components remain under LGPL-3.0-only. Corresponding Java sources
 are included in the accompanying sources JAR and source tree. See README.md
 for build instructions. You may replace or modify these components and

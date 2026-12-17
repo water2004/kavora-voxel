@@ -9,12 +9,15 @@ package dev.voxel.shader.pack;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voxel.settings.ShaderMenuButton;
+import dev.voxel.settings.iris.IrisWidgets;
 import dev.voxel.vk.PackSpec;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
@@ -39,8 +42,10 @@ final class SettingsScreen extends Screen {
     private MenuGrid grid;
     private ShaderOption editing;
     private EditBox entry;
-    private ShaderMenuButton apply;
-    private boolean presets,hidden,dialog,error;
+    private ShaderMenuButton apply,reset;
+    private boolean hidden,dialog,error;
+    private int presetIndex;
+    private Component presetName;
     private String status;
 
     SettingsScreen(PackScreen list,PackControls model) {
@@ -62,30 +67,31 @@ final class SettingsScreen extends Screen {
         int left=center-span/2, right=left+span;
         if (editing!=null) { buildEditor(); return; }
         if (minecraft.level!=null) {
-            button(width-72,6,66,Component.translatable(hidden?"kv.show":"kv.preview"),this::hideUi);
+            addRenderableWidget(new ShaderMenuButton(width-25,4,Component.translatable(hidden?"kv.show":"kv.preview"),
+                    hidden?IrisWidgets.Icon.SHOW:IrisWidgets.Icon.HIDE,this::hideUi));
         }
         if (hidden) return;
-        button(left,27,54,CommonComponents.GUI_BACK,this::onClose);
-        if (!presets) {
-            button(right-54,27,54,Component.translatable("kv.reset"),this::reset)
-                    .setTooltip(Tooltip.create(Component.translatable(history.isEmpty()?"kv.reset.all":"kv.reset.page")));
-        }
-        var menu=model.spec.controls.pages.get(page);
-        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-71,menu.columns()));
-        if (presets) {
-            for (var preset:model.spec.controls.presets) {
-                grid.addCell(new ShaderMenuButton(0,0,1,model.text(preset.name(),preset.name()),false,()->{
-                    change(list.draft.with(preset.values()));
-                    onClose();
-                }));
+        if (!history.isEmpty()) button(left,25,54,CommonComponents.GUI_BACK,this::onClose);
+        addRenderableWidget(new ShaderMenuButton(right-92,25,Component.translatable("kv.import"),
+                IrisWidgets.Icon.IMPORT,()->choose(false)));
+        addRenderableWidget(new ShaderMenuButton(right-70,25,Component.translatable("kv.export"),
+                IrisWidgets.Icon.EXPORT,()->choose(true)));
+        reset=button(right-48,25,48,Component.translatable("kv.reset"),()->{
+            if (minecraft.hasShiftDown()) {
+                change(ShaderSettings.defaults(model));
+                rebuildPage();
             }
-        } else for (var item:menu.items()) addItem(item);
+        });
+        reset.setTooltip(Tooltip.create(Component.translatable("kv.reset.all")));
+        var menu=model.spec.controls.pages.get(page);
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-71,menu.columns(),false));
+        for (var item:menu.items()) addItem(item);
         grid.setScrollAmount(scroll);
 
         int w=Math.min(100,(width-16)/3);
-        button(center-w/2-w-4,height-53,w,Component.translatable("kv.import"),()->choose(false));
-        button(center-w/2,height-53,w,Component.translatable("kv.export"),()->choose(true));
-        button(center-w/2+w+4,height-53,w,Component.translatable("kv.packs"),this::showList);
+        int half=Math.min(152,(width-16)/2);
+        button(center-half-2,height-53,half,Component.translatable("kv.packs.folder"),PackScreen::openFolder);
+        button(center+2,height-53,half,Component.translatable("kv.packs"),this::showList);
         button(center-w/2-w-4,height-28,w,CommonComponents.GUI_CANCEL,list::exit);
         apply=button(center-w/2,height-28,w,Component.translatable("kv.apply"),this::apply);
         button(center-w/2+w+4,height-28,w,CommonComponents.GUI_DONE,()->{ if (apply()) list.exit(); });
@@ -96,10 +102,7 @@ final class SettingsScreen extends Screen {
         if (item.page()!=null) {
             grid.addCell(new ShaderMenuButton(0,0,1,pageTitle(item.page()),true,()->navigate(item.page())));
         } else if (item.presets()) {
-            var label=Component.translatable("kv.value",Component.translatable("kv.preset"),model.preset(list.draft));
-            var button=new ShaderMenuButton(0,0,1,label,true,()->navigate(null));
-            button.setTooltip(Tooltip.create(model.text("kv.preset.tip","")));
-            grid.addCell(button);
+            grid.addCell(new ProfileButton());
         } else if (item.option()!=null) {
             var widget=new ShaderOptionWidget(this,model.options.get(item.option()),0,0,1);
             grid.addCell(widget);
@@ -114,21 +117,40 @@ final class SettingsScreen extends Screen {
     private void navigate(String next) {
         history.push(new Location(page,grid.scrollAmount()));
         scroll=0;
-        presets=next==null;
-        if (!presets) page=next;
+        page=next;
         rebuildWidgets();
     }
 
-    private void reset() {
-        var reset=list.draft;
-        if (history.isEmpty()) reset=ShaderSettings.defaults(model);
-        else for (var item:model.spec.controls.pages.get(page).items()) {
-            if (item.option()==null) continue;
-            var option=model.options.get(item.option());
-            reset=reset.with(option,option.initial);
+    private final class ProfileButton extends ShaderMenuButton {
+        ProfileButton() {
+            super(0,0,1,Component.translatable("kv.preset"),false,()->cycle(1));
+            setTooltip(Tooltip.create(model.text("kv.preset.tip","")));
         }
-        change(reset);
-        rebuildPage();
+
+        @Override protected boolean isValidClickButton(MouseButtonInfo info) {
+            return info.button()==InputConstants.MOUSE_BUTTON_RIGHT || super.isValidClickButton(info);
+        }
+
+        @Override public void onClick(MouseButtonEvent event,boolean twice) {
+            cycle(event.button()==InputConstants.MOUSE_BUTTON_RIGHT ? -1 : 1);
+        }
+
+        @Override public boolean keyPressed(KeyEvent event) {
+            if (!event.isLeft() && !event.isRight()) return super.keyPressed(event);
+            cycle(event.isLeft() ? -1 : 1);
+            return true;
+        }
+
+        @Override protected void extractWidgetRenderState(GuiGraphicsExtractor gui,int mx,int my,float delta) {
+            IrisWidgets.drawOption(gui,font,getMessage(),presetName,getX(),getY(),width,height,
+                    isHoveredOrFocused(),true,false,-1);
+        }
+    }
+
+    private void cycle(int direction) {
+        var presets=model.spec.controls.presets;
+        int index=presetIndex<0 ? direction>0 ? 0 : presets.length-1 : Math.floorMod(presetIndex+direction,presets.length);
+        change(list.draft.with(presets[index].values()));
     }
 
     private void rebuildPage() {
@@ -226,6 +248,12 @@ final class SettingsScreen extends Screen {
 
     private void refresh() {
         apply.active=!list.draft.same(model.saved);
+        presetIndex=model.presetIndex(list.draft);
+        if (presetIndex<0) presetName=Component.translatable("kv.custom");
+        else {
+            String key=model.spec.controls.presets[presetIndex].name();
+            presetName=model.text(key,key);
+        }
         for (var control:controls) control.refresh(list.draft);
     }
 
@@ -257,7 +285,6 @@ final class SettingsScreen extends Screen {
             var previous=history.pop();
             page=previous.page();
             scroll=previous.scroll();
-            presets=false;
         } else { minecraft.gui.setScreen(list); return; }
         rebuildWidgets();
     }
@@ -284,8 +311,10 @@ final class SettingsScreen extends Screen {
             var range=Component.translatable("kv.range",editing.format(editing.min),editing.format(editing.max));
             gui.centeredText(font,range,x,y+23,editing.parse(entry.getValue())!=null ? 0xffa9b6c4 : 0xffff9f8a);
         } else if (!hidden) {
-            gui.centeredText(font,title,x,11,0xfff1f3f5);
-            gui.centeredText(font,presets?Component.translatable("kv.preset"):pageTitle(page),x,33,0xffe8edf2);
+            reset.active=minecraft.hasShiftDown();
+            int half=Math.min(400,width-24)/2;
+            gui.textRenderer().acceptScrolling(title,x,30,width-30,10,20);
+            gui.textRenderer().acceptScrolling(pageTitle(page),x,x-half+(history.isEmpty()?4:60),x+half-96,30,40);
             String message=status!=null ? status : !list.draft.same(model.saved) ? "kv.changed" : null;
             if (message!=null) gui.centeredText(font,Component.translatable(message),x,height-66,
                     status!=null && error?0xffff9f8a:0xffffc94a);
