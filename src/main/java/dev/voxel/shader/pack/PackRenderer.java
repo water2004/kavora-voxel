@@ -163,7 +163,7 @@ public final class PackRenderer implements PackAdapter {
             history = false;
         }
         if (!enabled) {
-            scene.begin(null,Vec3.ZERO,false,0);
+            scene.begin(null,Vec3.ZERO,false,0,false);
             history = false;
         }
         if (disabled) return;
@@ -223,7 +223,7 @@ public final class PackRenderer implements PackAdapter {
                 && (skybox==Skybox.OVERWORLD || (skybox==Skybox.NONE && level.dimension()==Level.NETHER)
                         || (skybox==Skybox.END && level.dimension()==Level.END))));
         if (!active) {
-            scene.begin(null,camera.pos,false,0);
+            scene.begin(null,camera.pos,false,0,false);
             history = false;
             return false;
         }
@@ -246,7 +246,7 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("rain",rain);
         sunAngle=(float)plan.sun.get();
         if (spec.replaceSky) state.cloudColor=0;
-        if (capture) scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle);
+        if (capture) scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
         return true;
     }
 
@@ -420,8 +420,7 @@ public final class PackRenderer implements PackAdapter {
         uniforms.flip();
         var atlas=spec.reads(PackSpec.Input.atlas)
                 ? Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView() : null;
-        history=compute.render(output,valid,elapsed,target,uniforms,mobile,scene.opaqueDepth(),scene.opaqueColor(),
-                terrain,atlas,capture?ActorPass.INSTANCE.sun.depth():null,surfaceInstances);
+        history=compute.render(output,valid,elapsed,target,uniforms,mobile,scene.layers(),atlas,surfaceInstances);
         if (history && mobile!=null) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);

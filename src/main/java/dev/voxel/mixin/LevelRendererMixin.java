@@ -14,6 +14,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import static dev.voxel.KavoraVoxel.SHADERS;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.ActorPass;
+import org.joml.Vector4f;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.GameRenderer;
@@ -62,8 +63,8 @@ abstract class LevelRendererMixin {
         try {
             if (scene.terrain.captured()) {
                 pass.close();
-                scene.finishOpaque(gameRenderer);
-                pass = voxel$resume("Translucent features");
+                var target = scene.finishOpaque(gameRenderer);
+                pass = voxel$resume("Translucent features", target, target != gameRenderer.mainRenderTarget());
             }
             original.call(renderer, chunks, features, pass);
         } finally {
@@ -72,10 +73,10 @@ abstract class LevelRendererMixin {
     }
 
     @Unique
-    private RenderPass voxel$resume(String label) {
-        var target = gameRenderer.mainRenderTarget();
+    private RenderPass voxel$resume(String label, RenderTarget target, boolean clear) {
         var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> label,
-                target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty());
+                target.getColorTextureView(), clear ? Optional.of(new Vector4f(0f)) : Optional.empty(),
+                target.getDepthTextureView(), OptionalDouble.empty());
         voxel$main.set(pass);
         RenderSystem.bindDefaultUniforms(pass);
         return pass;
@@ -104,7 +105,7 @@ abstract class LevelRendererMixin {
                 mrt -> original.call(chunks, group, mrt, sampler, atlas, wireframe));
         boolean late = group == ChunkSectionLayerGroup.TRANSLUCENT;
         if (late) SHADERS.shade(gameRenderer);
-        current.set(voxel$resume(late ? "Late features" : "Solid features"));
+        current.set(voxel$resume(late ? "Late features" : "Solid features", gameRenderer.mainRenderTarget(), false));
     }
 
     @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",

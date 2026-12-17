@@ -1,5 +1,6 @@
 #include "reconstruction/motion.glsl"
 #include "edited.glsl"
+#include "forward.glsl"
 #include "mobile.glsl"
 
 #include "api/temporal.glsl"
@@ -20,6 +21,11 @@ void main() {
     if (!m.sky) {
         mask=max(mask,movingChange(eye+m.position));
         if ((m.actor && !m.tracked) || (eyeHistory.w<0. && editedSection(ivec3(floor(eye+m.position))))) mask=1.;
+    }
+    float coverage = forwardCoverage(p);
+    if (coverage>0.) {
+        z = max(z,texelFetch(forwardDepth,p,0).r);
+        mask = max(mask,coverage);
     }
     kvStoreFrame(p,light.rgb,z,m.pixels,mask,valid);
 }

@@ -10,7 +10,7 @@ import java.util.*;
 public final class PackSpec {
     private static final Gson JSON = new Gson();
     public enum Input {
-        color, depth, camera, opaqueDepth, opaqueColor, atlas, solid, translucent,
+        color, depth, camera, opaqueDepth, opaqueColor, forwardColor, forwardDepth, atlas, solid, translucent,
         labIndex, labSolid, labTranslucent, actorDepth, voxels, blockModels, voxelIndex, areaSources,
         emitterBricks, precipitation, distant, models, lights,
         rasterColor, rasterDepth, acceleration, geometry, hdr, frameDepth, motion, reactive
@@ -84,6 +84,7 @@ public final class PackSpec {
         if (value == null) throw new IllegalArgumentException("Missing input " + input);
         return value;
     }
+    public boolean forwardLayer() { return reads(Input.forwardColor) || reads(Input.forwardDepth); }
     public boolean voxels() { return reads(Input.voxels); }
     public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
@@ -151,6 +152,8 @@ public final class PackSpec {
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
             if (p.kind==Pass.Kind.acceleration) { binding(Input.acceleration); binding(Input.geometry); }
         }
+        if (forwardLayer() && (!materials || !reads(Input.forwardColor)))
+            throw new IOException("Forward capture requires materials and a forwardColor input");
         data.inputs.forEach((input,slot) -> add(slot,switch(input) {
             case acceleration -> Port.acceleration;
             case camera -> Port.uniform;

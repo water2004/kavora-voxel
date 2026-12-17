@@ -104,6 +104,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
 
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective
 // depend on the query path and must be applied after tracing the reflection.
+#include "forward.glsl"
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
@@ -114,6 +115,12 @@ void main() {
     vec4 data = texelFetch(solidMaterial,p,0);
     vec3 ns,n;
     int id = solidReceiver(p,pos,base,data,ns,n);
+    if (hasMaterials && id==0) {
+        vec3 light = forwardRadiance(base.rgb);
+        imageStore(lightImage,p,vec4(light,0.));
+        imageStore(opaqueLightImage,p,vec4(light,1.));
+        return;
+    }
     bool actor = id==16;
     Lab lab = id==0 ? unpainted(ns) : readLab(p,ns,false);
     ns = lab.normal;

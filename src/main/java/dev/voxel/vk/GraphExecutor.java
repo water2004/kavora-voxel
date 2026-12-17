@@ -3,7 +3,7 @@ package dev.voxel.vk;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.world.WorldInputs;
 import dev.voxel.shader.spi.PackAdapter;
-import dev.voxel.terrain.Terrain;
+import dev.voxel.terrain.SceneCapture.Layers;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.GpuFormat;
@@ -249,8 +249,7 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,ByteBuffer uniforms,ByteBuffer mobile,
-                          GpuTextureView opaqueDepth,GpuTextureView opaqueColor,Terrain terrain,
-                          GpuTextureView blockAtlas,GpuTextureView actorSun,int instances) {
+                          Layers layers,GpuTextureView blockAtlas,int instances) {
         if (closed || target.getColorTexture().getFormat()!=GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
             return false;
@@ -262,13 +261,13 @@ public final class GraphExecutor implements AutoCloseable {
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
-            boolean lab=terrain!=null && terrain.labIndex()!=null;
+            boolean lab=layers.labIndex()!=null;
             var raster=lab?mappedSurfaces:surfaces;
             fresh |= resources.resize(cmd,stack,reconstruct,lab,raster);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             int bytes=copyWorld(cmd,stack);
-            var sets=bindings(stack,inputs,target,opaqueDepth,opaqueColor,terrain,blockAtlas,actorSun,uniforms);
+            var sets=bindings(stack,inputs,target,layers,blockAtlas,uniforms);
             if (spec.reads(PackSpec.Input.lights)) {
                 bytes+=mobile.remaining();
                 uploadHeld(cmd,stack,sets.get(spec.slot(PackSpec.Input.lights)),mobile);
@@ -334,26 +333,27 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,
-            GpuTextureView opaqueDepth,GpuTextureView opaqueColor,Terrain terrain,GpuTextureView blockAtlas,
-            GpuTextureView actorSun,ByteBuffer uniforms) {
+            Layers layers,GpuTextureView blockAtlas,ByteBuffer uniforms) {
         var sets=kernels.descriptors(s);
         long point=resources.sampler("nearest"), smooth=resources.sampler("linear");
         long depth=view(target.getDepthTextureView(),0), color=view(target.getColorTextureView(),0);
-        boolean lab=terrain!=null && terrain.labIndex()!=null;
+        boolean lab=layers.labIndex()!=null;
         for (var entry:spec.data.inputs.entrySet()) {
             var slot=sets.get(spec.slot(entry.getValue()));
             switch(entry.getKey()) {
                 case color -> image(s,slot,color,smooth);
                 case depth -> image(s,slot,depth,point);
-                case opaqueDepth -> image(s,slot,view(opaqueDepth,depth),point);
-                case opaqueColor -> image(s,slot,view(opaqueColor,color),smooth);
-                case solid -> image(s,slot,view(terrain.solidData(),color),point);
-                case translucent -> image(s,slot,view(terrain.translucentData(),color),point);
-                case actorDepth -> image(s,slot,view(actorSun,depth),point);
+                case opaqueDepth -> image(s,slot,view(layers.opaqueDepth(),depth),point);
+                case opaqueColor -> image(s,slot,view(layers.opaqueColor(),color),smooth);
+                case forwardColor -> image(s,slot,view(layers.forwardColor(),color),point);
+                case forwardDepth -> image(s,slot,view(layers.forwardDepth(),depth),point);
+                case solid -> image(s,slot,view(layers.solid(),color),point);
+                case translucent -> image(s,slot,view(layers.translucent(),color),point);
+                case actorDepth -> image(s,slot,view(layers.actorDepth(),depth),point);
                 case atlas -> image(s,slot,view(blockAtlas,color),resources.sampler("mipmapped"));
-                case labIndex -> image(s,slot,lab?view(terrain.labIndex(),color):color,point);
-                case labSolid -> image(s,slot,lab?view(terrain.solidLab(),color):color,point);
-                case labTranslucent -> image(s,slot,lab?view(terrain.translucentLab(),color):color,point);
+                case labIndex -> image(s,slot,lab?view(layers.labIndex(),color):color,point);
+                case labSolid -> image(s,slot,lab?view(layers.labSolid(),color):color,point);
+                case labTranslucent -> image(s,slot,lab?view(layers.labTranslucent(),color):color,point);
                 case voxels, blockModels, voxelIndex, areaSources, emitterBricks, precipitation -> {
                     var range=worldInputs.range(entry.getKey());
                     buffer(s,slot,worldBuffer,range.offset(),range.bytes());

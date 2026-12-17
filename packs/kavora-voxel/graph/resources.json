@@ -11,6 +11,8 @@
     "camera": 3,
     "opaqueDepth": 9,
     "opaqueColor": 12,
+    "forwardColor": 120,
+    "forwardDepth": 121,
     "solid": 14,
     "translucent": 15,
     "atlas": 27,

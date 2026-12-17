@@ -7,6 +7,8 @@
 #include "distant.glsl"
 #include "reflection.glsl"
 #include "glass.glsl"
+#define FORWARD_COMPOSITE
+#include "forward.glsl"
 
 // Keep both attenuated radiance and in-scattering on the same path.
 // Blending depths before Beer's law makes an unstable intermediate bed.
@@ -268,11 +270,11 @@ void main() {
             return;
         }
         if (immersed) {
-            imageStore(lightImage,p,vec4(mist.rgb,-1.));
+            imageStore(lightImage,p,vec4(composeForward(p,mist.rgb,0.,vec3(1.),false,0.),-1.));
             return;
         }
         if (sky.a>=5. && sky.a<(inEnd ? 513. : 129.)) mist = fogAt(uv,sky.a-5.);
-        imageStore(lightImage,p,vec4(sky.rgb*mist.a+mist.rgb,sky.a));
+        imageStore(lightImage,p,vec4(composeForward(p,sky.rgb*mist.a+mist.rgb,0.,vec3(1.),false,0.),sky.a));
         return;
     }
 
@@ -375,14 +377,6 @@ void main() {
                 hdr=(1.-m.metallic)*(1.-k)*hdr+k*incoming*lab.ao+labEmission(lab,tint*tint);
             }
         }
-    } else {
-        // Read-only overlays include the game's entity contact decals.
-        // Treat a black decal as relative occlusion, never subtract a
-        // fixed display brightness from a surface already in shadow.
-        vec3 original = texelFetch(solidColor,p,0).rgb;
-        vec3 dark = min(vec3(0.),(base.rgb-original)/max(original,vec3(.05)));
-        hdr *= 1.+.48*dark;
-        hdr += max(vec3(0.),base.rgb-original)*(.06+.24*daylight());
     }
     if (debugView==3 || debugView==4) {
         imageStore(lightImage,p,vec4(water ? hdr : vec3(0.),1.));
@@ -407,5 +401,6 @@ void main() {
         bool anchor = base.a>.65 || luminance(paneLight)>luminance(transmitted);
         endpoint = anchor ? 4. : openSky ? opaque.a : 5.+min(dist,4096.);
     }
-    imageStore(lightImage,p,vec4(transmitted+paneLight,endpoint));
+    vec3 composed = composeForward(p,transmitted+paneLight,z,transmissionToEye,water,dist);
+    imageStore(lightImage,p,vec4(composed,endpoint));
 }

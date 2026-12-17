@@ -33,6 +33,10 @@ vec3 historyCubic(vec2 uv) {
 
 #include "edited.glsl"
 #include "mobile.glsl"
+#include "forward.glsl"
+
+// Between the sky (-1) and the actor depth interval (<= -2).
+const float FORWARD_HISTORY = -1.5;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -43,6 +47,7 @@ void main() {
         imageStore(nextHistory,p,current);
         return;
     }
+    float coverage = forwardCoverage(p);
     Reprojection motion = reprojectPixel(p,uv,current.w);
     vec2 oldUV = motion.historyUV;
     float velocity = length(motion.pixels);
@@ -68,7 +73,7 @@ void main() {
     // End sky pixels are integrated at the display centre. Reusing
     // a static direction would drag the planet and its moving rings.
     // Retain ordinary subpixel coverage along real raster silhouettes.
-    if (inEnd && pureSky) {
+    if (inEnd && pureSky && coverage==0.) {
         imageStore(nextHistory,p,vec4(current.rgb,-1.));
         return;
     }
@@ -120,7 +125,13 @@ void main() {
             float shift = translation*float(screen.y)/z;
             keep *= motion.optical*mix(.70,mix(.63,.24,smoothstep(5.,16.,shift)),moving);
         }
+        if (tag==FORWARD_HISTORY || coverage>0.) {
+            // Previous layer depth may belong to the background. Only reuse
+            // locally supported colors, never a trail over a newly clear pixel.
+            bounded = clamp(prev,lo,hi);
+            keep *= tag==FORWARD_HISTORY && coverage>0. ? 1.-coverage : 0.;
+        }
         color = mix(color,bounded,keep);
     }
-    imageStore(nextHistory,p,vec4(color,motion.sky ? -1. : motion.actor ? -(2.+min(60000.,length(motion.position))) : min(60000.,length(motion.position))));
+    imageStore(nextHistory,p,vec4(color,coverage>0. ? FORWARD_HISTORY : motion.sky ? -1. : motion.actor ? -(2.+min(60000.,length(motion.position))) : min(60000.,length(motion.position))));
 }

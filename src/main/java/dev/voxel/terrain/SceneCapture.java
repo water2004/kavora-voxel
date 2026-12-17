@@ -18,7 +18,15 @@ public final class SceneCapture implements AutoCloseable {
     public static final SceneCapture INSTANCE = new SceneCapture();
     public final Terrain terrain = new Terrain();
     public final HeldLights held = new HeldLights();
-    private TextureTarget opaque;
+    /** Borrowed views of this frame only. Forward is premultiplied over transparent
+     * black, with reversed depth initially copied from the opaque scene. */
+    public record Layers(GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
+                         GpuTextureView forwardDepth, GpuTextureView forwardColor,
+                         GpuTextureView solid, GpuTextureView translucent, GpuTextureView actorDepth,
+                         GpuTextureView labIndex, GpuTextureView labSolid, GpuTextureView labTranslucent) {}
+
+    private TextureTarget opaque, forward;
+    private boolean separateForward;
     private VoxelWorld world;
     private boolean active, copied, keyLight, weather, sediment;
     private float sunAngle;
@@ -31,8 +39,9 @@ public final class SceneCapture implements AutoCloseable {
     public boolean replacedWeather() { return weather; }
     public boolean replacesSediment() { return sediment; }
 
-    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle) {
+    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, boolean separateForward) {
         active = level != null;
+        this.separateForward = separateForward;
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
         copied = weather = false;
@@ -51,7 +60,7 @@ public final class SceneCapture implements AutoCloseable {
     }
 
     /** Both the actor depth test and the scene copy require the solid pass to be closed. */
-    public void finishOpaque(GameRenderer renderer) {
+    public RenderTarget finishOpaque(GameRenderer renderer) {
         var target = renderer.mainRenderTarget();
         try {
             if (keyLight) {
@@ -62,18 +71,31 @@ public final class SceneCapture implements AutoCloseable {
         } finally {
             ActorMotion.INSTANCE.end();
         }
-        if (opaque == null) {
-            opaque = new TextureTarget("Opaque world",target.width,target.height,GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
-        } else if (target.width != opaque.width || target.height != opaque.height) {
-            opaque.resize(target.width,target.height);
-        }
-        opaque.copyDepthFrom(target);
+        opaque = snapshot("Opaque world", opaque, target);
         opaque.copyColorFrom(target);
         copied = true;
+        if (!separateForward) return target;
+        forward = snapshot("Forward features", forward, target);
+        return forward;
     }
 
-    public GpuTextureView opaqueDepth() { return copied ? opaque.getDepthTextureView() : null; }
-    public GpuTextureView opaqueColor() { return copied ? opaque.getColorTextureView() : null; }
+    private static TextureTarget snapshot(String name, TextureTarget layer, RenderTarget target) {
+        if (layer == null) {
+            layer = new TextureTarget(name, target.width, target.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+        } else if (target.width != layer.width || target.height != layer.height) {
+            layer.resize(target.width, target.height);
+        }
+        layer.copyDepthFrom(target);
+        return layer;
+    }
+
+    public Layers layers() {
+        boolean split = copied && separateForward;
+        return new Layers(copied ? opaque.getDepthTextureView() : null, copied ? opaque.getColorTextureView() : null,
+                split ? forward.getDepthTextureView() : null, split ? forward.getColorTextureView() : null,
+                terrain.solidData(), terrain.translucentData(), copied ? ActorPass.INSTANCE.sun.depth() : null,
+                terrain.labIndex(), terrain.solidLab(), terrain.translucentLab());
+    }
 
     @Override public void close() {
         ActorMotion.INSTANCE.begin(null,Vec3.ZERO);
@@ -81,7 +103,8 @@ public final class SceneCapture implements AutoCloseable {
         ActorPass.INSTANCE.reset();
         terrain.close();
         if (opaque != null) opaque.destroyBuffers();
-        opaque = null;
+        if (forward != null) forward.destroyBuffers();
+        opaque = forward = null;
         world = null;
         weather = sediment = active = copied = false;
     }
