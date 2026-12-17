@@ -14,6 +14,7 @@ import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import dev.voxel.terrain.ActorPass;
 import dev.voxel.world.VoxelWorld;
+import dev.voxel.world.WorldInputs;
 import dev.voxel.world.DistantTerrain;
 import dev.voxel.world.DistantWindow;
 import java.io.IOException;
@@ -47,6 +48,7 @@ public final class PackRenderer implements PackAdapter {
     private final PackCatalog catalog;
     private final GraphPlan plan;
     private final PackSpec spec;
+    private final WorldInputs worldInputs;
     private final boolean capture,useDistant,replacement;
     private final ByteBuffer uniforms;
     private boolean started;
@@ -58,6 +60,7 @@ public final class PackRenderer implements PackAdapter {
         catalog=new PackCatalog(requested);
         plan=catalog.plan;
         spec=plan==null?null:plan.spec;
+        worldInputs=spec==null?null:new WorldInputs(spec);
         capture=spec!=null && spec.materials;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
         uniforms=plan==null?null:ByteBuffer.allocateDirect(560+plan.parameterBytes()).order(ByteOrder.nativeOrder());
@@ -189,7 +192,7 @@ public final class PackRenderer implements PackAdapter {
             if (job == null || !job.done()) return;
             if (job.failed()) { disabled = true; return; }
             try {
-                compute = new GraphExecutor(plan,spec.voxels()?VoxelWorld.BYTES:0,useDistant,job);
+                compute = new GraphExecutor(plan,worldInputs,useDistant,job);
                 preparing = null;
                 LOG.info("Shader pack {} initialized on {}", spec.id,device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {
@@ -262,7 +265,7 @@ public final class PackRenderer implements PackAdapter {
         var eye = camera.pos;
         var block = camera.blockPos;
         compute.beginWorldUpdate();
-        if (spec.voxels() && (world == null || !world.currentModels())) {
+        if (worldInputs.active && (world == null || !world.currentModels())) {
             boolean islands = level.dimension() == Level.END && skybox == Skybox.END
                     && level.getMinY() == 0 && level.getHeight() == 256;
             if (!islands && (level.dimension() != Level.OVERWORLD || skybox != Skybox.OVERWORLD)) {
@@ -274,7 +277,7 @@ public final class PackRenderer implements PackAdapter {
                 horizon = new DistantWindow(distant, compute::uploadDistant, compute.distantBytes());
                 archiveWarning = false;
             }
-            world = new VoxelWorld(distant);
+            world = new VoxelWorld(distant,worldInputs,compute::upload);
             scene.observe(world);
             history = false;
         }
@@ -288,7 +291,7 @@ public final class PackRenderer implements PackAdapter {
             moisture=(float)plan.wetness.get();
         }
         wetTime = nowSeconds;
-        if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0, compute::upload);
+        if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0);
 
         if (output.resetHistory()) history = false;
         current.set(output.projection()).mul(camera.viewRotationMatrix);
@@ -309,8 +312,9 @@ public final class PackRenderer implements PackAdapter {
             }
         }
 
+        if (!capture && spec.reads(PackSpec.Input.lights)) held.begin(level);
         var mobile=spec.reads(PackSpec.Input.lights)?world.collectLights(held,renderer):null;
-        if (world!=null) world.uploadPalette(compute::upload);
+        if (world!=null) world.uploadPalette();
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
         current.invert(inverse);
@@ -368,6 +372,7 @@ public final class PackRenderer implements PackAdapter {
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
         vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
+        vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("horizon",useDistant); vars.set("bricksChanged",world!=null && world.bricksChanged());
         int flagsOffset=uniforms.position()+8;

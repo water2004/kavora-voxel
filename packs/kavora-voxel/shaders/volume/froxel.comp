@@ -34,6 +34,18 @@ vec3 probeLamp(uvec2 entry,vec3 ray,float g) {
     return E*mix(1.,4.*hg(cosine,g*width),min(1.,w));
 }
 
+float mistAffinity(uvec2 cell) {
+    switch (worldClimate(cell)) {
+        case KV_DRY: return .047;
+        case KV_SWAMP: return 1.;
+        case KV_LUSH: return .913;
+        case KV_RIVER: return .724;
+        case KV_WOODLAND: return .685;
+        case KV_OCEAN: return .37;
+        default: return .425;
+    }
+}
+
 MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
     MediumLight m=MediumLight(vec3(0.),vec3(0.),vec3(0.),0.,0.,0.,0.,0.);
     vec3 coord=p-.5;
@@ -47,8 +59,8 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
     for (int i=0;i<8;i++) {
         ivec3 offset=(ivec3(i)>>ivec3(0,1,2))&1;
         ivec3 cell=base+offset;
-        uvec2 v=voxel(cell);
-        uint type=kind(v);
+        uvec2 v=worldLoad(cell);
+        uint type=worldKind(v);
         if (type==2u || (!water && type==3u)) continue;
         vec3 k=mix(1.-f,f,vec3(offset));
         float w=k.x*k.y*k.z;
@@ -57,7 +69,7 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
         m.fill+=w;
         m.nearby+=w*nearby;
         m.open+=w*open;
-        m.humidity+=w*mix(.43,float((v.x>>16)&254u)/254.,nearby);
+        m.humidity+=w*mix(.43,mistAffinity(v),nearby);
         ivec3 q=cell-gridBase();
         float fine=inGrid(q) ? gridCoverage(q) : 0.;
         if (fine>0.) {
@@ -153,12 +165,12 @@ float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
 // its exact endpoint, so it does not need an 8x8 depth approximation.
 // Evaluate the directional source before integrating the three channels.
 vec3 submergedSource(vec3 p,vec3 ray,uvec2 v,float width) {
-    if (kind(v)==2u) return vec3(0.);
+    if (worldKind(v)==2u) return vec3(0.);
     vec3 light = mainLight();
     vec3 below = refractedSun(light);
     float g = .4;
     float path = 0.;
-    vec3 trans = kind(v)==3u ? waterSunlight(p,light,below,true,path) : vec3(0.);
+    vec3 trans = worldKind(v)==3u ? waterSunlight(p,light,below,true,path) : vec3(0.);
     float mu = clamp(dot(ray,below),-1.,1.);
     float lobe = mix(hg(mu,.47),hg(mu,.78),.24);
     float gain = beamGain(p,light,below,path,width*(ray.xz-ray.y*below.xz/below.y));
@@ -205,7 +217,7 @@ void main() {
     vec3 p = eye+rel;
     vec3 world = positionTime.xyz+rel;
     ivec3 cell = ivec3(floor(p));
-    uvec2 v = voxel(cell);
+    uvec2 v = worldLoad(cell);
     if (immersed) {
         vec3 incident = a>56. ? vec3(0.) : submergedSource(p,ray,v,b-a);
         imageStore(fogAtlas,index,vec4(incident,b-a));

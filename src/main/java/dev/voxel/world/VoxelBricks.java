@@ -9,27 +9,24 @@ import java.util.function.BiConsumer;
  * point-emitter bitset per brick, in the same XZY order as the cells. */
 final class VoxelBricks {
     private static final int COUNT = 256 * 64;
-    private static final int START = VoxelWorld.CELL_BYTES + OpticalPalette.BYTES;
-    private static final int VERSIONS = COUNT * 12;
-    static final int BYTES = VERSIONS + 256 * Integer.BYTES;
+    static final int BYTES = COUNT * 12;
 
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final long[] water = new long[64], sources = new long[64];
     private final int[] summary = new int[64];
     private final int[] cells;
-    private final LavaSurfaces lava;
+    private final BiConsumer<Integer,ByteBuffer> upload;
     private boolean initial = true;
 
-    VoxelBricks(int[] cells) {
+    VoxelBricks(int[] cells, BiConsumer<Integer,ByteBuffer> upload) {
         this.cells = cells;
-        lava = new LavaSurfaces(cells);
+        this.upload = upload;
     }
 
-    void capture(int page, boolean unloaded, int revision, BiConsumer<Integer, ByteBuffer> upload) {
+    void capture(int page, boolean unloaded) {
         Arrays.fill(sources, 0);
         Arrays.fill(summary, unloaded ? -1 : 0);
         Arrays.fill(water, 0);
-        boolean extended = false;
         long cutouts = 0;
         if (!unloaded) {
             for (int i = 0; i < 4096; i++) {
@@ -44,11 +41,9 @@ final class VoxelBricks {
                 long flag = 1L << bit;
                 if (type == BlockOptics.WATER) water[brick] |= flag;
                 else summary[brick] = -1;
-                if ((cells[src] & BlockOptics.AREA) != 0) extended = true;
-                else if (emission != 0) sources[brick] |= flag;
+                if ((cells[src] & BlockOptics.AREA) == 0 && emission != 0) sources[brick] |= flag;
             }
         }
-        lava.changed(page,extended);
         boolean geometryChanged = false, sourcesChanged = false;
         int base = page * 64 * 4, mask = COUNT * 4 + page * 64 * 8;
         for (int i = 0; i < 64; i++) {
@@ -68,15 +63,12 @@ final class VoxelBricks {
                 sourcesChanged = true;
             }
         }
-        data.putInt(VERSIONS + page*4,revision);
-        if (!initial && geometryChanged) upload.accept(START + base, data.slice(base, 64*4));
-        if (!initial && sourcesChanged) upload.accept(START + mask, data.slice(mask, 64*8));
+        if (!initial && geometryChanged) upload.accept(base, data.slice(base, 64*4));
+        if (!initial && sourcesChanged) upload.accept(mask, data.slice(mask, 64*8));
     }
 
-    void flush(int x, int y, int z, boolean moved, boolean changed, BiConsumer<Integer,ByteBuffer> upload) {
-        lava.flush(x, y, z, moved, upload);
-        if (initial) upload.accept(START, data.duplicate());
-        else if (changed) upload.accept(START + VERSIONS, data.slice(VERSIONS,BYTES - VERSIONS));
+    void flush() {
+        if (initial) upload.accept(0,data.duplicate());
         initial = false;
     }
 }

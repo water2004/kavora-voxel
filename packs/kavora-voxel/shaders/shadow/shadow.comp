@@ -58,8 +58,8 @@ void main() {
             t = next;
             continue;
         }
-        uvec2 v = voxel(cell);
-        uint k = kind(v);
+        uvec2 v = worldLoad(cell);
+        uint k = worldKind(v);
         vec2 planes = (vec2(cell.xy+edge)-o.xy)*inv;
         float next = min(planes.x,planes.y);
         if (k==2u) {

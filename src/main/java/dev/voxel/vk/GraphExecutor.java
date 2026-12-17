@@ -1,6 +1,7 @@
 package dev.voxel.vk;
 
 import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.world.WorldInputs;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.terrain.Terrain;
 
@@ -42,6 +43,7 @@ public final class GraphExecutor implements AutoCloseable {
     private final BatchPipelines batch;
     private final java.util.Map<String,Space> spaces=new java.util.LinkedHashMap<>();
     private final int worldBytes, localBytes, surfaceOffset;
+    private final WorldInputs worldInputs;
     private final SurfaceRaster surfaces, mappedSurfaces;
     private final ArrayList<Upload> uploads=new ArrayList<>();
     private ComputeKernels kernels;
@@ -51,14 +53,15 @@ public final class GraphExecutor implements AutoCloseable {
     private RayScene rayScene;
     private boolean closed, fresh=true, distantDirty;
 
-    public GraphExecutor(GraphPlan plan,int localBytes,boolean horizon,PipelineJob preparation) throws IOException {
+    public GraphExecutor(GraphPlan plan,WorldInputs worldInputs,boolean horizon,PipelineJob preparation) throws IOException {
         this.plan=plan;
         spec=plan.spec;
         capabilities=preparation.profile;
         device=capabilities.backend;
         encoder=device.createCommandEncoder();
-        this.localBytes=localBytes;
-        var layout=localBytes==0 ? new WorldLayout(0,0) : WorldLayout.plan(capabilities,localBytes,horizon);
+        this.worldInputs=worldInputs;
+        localBytes=worldInputs.bytes();
+        var layout=!spec.distant() ? new WorldLayout(localBytes,localBytes) : WorldLayout.plan(capabilities,localBytes,horizon,spec.reads(PackSpec.Input.models));
         surfaceOffset=layout.surfaceOffset();
         worldBytes=layout.worldBytes();
         var ready=preparation.take();
@@ -351,7 +354,10 @@ public final class GraphExecutor implements AutoCloseable {
                 case labIndex -> image(s,slot,lab?view(terrain.labIndex(),color):color,point);
                 case labSolid -> image(s,slot,lab?view(terrain.solidLab(),color):color,point);
                 case labTranslucent -> image(s,slot,lab?view(terrain.translucentLab(),color):color,point);
-                case voxels -> buffer(s,slot,worldBuffer,0,localBytes);
+                case voxels, blockModels, voxelIndex, areaSources, emitterBricks, precipitation -> {
+                    var range=worldInputs.range(entry.getKey());
+                    buffer(s,slot,worldBuffer,range.offset(),range.bytes());
+                }
                 case distant -> buffer(s,slot,worldBuffer,localBytes,distantBytes());
                 case models -> buffer(s,slot,worldBuffer,surfaceOffset,surfaceBytes());
                 case camera -> {

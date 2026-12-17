@@ -24,8 +24,25 @@ vec3 gatherLamp(ivec3 p,ivec3 stepDir) {
     return vec3(0.);
 }
 
+shared uint dirty, lit;
 void main() {
     ivec3 tileBase = 8*ivec3(gl_WorkGroupID.xzy);
+    // A bounce ray spans at most one adjacent tile. Check the seven
+    // possible dependencies once for the group, including source removal.
+    uint i = gl_LocalInvocationIndex;
+    if (i==0u) { dirty = 0u; lit = 0u; }
+    barrier();
+    if (i<7u) {
+        ivec3 p = tileBase;
+        if (i!=0u) p[(i-1u)>>1u] += (i&1u)==1u ? -8 : 8;
+        if (worldContains(p)) {
+            int t = receiverTile(p);
+            if (lampTags[t].w!=0u) atomicOr(dirty,1u);
+            if (lights[t*TILE_WORDS]!=0u) atomicOr(lit,1u);
+        }
+    }
+    barrier();
+    if (dirty==0u) return;
     ivec3 sub = ivec3(gl_LocalInvocationID.x,0,gl_LocalInvocationID.y);
     ivec3 base = tileBase+2*ivec3(sub.x&3,(sub.x>>2)+(sub.z>>2)*2,sub.z&3);
     uint open = 0u;
@@ -34,14 +51,7 @@ void main() {
         if (k!=KV_SOLID && k!=KV_UNKNOWN && k!=KV_GLASS) open |= 1u<<i;
     }
     vec3 total = vec3(0.), first = vec3(0.);
-    // No lamp can contribute beyond its support plus the bounce segment.
-    // Include the patch list here as it is disjoint from the point sources.
-    bool lit = false;
-    for (int i=0;i<27 && !lit;i++) {
-        ivec3 p = tileBase+8*(ivec3(i%3,i/9,(i/3)%3)-1);
-        if (worldContains(p)) lit = lights[receiverTile(p)*TILE_WORDS]!=0u;
-    }
-    if (open!=0u && (lit || patches[lavaList(base)]!=0u)) {
+    if (open!=0u && (lit!=0u || patches[lavaList(base)]!=0u)) {
         for (int face=0;face<6;face++) {
             int axis = face>>1;
             ivec3 dir = ivec3(0);

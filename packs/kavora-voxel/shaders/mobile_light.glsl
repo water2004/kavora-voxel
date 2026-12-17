@@ -12,14 +12,14 @@ vec3 movingTransmittance(vec3 p,vec3 delta,bool hardware) {
 #endif
     ivec3 blocker;
     Hit hit=traceTo(p,d,dist,true,ivec3(-1),blocker);
-    return kind(hit.data)==0u ? transmission(hit) : vec3(0.);
+    return worldKind(hit.data)==0u ? transmission(hit) : vec3(0.);
 }
 
 vec3 movingVisibility(vec3 p,vec3 delta,vec3 d,float radius) {
     bool hardware=false;
 #ifdef RAY_SHADOWS
     // Include partial water paths in the voxel integrator.
-    hardware=kind(atPoint(p))!=3u && kind(atPoint(p+delta))!=3u;
+    hardware=worldKind(atPoint(p))!=3u && worldKind(atPoint(p+delta))!=3u;
 #endif
     vec3 axis=abs(d.y)<.9 ? vec3(0.,1.,0.) : vec3(1.,0.,0.);
     vec3 a=normalize(cross(d,axis))*(.5*radius);

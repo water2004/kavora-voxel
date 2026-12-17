@@ -1,12 +1,36 @@
-// OpticalPalette, one 96-byte record per baked block state.
-struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; };
+// Pack-selected, read-only scene inputs. Unrequested streams are never bound.
+#ifdef KV_BIND_VOXELS
 layout(std430,binding=KV_BIND_VOXELS) readonly buffer World {
     uvec2 cells[1048576];
-    Optical palette[32768];
-    int bricks[16384]; // flat water layers (0 = air), bit 3 = cutouts, -1 = mixed
-    uvec2 pointSources[16384]; // one bit per emissive cell, XZY within a 4³ brick
-    uint sectionRevision[256]; // last geometry/material update in this physical slot
-    uint precipitation[8192];
-    uint patches[256*17]; // exposed lava faces per receiving section
-    uint quarters[1048576]; // 4 m emitter and medium summaries in a 32 x 16 x 32 section ring
+    uint sectionRevision[256];
+    uint changedSectionCount;
+    uint changedSectionSlots[256];
 };
+#endif
+#ifdef KV_BIND_BLOCK_MODELS
+struct Optical { uvec4 info; uvec4 uv[3]; uvec4 boxes[2]; uvec4 material; };
+layout(std430,binding=KV_BIND_BLOCK_MODELS) readonly buffer BlockModels {
+    Optical palette[32768];
+};
+#endif
+#ifdef KV_BIND_VOXEL_INDEX
+layout(std430,binding=KV_BIND_VOXEL_INDEX) readonly buffer VoxelIndex {
+    int bricks[16384]; // flat water layers, bit 3 cutouts, -1 mixed
+    uvec2 pointSources[16384]; // one bit per point emitter in XZY order
+};
+#endif
+#ifdef KV_BIND_PRECIPITATION
+layout(std430,binding=KV_BIND_PRECIPITATION) readonly buffer Precipitation {
+    uint precipitation[8192];
+};
+#endif
+#ifdef KV_BIND_AREA_SOURCES
+layout(std430,binding=KV_BIND_AREA_SOURCES) readonly buffer AreaSources {
+    uint patches[256*17]; // exposed emissive rectangles by receiving section
+};
+#endif
+#ifdef KV_BIND_EMITTER_BRICKS
+layout(std430,binding=KV_BIND_EMITTER_BRICKS) readonly buffer EmitterBricks {
+    uint quarters[1048576]; // 4 m source and medium summaries in a 32 x 16 x 32 section ring
+};
+#endif

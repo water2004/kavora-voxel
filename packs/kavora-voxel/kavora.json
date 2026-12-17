@@ -4,6 +4,7 @@
   "name": "Kavora Voxel",
   "exports": "TEMPORAL_HDR",
   "materials": true,
+  "blockMaterials": "graph/materials.json",
   "replaceWeather": true,
   "replaceSky": true,
   "replaceWater": true,

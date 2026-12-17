@@ -139,9 +139,9 @@ void impact(ivec2 cell,vec3 base,float clock,float speed,vec4 seed,uint lane) {
         float dt = clock-(base.y-float(hit.x))/speed;
         if (hit.y!=1 || dt<0. || dt>.67) continue;
         ivec3 ground = ivec3(column.x,hit.x-1,column.y);
-        uvec2 block = voxel(ground);
-        bool water = kind(block)==3u;
-        if (!water && (kind(block)!=2u || emission(block)>0.)) continue;
+        uvec2 block = worldLoad(ground);
+        bool water = worldKind(block)==3u;
+        if (!water && (worldKind(block)!=2u || worldEmission(block)>0.)) continue;
         float when = (base.y-float(hit.x)+(water ? 1./9. : 0.))/speed;
         float age = clock-when;
         if (age<0. || age>=.65) continue;
@@ -170,13 +170,13 @@ void sediment() {
     vec4 clip = vp*vec4(delta,1.);
     if (clip.w<.15 || any(greaterThan(abs(clip.xy),vec2(1.015*clip.w)))) return;
     ivec3 cell = ivec3(floor(eye+delta));
-    if (kind(voxel(cell))!=3u) return;
+    if (worldKind(worldLoad(cell))!=3u) return;
     // The entire slab lies within the direct-light window.
     uvec2 field = directCells[gridIndex(cell-gridBase())];
     vec3 sun = unpackUnorm4x8(field.x).rgb*directLight();
     vec3 lamp = energy(field.y);
     float glint = seed.w*seed.w;
-    vec3 light = (sun*1.25+lightingScale.z*lamp*.86+.35*airDiffuse()*skyAccess(voxel(cell)))*exp(-WATER_EXTINCTION*d);
+    vec3 light = (sun*1.25+lightingScale.z*lamp*.86+.35*airDiffuse()*skyAccess(worldLoad(cell)))*exp(-WATER_EXTINCTION*d);
     uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),light*.25)),0.));
     float fade = smoothstep(.28,.92,d)*(1.-smoothstep(5.,8.5,d));
     float pixels = .5*float(screen.y)/(clip.w*length(inverseVP[1].xyz));

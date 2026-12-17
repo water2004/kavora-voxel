@@ -28,7 +28,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (leaves) ambient *= .78;
     else if (!plant) ambient *= columnAmbient(p,n);
     ambient *= mix(1.,lab.ao,materialScale.y);
-    uint emission = palette[id].info.z>>28;
+    uint emission = modelEmission(id);
     vec3 indirect=ambient*open;
     if (emission==0u) indirect+=distantLights(p,n);
     if (hasSpec(lab)) return distantFinish(lab,albedo,n,-v,L,indirect,directLight()*sun,open);

@@ -62,7 +62,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     float edge = 0.;
     // Suppress reservoirs on undersides, partial models, grass and anything
     // below the first open cell. Exposed sides still darken when damp.
-    bool paving = n.y>.998 && kind(block)==2u && abs(p.y-float(hit.x))<.03
+    bool paving = n.y>.998 && worldKind(block)==2u && abs(p.y-float(hit.x))<.03
                && id!=3 && id!=9 && id!=18 && id!=19 && id<32 && pore<.90;
     if (paving) {
         vec2 q = p.xz;

@@ -8,7 +8,7 @@ void main() {
     ivec3 cell = gridBase()+gridInvocation();
     int list = lavaList(cell);
     if (patches[list]==0u || !refreshProbe(cell)) return;
-    uint k = kind(voxel(cell));
+    uint k = worldKind(worldLoad(cell));
     if (k==0u || k==2u) return;
     mat3 plus = mat3(0.), minus = mat3(0.);
     lavaIrradiance(list,cell,plus,minus);

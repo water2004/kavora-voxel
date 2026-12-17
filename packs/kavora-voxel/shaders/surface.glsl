@@ -19,8 +19,8 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao,bool stationary) 
         vec3 w = mix(1.-f,f,vec3(delta));
         float k = w.x*w.y*w.z;
         if (k<.0005) continue;
-        uvec2 c = voxel(base+delta);
-        if (kind(c)==2u || kind(c)==0u) continue;
+        uvec2 c = worldLoad(base+delta);
+        if (worldKind(c)==2u || worldKind(c)==0u) continue;
         light += vec4(lampIrradiance(base+delta,n,stationary),skyAccess(c))*k;
         sum += k;
         bounce += irradianceAt(base+delta,n,skyAccess(c))*k;
@@ -45,7 +45,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 air = mainLight();
     vec3 r = p+n*.025;
     float depth = proximity<1. ? observedWaterDepth(r) : 0.;
-    bool localWater = proximity>0. && kind(atPoint(r))==3u;
+    bool localWater = proximity>0. && worldKind(atPoint(r))==3u;
     float wet = mix(float(depth>0.),float(localWater),proximity);
     float cosine = leaves ? .23+.63*abs(dot(n,air)) : max(0.,dot(n,air));
     float transmission = scatter*max(0.,-dot(h.normal,air));
@@ -119,14 +119,14 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         }
     }
     vec3 irradiance = ambient+local*lightingScale.z+direct;
-    if (kind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
+    if (worldKind(block)==3u && leaves) irradiance *= vec3(.58,.84,.91);
     return Lighting(irradiance+vec3(inEnd ? .00038 : .0035),ambient,specular);
 }
 
 vec3 emitted(uvec2 block,vec3 albedo,float proximity) {
-    float strength = emission(block);
+    float strength = worldEmission(block);
     float bright = max(albedo.r,max(albedo.g,albedo.b));
     float core = smoothstep(.07,.49,bright);
-    float mask = kind(block)==2u ? .28+.72*core : .023+.977*core;
-    return pigment(block)*strength*strength*proximity*mask*(.65+3.4*albedo);
+    float mask = worldKind(block)==2u ? .28+.72*core : .023+.977*core;
+    return worldTint(block)*strength*strength*proximity*mask*(.65+3.4*albedo);
 }

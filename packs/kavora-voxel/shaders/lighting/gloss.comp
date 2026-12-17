@@ -39,7 +39,7 @@ void main() {
     if (ssr.w<.999) {
         vec3 origin = eye+pos+n*.036;
         uvec2 voxelData = atPoint(origin);
-        float open = kind(voxelData)==0u ? (actor ? data.w : solidSky(data)) : skyAccess(voxelData);
+        float open = worldKind(voxelData)==0u ? (actor ? data.w : solidSky(data)) : skyAccess(voxelData);
         vec3 label;
         vec3 fallback = offscreen(origin,d,open,-1.,48,reach,label);
         width = mix(reach<0. ? 1. : reach/(dist+reach),width,ssr.w);

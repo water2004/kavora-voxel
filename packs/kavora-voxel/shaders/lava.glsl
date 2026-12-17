@@ -68,7 +68,7 @@ void lavaIrradiance(int list,ivec3 cell,inout mat3 plus,inout mat3 minus) {
         // An even-width patch may aim exactly at a voxel edge. The DDA
         // may enter either neighbour at the endpoint. Only earlier hits
         // can occlude it, irrespective of which index won the tie.
-        if (kind(hit.data)!=0u && hit.t+.002<length(delta)) continue;
+        if (worldKind(hit.data)!=0u && hit.t+.002<length(delta)) continue;
         // dω = h dx dy / r³. Each cosine lobe multiplies by the
         // positive projected coordinate / r. Along x, integrating x/r⁴
         // gives -1/(2r²). Along h apply the planar divergence theorem.

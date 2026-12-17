@@ -29,7 +29,7 @@ public final class GraphPlan {
         this.spec=spec;
         for (var name:("w h outW outH daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
-                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch terrainEpoch matrix rays").split(" "))
+                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch changedSections terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         for(var option:spec.controls.options) {
             vars.declare(option.key());
@@ -97,6 +97,7 @@ public final class GraphPlan {
         final Pass pass;
         final Value when, checkpoint;
         final Value[] groups, keys;
+        private final int[] dispatchGroups = {1,1,1};
         final double[] previous;
         private final Assignment[] store;
         private boolean valid;
@@ -122,9 +123,22 @@ public final class GraphPlan {
                 changed |= previous[i]!=next;
                 previous[i]=next;
             }
-            return changed;
+            if (!changed) return false;
+            // An empty work list (e.g. changedSections) does not run the
+            // pass or commit its state. Image extents still have to be positive.
+            for (int i=0;i<groups.length;i++) {
+                double count=groups[i].get();
+                if (count==0) {
+                    valid=false;
+                    return false;
+                }
+                if (!(count>0 && count<=Integer.MAX_VALUE))
+                    throw new IllegalArgumentException("Invalid group count " + count + " for " + pass.name);
+                dispatchGroups[i]=(int)Math.ceil(count);
+            }
+            return true;
         }
-        int groups(int axis) { return axis<groups.length?groups[axis].size():1; }
+        int groups(int axis) { return dispatchGroups[axis]; }
         void completed() { valid=true; apply(store); }
     }
 }

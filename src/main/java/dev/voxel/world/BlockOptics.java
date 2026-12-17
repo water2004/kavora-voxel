@@ -1,7 +1,7 @@
 package dev.voxel.world;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import dev.voxel.vk.PackSpec;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -21,6 +21,8 @@ final class BlockOptics {
     static final int AREA = 1 << 15;
     static final int SHEETS = 1 << 16;
     final OpticalPalette palette = new OpticalPalette();
+    private final BlockMaterials materials;
+    BlockOptics(PackSpec.BlockRule[] rules) { materials = new BlockMaterials(rules); }
     private final IdentityHashMap<BlockState, Integer> cache = new IdentityHashMap<>();
 
     int distantSlot(BlockState state) {
@@ -36,7 +38,7 @@ final class BlockOptics {
         if (state.isAir()) return AIR << 24;
         Integer material = cache.get(state);
         if (material == null) {
-            material = palette.append(state, describe(state));
+            material = palette.append(state, describe(state), materials.resolve(state));
             if (state.is(Blocks.LAVA)) material |= AREA;
             cache.put(state, material);
         }
@@ -66,8 +68,6 @@ final class BlockOptics {
         }
 
         if (state.getLightEmission() != 0) {
-            String path = BuiltInRegistries.BLOCK.getKey(block).getPath();
-            rgb = lamp(path, rgb);
             if (kind == AIR) kind = THIN;
         } else if ((kind == THIN || kind == AIR) && state.getFluidState().getType().isSame(Fluids.WATER)) {
             // Seagrass and kelp occupy fluid cells, including the surface of shallow water.
@@ -78,20 +78,6 @@ final class BlockOptics {
 
     private static int pack(int kind, int rgb) {
         return kind << 24 | Integer.reverseBytes(rgb) >>> 8;
-    }
-
-    /** Linear light tint for common emitters. Light level controls intensity separately. */
-    private static int lamp(String path, int fallback) {
-        if (path.contains("soul")) return 0x32deff;
-        if (path.contains("redstone_torch") || path.contains("redstone_ore")) return 0xff1608;
-        if (path.contains("lava") || path.contains("magma")) return 0xff4208;
-        if (path.contains("portal") || path.contains("amethyst") || path.contains("anchor")) return 0x9654ff;
-        if (path.contains("sea_lantern") || path.contains("end_rod")) return 0xb9eaff;
-        if (path.contains("copper") || path.contains("lichen") || path.contains("sculk")) return 0x62f5c8;
-        if (path.contains("torch") || path.contains("fire") || path.contains("lantern")
-                || path.contains("candle") || path.contains("furnace")) return 0xff7628;
-        if (path.contains("glowstone") || path.contains("lamp") || path.contains("shroomlight")) return 0xffad57;
-        return fallback;
     }
 
     /** Octant b = x + 2*z + 4*y. Reserve masks 0..7 for named kinds. */

@@ -13,7 +13,7 @@ uint classifyBeam(ivec3 receiver,ivec3 target) {
     int axis = ad.x==count ? 0 : ad.y==count ? 1 : 2;
     vec2 span = vec2(axis==0 ? ad.yz : axis==1 ? ad.xz : ad.xy);
     ivec3 stepDir = sign(delta);
-    uint type = kind(voxel(target));
+    uint type = worldKind(worldLoad(target));
     // Inset of the source in its cell, including its offset along Y.
     float a = .499-emitterRadius(type)-emitterRise(type);
     float n = float(count);
@@ -36,7 +36,7 @@ uint classifyBeam(ivec3 receiver,ivec3 target) {
             for (int x=lo.x;x<=hi.x;x++) {
                 ivec3 q = axis==0 ? ivec3(i,x,y) : axis==1 ? ivec3(x,i,y) : ivec3(x,y,i);
                 if (q==ad) continue;
-                uint k = kind(voxel(receiver+q*stepDir));
+                uint k = worldKind(worldLoad(receiver+q*stepDir));
                 if (k==0u) return 0u;
                 if (k!=1u && k!=7u) {
                     open = false;
@@ -59,12 +59,12 @@ uint lightMask(ivec3 cell) {
     if (max(abs(clip.x),abs(clip.y))>clip.w+2.9 || dot(origin,origin)>26.*26.) return 0u;
     // Deep air cells rarely host a surface. Omitting them, like
     // omitting off-screen cells, always retains the exact pixel path.
-    if (dot(origin,origin)>25. && kind(voxel(cell))==1u) {
+    if (dot(origin,origin)>25. && worldKind(worldLoad(cell))==1u) {
         int i=0;
         for (;i<6;i++) {
             ivec3 stepDir = ivec3(0);
             stepDir[i>>1] = (i&1)*2-1;
-            if (kind(voxel(cell+stepDir))!=1u) break;
+            if (worldKind(worldLoad(cell+stepDir))!=1u) break;
         }
         if (i==6) return 0u;
     }
@@ -85,7 +85,7 @@ void main() {
     ivec3 q = gridInvocation();
     ivec3 cell = gridBase()+q;
     int base = 3*gridIndex(q);
-    uint center = kind(voxel(cell));
+    uint center = worldKind(worldLoad(cell));
     if (center==0u || center==2u) {
         lobes[base] = lobes[base+1] = lobes[base+2] = uvec2(0);
         return;
@@ -102,7 +102,7 @@ void main() {
         ivec3 d = ivec3(0);
         d[i>>1] = (i&1)*2-1;
         if (!inGrid(q+d)) continue;
-        uint other = kind(voxel(cell+d));
+        uint other = worldKind(worldLoad(cell+d));
         if (other==0u || other==2u || other==5u || center==5u) continue;
         float w = ((center==1u || center==7u) && (other==1u || other==7u)) || center==other ? 1. : .16;
         int id = 3*draftIndex(cell+d);

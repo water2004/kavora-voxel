@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
  * The GPU samples the game's live block atlas, including its animation frames.
  */
 final class OpticalPalette {
-    private static final int STRIDE = 96, CAPACITY = 32768;
+    private static final int STRIDE = 112, CAPACITY = 32768;
     static final int BYTES = CAPACITY * STRIDE;
     private static final Direction[] FACES = Direction.values();
 
@@ -53,6 +53,8 @@ final class OpticalPalette {
         hasSpecular = LabMipmaps.ENABLED && sprites.keySet().stream().anyMatch(id -> id.getPath().endsWith("_s"));
         data.putInt(0, 0x808080);
         data.putInt(12, 0x808080);
+        data.putFloat(100,1f);
+        data.putFloat(104,1f);
         // Slot zero has no shape. Share the pack's snow colour with
         // snow-capped distant treetops, including coarse pages without IDs.
         var snow = models.get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite();
@@ -62,13 +64,15 @@ final class OpticalPalette {
     void flush(BiConsumer<Integer, ByteBuffer> upload) {
         if (uploaded == count) return;
         int start = uploaded * STRIDE;
-        upload.accept(VoxelWorld.CELL_BYTES + start, data.slice(start, count * STRIDE - start));
+        upload.accept(start, data.slice(start, count * STRIDE - start));
         uploaded = count;
     }
 
     int color(int material) {
         return data.getInt((material & 0x7fff) * STRIDE) & 0xffffff;
     }
+
+    float power(int material) { return data.getFloat((material & 0x7fff)*STRIDE+100); }
 
     int emission(int material, BlockState state) {
         int slot = material & 0x7fff;
@@ -113,11 +117,7 @@ final class OpticalPalette {
         return new Flux(red / area, green / area, blue / area);
     }
 
-    int filter(int material) {
-        return data.getInt((material & 0x7fff) * STRIDE) & 0xffffff;
-    }
-
-    int append(BlockState state, int optical) {
+    int append(BlockState state, int optical, BlockMaterials.Entry rule) {
         int kind = optical >>> 24;
         if (kind == BlockOptics.AIR || count == CAPACITY) return kind << 24;
         int id = count++;
@@ -197,6 +197,9 @@ final class OpticalPalette {
         int planes = sheets == null ? 0 : sheets.write(data, start);
         flags |= planes << 22;
         int level = state.getLightEmission();
+        data.putInt(start+96, rule.id()).putFloat(start+100, rule.power())
+                .putFloat(start+104, rule.transmission()).putInt(start+108, level);
+        if (level>0 && rule.tint()!=-1) optical = rule.tint();
         // The LabPBR mask controls visible radiance per texel. Its coverage
         // (e.g. a flame on a mostly transparent sprite) cannot replace the
         // block light that Minecraft propagated to neighbouring vertices.

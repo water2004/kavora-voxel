@@ -162,7 +162,7 @@ vec3 paneTint(vec3 pigment,bool clear) {
 }
 
 vec3 paneTint(uint id) {
-    return paneTint(unpackUnorm4x8(palette[id].info.x).rgb,(palette[id].info.z&(1u<<25))!=0u);
+    return paneTint(modelTint(id),(palette[id].info.z&(1u<<25))!=0u);
 }
 
 float frameOpacity(float alpha) { return saturate((alpha-.36)*1.5625); }
@@ -216,7 +216,7 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
                 // The same cached state outline is used for distant rays
                 // and the near voxel grid. A filled node of identical stairs
                 // or fences still has a separate outline in every block.
-                if (o.kind>=5 && o.lod==0 && (palette[o.paint>>16].info.z&15u)!=0u)
+                if (o.kind>=5 && o.lod==0 && modelBoxCount(o.paint>>16)!=0u)
                     shaped=true;
                 width=shaped ? 1 : 1<<o.level;
             }

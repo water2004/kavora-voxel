@@ -1,20 +1,14 @@
 const ivec3 extent = worldExtent;
-uvec2 voxel(ivec3 p) { return worldLoad(p); }
 uvec2 atPoint(vec3 p) { return worldLoad(ivec3(floor(p))); }
-uint kind(uvec2 v) { return worldKind(v); }
-uint slot(uvec2 v) { return worldModel(v); }
-vec3 pigment(uvec2 v) { return worldTint(v); }
 vec3 glassTransmission(uvec2 v) {
-    return pow(mix(vec3(.08),vec3(.98),pigment(v)),vec3(materialScale.w));
+    return pow(mix(vec3(.08),vec3(.98),worldTint(v)),vec3(materialScale.w));
 }
-vec3 averageBase(uvec2 v) { return worldAlbedo(v); }
 float skyAccess(uvec2 v) {
     if (terrestrial) return worldSkyLight(v);
     // The End admits light on both sides of the island, despite having
     // no vanilla sky-light volume. Visibility is queried geometrically.
     return inEnd ? 1. : 0.;
 }
-float emission(uvec2 v) { return worldEmission(v); }
 float coverage(vec3 p) {
     // The 16 m upload window can lag the eye by almost 10 m on any
     // axis. Stay inside the intersection of all possible windows, with
@@ -53,7 +47,7 @@ vec3 transmission(Hit h) {
 #include "glow.glsl"
 
 vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float span) {
-    uint id = slot(v);
+    uint id = worldModel(v);
     if (id==0u) return vec4(.5,.5,.5,1.);
     return blockFace(id,faceIndex(normal),local,span,unpackUnorm4x8(palette[id].info.y).rgb);
 }
@@ -61,8 +55,8 @@ vec4 surfaceTexel(uvec2 v, vec3 local, vec3 normal, float span) {
 #include "outline.glsl"
 
 bool shapeHit(uvec2 v,vec3 o,vec3 inv,float end,inout Hit h) {
-    uint id=slot(v);
-    if ((palette[id].info.z&15u)==0u) return kind(v)!=7u || emission(v)>.1;
+    uint id=worldModel(v);
+    if (modelBoxCount(id)==0u) return worldKind(v)!=7u || worldEmission(v)>.1;
     return outlineHit(id,o,inv,end,h.t,h.normal);
 }
 
@@ -113,8 +107,8 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
                 continue;
             }
         }
-        uvec2 v = voxel(p);
-        uint k = kind(v);
+        uvec2 v = worldLoad(p);
+        uint k = worldKind(v);
         if (k == 0u) break;
         float t = min(tMax.x,min(tMax.y,tMax.z));
         if (!visibility && isSheet(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
@@ -125,9 +119,9 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
         if (k == 4u) {
             float alpha = surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a;
             stop = !visibility && alpha>.48;
-            h.trans *= mix(vec3(1.),vec3(.26,.43,.16),visibility ? alpha : 0.);
+            h.trans *= mix(vec3(1.),vec3(.48,.80,.30)*worldTransmission(v),visibility ? alpha : 0.);
         }
-        if (k>=5u && (k!=7u || (!visibility && emission(v)>.1))) {
+        if (k>=5u && (k!=7u || (!visibility && worldEmission(v)>.1))) {
             if (shapeHit(v,origin-vec3(p),inv,min(float(limit),t),h)) {
                 if (k == 5u) h.trans *= glassTransmission(v);
                 else stop = k!=7u || !visibility;
@@ -158,5 +152,5 @@ Hit trace(vec3 origin,vec3 d,int limit,bool visibility) {
 
 vec3 visibilityAt(vec3 p, vec3 d, int meters) {
     Hit h = trace(p,d,meters,true);
-    return kind(h.data)==0u ? transmission(h) : vec3(0.);
+    return worldKind(h.data)==0u ? transmission(h) : vec3(0.);
 }

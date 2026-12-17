@@ -34,11 +34,11 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
         appearance = vec4(molten(base*base),0.);
         return appearance.rgb;
     }
-    if (kind(atPoint(p+.025*n))==0u) proximity = 0.;
+    if (worldKind(atPoint(p+.025*n))==0u) proximity = 0.;
     if (proximity<1. && id!=0) fallback.rgb = brickLighting(p+.026*n,n,fallback.r);
     // A luminous sheet (lichen, vines) may lie within its model's
     // backing face. Only consult the air side for a tagged emitter.
-    if (id==9 && emission(block)==0.) block = atPoint(p+n*.025);
+    if (id==9 && worldEmission(block)==0.) block = atPoint(p+n*.025);
     bool leaves = foliageReceiver(id,block);
     vec3 indirect = vec3(0.);
     vec4 incident = fallback;
@@ -73,9 +73,9 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec3 glow = emitted(block,albedo,proximity);
     if (id>=32) glow += veins(base,id==33);
     if (id==9 && proximity<1.) {
-        uint slotId=emission(block)>0. ? slot(block) : surfaceLamp(p,n);
-        if (slotId!=0u && (palette[slotId].info.z&(1u<<26))==0u) {
-            uint e = palette[slotId].info.z>>28;
+        uint slotId=worldEmission(block)>0. ? worldModel(block) : surfaceLamp(p,n);
+        if (slotId!=0u && !modelLava(slotId)) {
+            uint e = modelEmission(slotId);
             uvec2 source = uvec2((brickEmitterKind(slotId)<<24)|slotId,e<<24);
             glow += emitted(source,albedo,1.-proximity);
         }

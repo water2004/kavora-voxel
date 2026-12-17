@@ -8,13 +8,13 @@
 void main() {
     ivec3 q = gridInvocation();
     ivec3 cell = gridBase()+q;
-    uvec2 data = voxel(cell);
+    uvec2 data = worldLoad(cell);
     float open = skyAccess(data);
     vec3 trans = vec3(0.);
-    if (kind(data)==3u) {
+    if (worldKind(data)==3u) {
         float path;
         trans = waterSunlight(vec3(cell)+.5,mainLight(),refractedSun(mainLight()),true,path);
-    } else if (open>.0 && kind(data)!=2u) {
+    } else if (open>.0 && worldKind(data)!=2u) {
         vec3 p = vec3(cell)+.5;
         vec3 dir = mainLight();
         trans = columnVisibility(p,dir);
@@ -23,7 +23,7 @@ void main() {
         }
     }
     uvec2 entry = lampAt(cell);
-    if (hasMovingLights && kind(data)!=0u && kind(data)!=2u) {
+    if (hasMovingLights && worldKind(data)!=0u && worldKind(data)!=2u) {
         vec3 local = energy(entry.y);
         vec3 first = lampMoment(entry)*luminance(local);
         vec3 unused = vec3(0.);

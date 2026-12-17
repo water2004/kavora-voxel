@@ -4,17 +4,17 @@ import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.world.DistantTerrain;
 
-/** One VMA buffer, three descriptor ranges. Keep the addressable world prefix
+/** One VMA allocation for the selected streams. Keep the addressable world prefix
  * within the signed byte offsets used by the Java upload path. */
 record WorldLayout(int surfaceOffset, int worldBytes) {
     private static final long MIB = 1L << 20;
     private static final int ALIGN = 256;
 
-    static WorldLayout plan(DeviceProfile device, int local, boolean horizon) {
+    static WorldLayout plan(DeviceProfile device, int local, boolean horizon, boolean models) {
         var settings = VideoSettings.startup();
         return fit(device.storageRange, device.allocationLimit, local,
                 horizon ? settings.get(VideoOption.TERRAIN_MIB) : 0, settings.get(VideoOption.MODEL_MIB),
-                horizon && DistantTerrain.SURFACES ? DistantTerrain.MIN_SURFACE_BYTES : 0);
+                models && horizon && DistantTerrain.SURFACES ? DistantTerrain.MIN_SURFACE_BYTES : 0);
     }
 
     static WorldLayout fit(long range, long limit, int local, int terrainMiB, int modelMiB, int minSurface) {

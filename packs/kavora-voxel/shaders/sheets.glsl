@@ -12,7 +12,7 @@ vec3 plantOffset(ivec3 cell, vec2 range) {
 }
 
 bool sheetHit(uvec2 v,ivec3 cell,vec3 origin,vec3 d,float end,inout Hit h) {
-    uint id = slot(v);
+    uint id = worldModel(v);
     int count = int((palette[id].info.z>>22u)&7u);
     vec2 offsets = unpackUnorm4x8(palette[id].boxes[0].y&0x7fffffffu).zw*(255./240.);
     vec3 o = origin-vec3(cell);
@@ -52,7 +52,7 @@ bool sheetHit(uvec2 v,ivec3 cell,vec3 origin,vec3 d,float end,inout Hit h) {
         h.normal = normalize(vec3(n.x,0.,n.y))*(-sign(cosine));
     }
     if (nearest>=end) return false;
-    if (kind(v)==3u) h.wet += nearest-h.t;
+    if (worldKind(v)==3u) h.wet += nearest-h.t;
     h.t = nearest;
     h.data = v;
     return true;

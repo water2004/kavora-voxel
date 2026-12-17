@@ -111,7 +111,7 @@ vec3 filterShadow(vec3 p,vec3 n,vec3 lightDir,ivec2 at,vec2 f,float depth,float 
     float contactWeight = 1.-smoothstep(16.,27.,length(p-eye));
     if (!paged && occluded>.0001 && occluded<.9999 && nearest<3.4 && contactWeight>0.) {
         Hit contact = trace(p,lightDir,4,true);
-        vec3 hard = kind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
+        vec3 hard = worldKind(contact.data)==0u ? min(vec3(1.),sum/(1.-occluded)) : vec3(0.);
         sum = mix(sum,hard,contactWeight*(1.-smoothstep(.35,3.4,nearest)));
     }
     return sum;

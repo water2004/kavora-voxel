@@ -181,7 +181,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
         float travel = 0., support = 0.;
         if (local>0. || farPath<=0.) {
             Hit h = trace(from,dir,20,false);
-            if (kind(h.data)!=0u) {
+            if (worldKind(h.data)!=0u) {
                 travel = h.t;
                 support = min(local,coverage(from+dir*h.t))*(1.-smoothstep(15.,20.,h.t));
                 if (farPath<=0.) support = 1.;
@@ -228,9 +228,9 @@ float clippedWater(vec3 nearPoint) {
     float height = 8./9.-fract(eye.y);
     if (abs(height)>abs(nearPoint.y)+.002 || (nearPoint.y>0.)!=immersed) return 0.;
     ivec3 c = ivec3(floor(eye));
-    uvec2 v = voxel(c);
-    if (kind(v)!=3u || (palette[slot(v)].info.z&(1u<<25u))==0u) return 0.;
-    uint above = kind(voxel(c+ivec3(0,1,0)));
+    uvec2 v = worldLoad(c);
+    if (worldKind(v)!=3u || (palette[worldModel(v)].info.z&(1u<<25u))==0u) return 0.;
+    uint above = worldKind(worldLoad(c+ivec3(0,1,0)));
     if (above!=1u && above!=7u) return 0.;
     float t = min(1.,max(.0001,abs(height))/max(.0001,abs(nearPoint.y)));
     return max(.0005,t*length(nearPoint));
@@ -330,7 +330,7 @@ void main() {
         // the medium transition and the start of each visibility ray.
         if ((lab.maps&1u)!=0u) n=surfaceNormal(depthTex,p,pos);
         bool sourcePlane = abs(fract(q.y)-8./9.)<.022;
-        water = id!=0 ? id==14 : (n.y>.86 && kind(atPoint(q-.07*n))==3u) ||
+        water = id!=0 ? id==14 : (n.y>.86 && worldKind(atPoint(q-.07*n))==3u) ||
                 (coverage(q)<.01 && (sourcePlane || (n.y>.86 && base.b>base.r*1.18)));
         if (throughPane) {
             float behind = opaqueZ<=0. ? (opaque.a<0. ? 1e4 : opaque.a-5.) : length(reconstruct(uv,opaqueZ));
@@ -355,7 +355,7 @@ void main() {
         }
         if (water) {
             uvec2 above = atPoint(q+vec3(0,.4,0));
-            float support = kind(above)==0u ? 0. : coverage(q);
+            float support = worldKind(above)==0u ? 0. : coverage(q);
             vec3 tint=base.rgb*base.rgb;
             hdr = waterSurface(pos,ray,dist,mix(1.,skyAccess(above),support),n,lab,tint,parallax);
             hdr+=labEmission(lab,tint);

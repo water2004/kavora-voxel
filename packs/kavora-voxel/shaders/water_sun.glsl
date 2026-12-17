@@ -31,8 +31,8 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
             cell.xy = at + (forward-back)*stepDir;
             continue;
         }
-        uvec2 data = voxel(cell);
-        uint type = kind(data);
+        uvec2 data = worldLoad(cell);
+        uint type = worldKind(data);
         if (type==2u || type==0u) return -1.;
         if (type!=3u) return entered;
         precise vec2 t = (vec2(cell.xy+edge)-p.xy)*inv;

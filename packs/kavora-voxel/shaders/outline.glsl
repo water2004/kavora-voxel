@@ -3,12 +3,11 @@
 // Intersect the cached outline inside the DDA interval, including internal
 // stair risers. A bounding box never blocks the whole cell by construction.
 bool outlineHit(uint id,vec3 o,vec3 inv,float end,inout float t,inout vec3 normal) {
-    uint count = palette[id].info.z & 15u;
+    uint count = modelBoxCount(id);
     float nearest = 1e30;
     for (uint i=0u; i<count; ++i) {
-        uint box = palette[id].boxes[i>>2u][i&3u];
-        vec3 lo = vec3((uvec3(box)>>uvec3(0,5,10))&31u)/16.;
-        vec3 hi = vec3((uvec3(box)>>uvec3(15,20,25))&31u)/16.;
+        vec3 lo,hi;
+        modelBox(id,i,lo,hi);
         vec3 a = (lo-o)*inv, b = (hi-o)*inv;
         vec3 entry = min(a,b), exitT = max(a,b);
         float near = max(entry.x,max(entry.y,entry.z));

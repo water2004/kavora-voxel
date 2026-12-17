@@ -16,7 +16,6 @@ import java.util.function.BiConsumer;
  */
 final class RainColumns {
     static final int BYTES = 64 * 256 * 2;
-    private static final int OFFSET = VoxelWorld.CELL_BYTES + OpticalPalette.BYTES + VoxelBricks.BYTES;
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final LevelChunk[] owners = new LevelChunk[64];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
@@ -64,7 +63,7 @@ final class RainColumns {
         while (pending != 0) {
             int first = Long.numberOfTrailingZeros(pending);
             int count = Long.numberOfTrailingZeros(~(pending >>> first));
-            upload.accept(OFFSET + first * 512, data.slice(first * 512, count * 512));
+            upload.accept(first * 512, data.slice(first * 512, count * 512));
             pending &= ~((-1L >>> (64 - count)) << first);
         }
     }

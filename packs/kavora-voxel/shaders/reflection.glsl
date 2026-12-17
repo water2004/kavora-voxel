@@ -8,8 +8,8 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     if (!thin) {
         vec3 local=fract(point-.001*hit.normal);
         vec4 texel = surfaceTexel(hit.data,local,hit.normal,span);
-        lab=faceLab(slot(hit.data),faceIndex(hit.normal),local,hit.normal,dir,span);
-        albedo = mix(averageBase(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
+        lab=faceLab(worldModel(hit.data),faceIndex(hit.normal),local,hit.normal,dir,span);
+        albedo = mix(worldAlbedo(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
     }
     if (!hasSpec(lab) && (hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
@@ -17,14 +17,14 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao,false);
     Highlight h=Highlight(lab.normal,-dir,vec3(0.),0.);
     Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao*lab.ao,1.,
-            !hasSpec(lab) && (thin || kind(hit.data)==4u),labScatter(lab),true,h);
+            !hasSpec(lab) && (thin || worldKind(hit.data)==4u),labScatter(lab),true,h);
     if (hasSpec(lab)) {
         vec3 paint=albedo*albedo;
         DryMaterial m=labFinish(lab,paint,dryMaterial(1,paint));
         vec3 k=reflectedFraction(lobe(dot(lab.normal,-dir),m.roughness),m.f0);
         return transmission(hit)*((1.-m.metallic)*(1.-k)*paint*field.total+labEmission(lab,paint));
     }
-    uint family = veinType(slot(hit.data),hit.normal);
+    uint family = veinType(worldModel(hit.data),hit.normal);
     vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
     albedo *= albedo;
     return transmission(hit)*(albedo*field.total+materialScale.z*(emitted(hit.data,albedo,1.)+glow));
@@ -35,7 +35,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
 vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
                out float distanceToHit, out vec3 source) {
     Hit h = trace(origin,d,limit,false);
-    bool hit = kind(h.data)!=0u;
+    bool hit = worldKind(h.data)!=0u;
     bool observed = terrain.ring.z!=0 && terrestrial;
     float local = observed ? coverage(origin) : 1.;
     float weight = 0.;

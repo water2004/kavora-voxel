@@ -84,8 +84,9 @@ public final class HeldLights {
 
     private static void color(ByteBuffer out, ItemLights.Source source) {
         int rgb = source.color();
-        out.putFloat((rgb & 255)/255f).putFloat((rgb >> 8 & 255)/255f)
-                .putFloat((rgb >> 16 & 255)/255f).putFloat(source.radius());
+        float scale = source.power()/255f;
+        out.putFloat((rgb & 255)*scale).putFloat((rgb >> 8 & 255)*scale)
+                .putFloat((rgb >> 16 & 255)*scale).putFloat(source.radius());
     }
 
     ByteBuffer collect(GameRenderer renderer, VoxelWorld world, BlockOptics optics) {

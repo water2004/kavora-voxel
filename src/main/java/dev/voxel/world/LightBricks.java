@@ -25,13 +25,15 @@ final class LightBricks {
     private static final int BYTES_PER_PAGE = STRIDE * 4;
     static final int BYTES = COUNT * BYTES_PER_PAGE;
     private static final byte[] EMPTY = new byte[BYTES_PER_PAGE];
-    private static final int BASE = VoxelWorld.BYTES - BYTES;
     private final BlockOptics optics;
     private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer words = data.asIntBuffer();
     private final int[] result = new int[STRIDE], priority = new int[STRIDE];
     private final BitSet occupied = new BitSet(COUNT), dirty = new BitSet(COUNT);
     private final BitSet pending = new BitSet(COUNT), edits = new BitSet(COUNT);
+    // Sum the local coordinates of sources of the representative material.
+    // Even a full brick fits in three bytes (64 * 3 < 256).
+    private final int[] sums = new int[STRIDE];
     private long molten;
     private int minX, minY, minZ, cursor;
     private boolean first = true;
@@ -103,12 +105,15 @@ final class LightBricks {
         if (id == 0) return;
         int i = (j >> 2 & 3) | (j >> 4 & 12) | (j >> 6 & 48);
         int loc = (j & 3) | (j >> 2 & 12) | (j >> 4 & 48);
+        int xyz = (loc&3) | (loc>>2&3)<<8 | (loc>>4)<<16;
         if (lava) molten |= 1L << i;
         int rank = intensity + (lava ? 0 : 16);
         if (rank > priority[i]) {
             priority[i] = rank;
+            sums[i] = xyz;
             result[i] = id | loc << 15 | (lava ? 1 << 30 : 0);
         } else if ((result[i] & 32767) == id) {
+            sums[i] += xyz;
             result[i] += 1 << 21;
         }
     }
@@ -221,6 +226,15 @@ final class LightBricks {
     private void publish(int p) {
         boolean any = false, changed = false;
         for (int i=0;i<64;i++) {
+            int n = 1+(result[i]>>21 & 63);
+            // A single lamp remains exact. Groups use the centroid rather
+            // than the first occupied corner. Keep thermal area codes intact.
+            if (n>1 && priority[i]!=0 && (result[i] & (1<<30))==0) {
+                int x = ((sums[i]&255) + n/2)/n;
+                int z = ((sums[i]>>8&255) + n/2)/n;
+                int y = ((sums[i]>>16) + n/2)/n;
+                result[i] = (result[i] & ~(63<<15)) | (x | z<<2 | y<<4)<<15;
+            }
             any |= result[i] != 0;
             changed |= words.get(p*STRIDE+i) != result[i];
         }
@@ -254,7 +268,7 @@ final class LightBricks {
         for (int p=dirty.nextSetBit(0); p>=0;) {
             int end = dirty.nextClearBit(p);
             int offset = p * BYTES_PER_PAGE;
-            upload.accept(BASE+offset,data.slice(offset,(end-p)*BYTES_PER_PAGE));
+            upload.accept(offset,data.slice(offset,(end-p)*BYTES_PER_PAGE));
             p = dirty.nextSetBit(end);
         }
         dirty.clear();

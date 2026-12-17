@@ -63,7 +63,7 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
             float hit=t,stop=next;
             vec3 local=p-vec3(cell-originFrame.xyz);
             uint id=o.paint>>16;
-            bool shaped=o.kind>=5 && o.lod==0 && (palette[id].info.z&15u)!=0u;
+            bool shaped=o.kind>=5 && o.lod==0 && modelBoxCount(id)!=0u;
             vec3 normal=vec3(0.);
             if (shaped) {
                 if (!outlineHit(id,local,vec3(inv,1e20),next,hit,normal)) hit=next;

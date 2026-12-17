@@ -17,8 +17,8 @@ import java.util.Map;
 
 /** Resolved alongside the block palette, so resource reloads replace both. */
 final class ItemLights {
-    record Source(int color, int level, float radius) {}
-    private static final Source DARK = new Source(0, 0, 0);
+    record Source(int color, int level, float radius, float power) {}
+    private static final Source DARK = new Source(0, 0, 0, 0);
     private final Map<Identifier, Source> definitions = new HashMap<>();
     private final IdentityHashMap<BlockState, Source> blocks = new IdentityHashMap<>();
     final BlockOptics optics;
@@ -38,7 +38,7 @@ final class ItemLights {
                         float radius = obj.has("radius") ? obj.get("radius").getAsFloat() : .08f;
                         if (level < 0 || level > 15 || !(radius > 0 && Float.isFinite(radius)))
                             throw new IllegalArgumentException("Invalid light parameters");
-                        definitions.put(Identifier.parse(entry.getKey()), new Source(Integer.reverseBytes(rgb) >>> 8, level, radius));
+                        definitions.put(Identifier.parse(entry.getKey()), new Source(Integer.reverseBytes(rgb) >>> 8, level, radius, 1));
                     } catch (RuntimeException e) {
                         KavoraVoxel.LOG.warn("Bad held light for {}", entry.getKey(), e);
                     }
@@ -71,6 +71,6 @@ final class ItemLights {
             case BlockOptics.THIN -> .083f;
             default -> .12f;
         };
-        return new Source(tint, level, radius);
+        return new Source(tint, level, radius, optics.palette.power(material));
     }
 }

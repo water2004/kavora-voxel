@@ -11,8 +11,22 @@ public final class PackSpec {
     private static final Gson JSON = new Gson();
     public enum Input {
         color, depth, camera, opaqueDepth, opaqueColor, atlas, solid, translucent,
-        labIndex, labSolid, labTranslucent, actorDepth, voxels, distant, models, lights,
+        labIndex, labSolid, labTranslucent, actorDepth, voxels, blockModels, voxelIndex, areaSources,
+        emitterBricks, precipitation, distant, models, lights,
         rasterColor, rasterDepth, acceleration, geometry, hdr, frameDepth, motion, reactive
+    }
+    public record BlockRule(String[] blocks, Map<String,String> state, int id, String emissionColor,
+                            Float emissionPower, Float transmission) {
+        private void validate() throws IOException {
+            if (blocks==null || blocks.length==0 || id<0
+                    || emissionPower!=null && !(Float.isFinite(emissionPower) && emissionPower>=0)
+                    || transmission!=null && !(transmission>=0 && transmission<=1)
+                    || emissionColor!=null && !emissionColor.matches("#[a-fA-F0-9]{6}"))
+                throw new IOException("Invalid material for block group " + id);
+            for (String name:blocks) if (name==null || !name.matches("#?([a-z0-9_.-]+:)?[a-z0-9_./-]+"))
+                throw new IOException("Invalid block selector " + name);
+            if (state!=null && state.containsValue(null)) throw new IOException("Missing state value in group " + id);
+        }
     }
     public record Option(String key, String page, int initial, int min, int max, int step,
                          String unit, String[] labels, String enabled, String capability,
@@ -53,7 +67,8 @@ public final class PackSpec {
     public int api;
     public String id, name, exports = "COLOR";
     public boolean materials, replaceSky, replaceWater, replaceWeather;
-    public String graph, resources, options, frame, prelude;
+    public String graph, resources, options, frame, prelude, blockMaterials;
+    public transient BlockRule[] rules = {};
     public transient Path root;
     public transient Controls controls;
     public transient Frame params;
@@ -70,7 +85,7 @@ public final class PackSpec {
         return value;
     }
     public boolean voxels() { return reads(Input.voxels); }
-    public boolean distant() { return reads(Input.distant); }
+    public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
     public int passCount() { return steps.length; }
     public static Path resolve(Path root,String file) throws IOException {
@@ -100,6 +115,8 @@ public final class PackSpec {
         spec.data=read(root,spec.resources,Resources.class);
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
         spec.params=spec.frame==null ? new Frame() : read(root,spec.frame,Frame.class);
+        if (spec.blockMaterials!=null) spec.rules=read(root,spec.blockMaterials,BlockRule[].class);
+        for (BlockRule rule:spec.rules) rule.validate();
         spec.validate();
         return spec;
     }
@@ -137,7 +154,7 @@ public final class PackSpec {
         data.inputs.forEach((input,slot) -> add(slot,switch(input) {
             case acceleration -> Port.acceleration;
             case camera -> Port.uniform;
-            case voxels, distant, models, lights, geometry -> Port.buffer;
+            case voxels, blockModels, voxelIndex, areaSources, emitterBricks, precipitation, distant, models, lights, geometry -> Port.buffer;
             case hdr, frameDepth, motion, reactive -> Port.storage;
             default -> Port.sampler;
         }));
@@ -168,8 +185,6 @@ public final class PackSpec {
         long boundaries=Arrays.stream(steps).filter(p->p.kind==Pass.Kind.reconstruct).count();
         if (resolved!=(hdr?1:0) || boundaries!=resolved) throw new IOException("Invalid reconstruction boundary");
         if (!output || steps.length==0) throw new IOException("Missing output or graph");
-        if ((distant() || reads(Input.lights) || reads(Input.models)) && !voxels())
-            throw new IOException("Scene buffers require voxel capture");
         if (data.raster!=null) {
             binding(Input.camera); binding(Input.atlas); binding(Input.models); binding(Input.labIndex);
             binding(Input.rasterColor); binding(Input.rasterDepth);

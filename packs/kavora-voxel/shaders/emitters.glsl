@@ -64,7 +64,7 @@ bool cubeRay(vec3 p,vec3 d,ivec3 target,out vec3 box) {
     // A 14 m light radius plus subcell offsets crosses at most 26 planes.
     for (int i=0;i<27;i++) {
         if (cell==target) break;
-        if (kind(voxel(cell))==2u) {
+        if (worldKind(worldLoad(cell))==2u) {
             box = vec3(cell);
             return true;
         }
@@ -102,10 +102,10 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool cubes) {
         }
         ivec3 blocker;
         Hit probe = traceTo(p,dir,26,true,cell,blocker);
-        if (kind(probe.data)==0u) {
+        if (worldKind(probe.data)==0u) {
             sum += transmission(probe);
             passed++;
-        } else if (kind(probe.data)==2u) {
+        } else if (worldKind(probe.data)==2u) {
             vec3 box = vec3(blocker);
             vec2 size = projectedOccluder(p,delta,box,axis,corner,radius);
             width[j] = size.x;
@@ -120,7 +120,7 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool cubes) {
     if (passed>0.) return sum*(visible/passed);
     if (visible<.001) return vec3(0.);
     Hit center = traceTo(p,d,26,true,cell);
-    return kind(center.data)==0u ? transmission(center)*visible : vec3(0.);
+    return worldKind(center.data)==0u ? transmission(center)*visible : vec3(0.);
 }
 
 vec3 lampRays(vec3 p,vec3 n,int tile,Highlight h,out vec3 specular) {
@@ -138,22 +138,22 @@ vec3 lampRays(vec3 p,vec3 n,int tile,Highlight h,out vec3 specular) {
     for (int i=0;i<count;i++) {
         if ((status.y&(1u<<i))!=0u) continue;
         ivec3 cell = emitterCell(tile,i);
-        uvec2 emitter = voxel(cell);
-        float e = emission(emitter);
-        vec3 shift = vec3(.5,.5+emitterRise(kind(emitter)),.5);
+        uvec2 emitter = worldLoad(cell);
+        float e = worldEmission(emitter);
+        vec3 shift = vec3(.5,.5+emitterRise(worldKind(emitter)),.5);
         vec3 delta = vec3(cell)+shift-p;
         float r2 = dot(delta,delta);
-        float intensity = lampIntensity(e,r2);
+        float intensity = lampIntensity(e,r2)*worldPower(emitter);
         if (intensity<=0.) continue;
         vec3 d = delta*inversesqrt(max(.0001,r2));
         float factor = dot(n,d);
         if (factor<=.001) continue;
         vec3 trans = (status.x&(1u<<i))!=0u ? vec3(1.) :
-            lampVisibility(p,delta,d,cell,kind(emitter),(cubeMask&(1u<<i))!=0u);
-        vec3 source = trans*pigment(emitter)*intensity;
+            lampVisibility(p,delta,d,cell,worldKind(emitter),(cubeMask&(1u<<i))!=0u);
+        vec3 source = trans*worldTint(emitter)*intensity;
         sum += source*factor;
         if (h.alpha2>0.) {
-            float size = emitterRadius(kind(emitter));
+            float size = emitterRadius(worldKind(emitter));
             float radius2 = size*size/(r2+size*size);
             specular += source*max(0.,dot(h.normal,d))*ggx(h,d,radius2);
         }

@@ -40,8 +40,8 @@ vec3 terrainAlbedo(TerrainHit hit,vec3 p,vec3 ray,out Lab lab) {
 vec3 terrainEmitter(uint materials,vec3 base) {
     uint id = materials&65535u;
     if (id==0u) return base;
-    float level = float(palette[id].info.z>>28)/15.;
-    return unpackUnorm4x8(palette[id].info.x).rgb*(level*lampGain(level));
+    float level = float(modelEmission(id))/15.;
+    return modelTint(id)*(level*lampGain(level));
 }
 
 // Lights below ceilings are still present. Restrict the local query to
@@ -80,7 +80,7 @@ vec3 distantLights(vec3 p,vec3 n) {
             }
             uint paint=terrain.words[at+1];
             float w=(1.-r2/64.)*inv;
-            vec3 flux=terrainEmitter(paint>>16,unpackTerrain(paint));
+            vec3 flux=terrainEmitter(paint>>16,unpackTerrain(paint))*modelPower(paint>>16);
             sum+=(w*w*min(float(side),2.25/inv))*cosine*flux;
         }
     }
@@ -215,7 +215,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
         if (hasSpec(lab)) return distantFinish(lab,pigment,n,ray,L,ambient,sun,open);
     }
     uint id = hit.materials&65535u;
-    if (type==7 && (palette[id].info.z&(1u<<26u))!=0u) return molten(pigment);
+    if (type==7 && modelLava(id)) return molten(pigment);
     vec3 lit = pigment*(ambient+sun*cosine*open+.0035);
     if (type==7) lit += materialScale.z*(vec3(.22)+3.*pigment)*terrainEmitter(hit.materials,sqrt(pigment));
     return lit;

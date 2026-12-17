@@ -14,7 +14,6 @@ import java.util.function.BiConsumer;
 final class LavaSurfaces {
     private static final int LIMIT = 16;
     private static final int STRIDE = LIMIT + 1;
-    private static final int BASE = VoxelWorld.CELL_BYTES + OpticalPalette.BYTES + VoxelBricks.BYTES + RainColumns.BYTES;
     static final int BYTES = 256 * STRIDE * Integer.BYTES;
 
     private final int[] cells;
@@ -67,7 +66,7 @@ final class LavaSurfaces {
             for (int shape : patches[p]) distribute(base | shape);
         }
         upload.asIntBuffer().put(lists);
-        submit.accept(BASE,upload.duplicate());
+        submit.accept(0,upload.duplicate());
         rebuild = false;
     }
 
