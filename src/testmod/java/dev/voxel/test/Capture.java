@@ -331,6 +331,7 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         int duration = switch (scene) {
+            case CLOUD_PAN -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;

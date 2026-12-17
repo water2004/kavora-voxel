@@ -8,15 +8,16 @@ public final class CloudComparison {
 
     public static String sample(String scene,int frame,int span) {
         int step=frame%span;
-        boolean detailed=(frame/span&1)!=0;
+        boolean fixed=MODE.equals("standard") || MODE.equals("detailed");
+        boolean detailed=fixed ? MODE.equals("detailed") : (frame/span&1)!=0;
         String variant=detailed ? "detailed" : "standard";
-        if(step==0) {
+        if(frame==0 || !fixed && step==0) {
             Settings.preview(Settings.saved().with(Option.CLOUDS,1)
                     .with(Option.FULL_CLOUDS,Boolean.getBoolean("voxel.fullClouds") ? 1 : 0)
                     .with(Option.CLOUD_RENDERING,detailed ? 1 : 0));
             System.setProperty("voxel.scene",scene+"-"+variant);
         }
         if(MODE.equals("moving")) HybridRenderer.INSTANCE.setCaptureOffset(step/60f);
-        return frame<2*span && step==span-1 ? scene+"-"+variant+".png" : null;
+        return !fixed && frame<2*span && step==span-1 ? scene+"-"+variant+".png" : null;
     }
 }
