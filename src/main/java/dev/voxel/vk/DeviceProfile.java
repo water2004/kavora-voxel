@@ -92,7 +92,7 @@ public final class DeviceProfile {
                 && format(gpu,VK_FORMAT_R16G16B16A16_SFLOAT,io | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT)
                 && format(gpu,VK_FORMAT_R8G8B8A8_UNORM,io | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
         depthBlit = inputFormats && format(gpu,VK_FORMAT_D32_SFLOAT,VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT);
-        packedInterpolation = inputFormats && format(gpu,VK_FORMAT_B10G11R11_UFLOAT_PACK32,io | VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        packedInterpolation = inputFormats && format(gpu,VK_FORMAT_B10G11R11_UFLOAT_PACK32,io);
         boolean exports=reconstruction();
         facts=java.util.Map.of(
                 RAY_QUERY, () -> rays()?1:0,
@@ -151,7 +151,7 @@ public final class DeviceProfile {
 
     public boolean supports(int selection, boolean interpolation) {
         if (selection == 0) return true;
-        if (!inputFormats || (!interpolation && !depthBlit) || (interpolation && selection == 2 && !packedInterpolation))
+        if (!inputFormats || (!interpolation && !depthBlit) || (interpolation && AddonSupport.packedOutput(selection) && !packedInterpolation))
             return false;
         return addons.stream().anyMatch(a -> a.supports(selection, interpolation));
     }

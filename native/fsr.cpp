@@ -139,12 +139,15 @@ public:
             desc.maxUpscaleSize = {cfg.width, cfg.height};
             return create(&context, &desc.header, nullptr);
         }
+        ffxCreateContextDescFrameGenerationVersion version{};
+        version.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION, &backend.header};
+        version.version = FFX_FRAMEGENERATION_VERSION;
         ffxCreateContextDescFrameGeneration desc{};
-        desc.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, &backend.header};
+        desc.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, &version.header};
         desc.flags = FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED;
         desc.maxRenderSize = {cfg.renderWidth, cfg.renderHeight};
         desc.displaySize = {cfg.width, cfg.height};
-        desc.backBufferFormat = FFX_API_SURFACE_FORMAT_R11G11B10_FLOAT;
+        desc.backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
         return create(&context, &desc.header, nullptr);
     }
 
@@ -183,7 +186,9 @@ public:
         interpolate.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
         interpolate.frameID = f.sequence;
         interpolate.commandList = f.cmd;
-        interpolate.presentColor = resource(f.color, VK_FORMAT_B10G11R11_UFLOAT_PACK32, true);
+        // Preserve the game's full SDR precision for FFX input and history.
+        // Only the interpolation UAV has a three-component SPIR-V store.
+        interpolate.presentColor = resource(f.color, VK_FORMAT_R8G8B8A8_UNORM, true);
         interpolate.outputs[0] = resource(f.output, VK_FORMAT_B10G11R11_UFLOAT_PACK32, true);
         interpolate.numGeneratedFrames = 1;
         interpolate.reset = f.reset != 0;

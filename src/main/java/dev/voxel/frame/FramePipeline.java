@@ -14,6 +14,7 @@ import dev.voxel.frame.FrameEffects.Plan;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.vk.DeviceProfile;
+import dev.voxel.vk.InterpolationResolve;
 import dev.voxel.vk.StorageImage;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -56,6 +57,8 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private RenderTarget main;
     private TextureTarget reduced, packLayer;
     private PresentationBatch batch;
+    private InterpolationResolve unpack;
+    private StorageImage previousScene;
     private boolean layerReady;
     private StorageImage hdr, depth, motion, mask, resolved, clean, generated;
     private NativeEffect sr, fg;
@@ -140,9 +143,10 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
                 }
                 if (prepared.fg() != null) {
                     var entry = prepared.fg();
-                    if (entry.effect().width == width && entry.effect().height == height)
+                    if (entry.effect().width == width && entry.effect().height == height) {
                         fg = entry.submit(encoder);
-                    else entry.discard();
+                        if (fg != null) unpack = entry.resolve();
+                    } else entry.discard();
                 }
                 LOG.info("Active SR {} FG {} at {}x{} -> {}x{}",sr == null ? "off" : sr.name,
                         fg == null ? "off" : fg.name,width,height,plan.width(),plan.height());
@@ -227,10 +231,10 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             initialized = true;
         }
         if (fg != null && clean == null) {
-            // FFX writes float3. Its Vulkan storage image needs three channels.
-            int format = plan.interpolation() == 2 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
-            clean = allocate(plan.width(),plan.height(),format);
+            int format = unpack != null ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
+            clean = allocate(plan.width(),plan.height(),VK_FORMAT_R8G8B8A8_UNORM);
             generated = allocate(plan.width(),plan.height(),format);
+            if (unpack != null) previousScene = allocate(plan.width(),plan.height(),VK_FORMAT_R8G8B8A8_UNORM);
             batch = new PresentationBatch(presenter,encoder,plan.width(),plan.height());
         }
         for (int i = firstNew; i < images.size(); i++) images.get(i).initialize(cmd,s,false);
@@ -264,8 +268,18 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
                 if (effect == fg && !reset) {
                     VulkanCommandEncoder.memoryBarrier(cmd,s);
                     var target = batch.targets().get(index-1);
-                    blit(cmd,s,output.image(),((VulkanGpuTexture)target.getColorTexture()).vkImage(),
-                            plan.width(),plan.height(),false);
+                    if (unpack == null) {
+                        blit(cmd,s,output.image(),((VulkanGpuTexture)target.getColorTexture()).vkImage(),
+                                plan.width(),plan.height(),false);
+                    } else {
+                        // FFX emits one midpoint. Its input is dead after
+                        // dispatch, so reuse it for unpacking the result.
+                        var view = (VulkanGpuTextureView)main.getColorTextureView();
+                        unpack.apply(cmd,plan.width(),plan.height(),view.vkImageView(),
+                                previousScene.view(),motion.view(),output.view(),source.view());
+                        VulkanCommandEncoder.memoryBarrier(cmd,s);
+                        copy(cmd,s,source.image(),target);
+                    }
                 }
                 // All indices reuse a single SDK output after copying it.
                 if (index != count) VulkanCommandEncoder.memoryBarrier(cmd,s);
@@ -304,11 +318,14 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     }
 
     private void copy(VkCommandBuffer cmd, MemoryStack s, long image, RenderTarget destination) {
+        copy(cmd,s,image,((VulkanGpuTexture)destination.getColorTexture()).vkImage());
+    }
+
+    private void copy(VkCommandBuffer cmd, MemoryStack s, long image, long dst) {
         var copy = VkImageCopy.calloc(1,s);
         copy.extent().set(plan.width(),plan.height(),1);
         copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        long dst = ((VulkanGpuTexture)destination.getColorTexture()).vkImage();
         vkCmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,dst,VK_IMAGE_LAYOUT_GENERAL,copy);
     }
 
@@ -375,6 +392,10 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
                 generationFence.close();
             }
             consecutive = record(fg,cmd,s,clean,generated,reset);
+            // The deferred present includes view models and HUD. Keep a
+            // separate, unconverted endpoint for the next real pair.
+            if (consecutive && previousScene != null)
+                copy(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),previousScene.image());
             if (plan.interpolation() == 2) generationFence = encoder.createFence();
             if (!consecutive) fg = null;
             middleReady = consecutive && !reset;
@@ -437,7 +458,11 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             generationFence = null;
         }
         if (fg != null) encoder.queueForDestroy(fg::close);
+        if (unpack != null) encoder.queueForDestroy(unpack::close);
+        unpack = null;
         if (batch != null) batch.close();
+        retire(previousScene);
+        previousScene = null;
         retire(clean);
         retire(generated);
         fg = null;

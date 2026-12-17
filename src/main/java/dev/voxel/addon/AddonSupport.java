@@ -41,6 +41,11 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
         };
     }
 
+    /** All FG inputs are RGBA8. Only the FidelityFX output uses RGB11/11/10. */
+    public static boolean packedOutput(int selection) {
+        return provider(selection).equals("fsr");
+    }
+
     public boolean supports(int selection, boolean interpolation) {
         return provider.equals(provider(selection)) && (interpolation ? maxGenerated > 0 : reconstruction.state == Status.FOUND);
     }
@@ -125,6 +130,7 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
         if (PACKS.stream().anyMatch(pack -> pack.name().equals("fsr"))) {
             for (var feature : List.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderInt16"),
                     new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "shaderFloat16"),
+                    new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageReadWithoutFormat"),
                     new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageWriteWithoutFormat"))) {
                 var featureSet = new FeatureSet("FidelityFX " + feature,Set.of(),Set.of(feature));
                 try {

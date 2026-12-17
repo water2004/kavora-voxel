@@ -1,0 +1,44 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+
+// The presentation image is bottom-up. FFX and the motion field are top-down.
+// Restore the missing low bits of a packed sample only when both RGBA8
+// endpoints agree with it. Never feed HUD or hand layers into this pass.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D currentScene;
+layout(binding=1) uniform sampler2D previousScene;
+layout(binding=2) uniform texture2D velocity;
+layout(binding=3) uniform texture2D intermediate;
+layout(binding=4,rgba8) uniform writeonly image2D outputScene;
+
+vec2 midpointOffset(vec2 uv) {
+    ivec2 extent=textureSize(velocity,0);
+    ivec2 p=clamp(ivec2(uv*extent),ivec2(0),extent-1);
+    return texelFetch(velocity,p,0).xy*(.5/vec2(extent));
+}
+
+vec3 unpackColor(vec2 uv,vec3 packedColor) {
+    // The field is defined at the current frame, not the midpoint.
+    vec2 offset=midpointOffset(uv-midpointOffset(uv));
+    if (any(greaterThanEqual(abs(offset),min(uv,1.-uv)))) return packedColor;
+    vec2 pos=vec2(uv.x,1.-uv.y);
+    offset.y=-offset.y;
+    vec3 a=textureLod(previousScene,pos+offset,0.).rgb;
+    vec3 b=textureLod(currentScene,pos-offset,0.).rgb;
+    // Absolute uncertainty of the UNORM endpoints plus the relative
+    // rounding bound of the 6/6/5 mantissa bits in R11G11B10.
+    vec3 tolerance=vec3(1./255.)+packedColor/vec3(64.,64.,32.);
+    vec3 delta=max(abs(a-packedColor),abs(b-packedColor))/tolerance;
+    float error=max(delta.r,max(delta.g,delta.b));
+    vec3 midpoint=roundEven((a+b)*127.5)/255.;
+    return mix(midpoint,packedColor,smoothstep(1.,2.,error));
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(outputScene);
+    if (any(greaterThanEqual(p,size))) return;
+    ivec2 top=ivec2(p.x,size.y-1-p.y);
+    vec3 generated=texelFetch(intermediate,top,0).rgb;
+    imageStore(outputScene,p,vec4(unpackColor((vec2(top)+.5)/size,generated),1.));
+}

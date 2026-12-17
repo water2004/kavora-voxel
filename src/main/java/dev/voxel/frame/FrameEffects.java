@@ -2,9 +2,11 @@ package dev.voxel.frame;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import dev.voxel.addon.AddonSupport;
 import dev.voxel.addon.NativeEffect;
 import dev.voxel.shader.spi.PackAdapter.Exports;
 import dev.voxel.vk.DeviceProfile;
+import dev.voxel.vk.InterpolationResolve;
 import dev.voxel.settings.VideoSettings;
 import java.io.IOException;
 import org.lwjgl.system.MemoryStack;
@@ -35,7 +37,7 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
         }
     }
 
-    record Entry(NativeEffect effect, VkDevice device, long pool, VkCommandBuffer commands) {
+    record Entry(NativeEffect effect, VkDevice device, long pool, VkCommandBuffer commands, InterpolationResolve resolve) {
         private void releasePool() { vkDestroyCommandPool(device,pool,null); }
 
         NativeEffect submit(VulkanCommandEncoder encoder) {
@@ -53,6 +55,7 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
 
         void discard() {
             releasePool();
+            if (resolve != null) resolve.close();
             effect.close();
         }
     }
@@ -99,7 +102,8 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
             check(vkEndCommandBuffer(cmd),"end SDK initialization");
             LOG.info("Prepared {} at {}x{} -> {}x{}",effect.name,effect.width,effect.height,plan.width,plan.height);
-            return new Entry(effect,device,pool,cmd);
+            var resolve = interpolation && AddonSupport.packedOutput(id) ? new InterpolationResolve(device) : null;
+            return new Entry(effect,device,pool,cmd,resolve);
         } catch (IOException | RuntimeException unavailable) {
             if (pool != 0) vkDestroyCommandPool(device,pool,null);
             if (effect != null) effect.close();
