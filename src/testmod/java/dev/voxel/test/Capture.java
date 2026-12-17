@@ -141,6 +141,16 @@ public final class Capture {
             preparing = server.submit(() -> Scene.optics(server.overworld()));
             return;
         }
+        if (scene.name().startsWith("SHADE_") && !built) {
+            built = true;
+            preparing = server.submit(() -> scene.courtyard(server.overworld()));
+            return;
+        }
+        if (scene.name().startsWith("CONE_") && !built) {
+            built = true;
+            preparing = server.submit(() -> Scene.cone(server.overworld()));
+            return;
+        }
         if (scene.needsLakeHouse()) {
             // The whole fixture fits within one chunk of each camera. Never synchronously
             // generate server chunks by writing blocks immediately after a far teleport.
@@ -331,7 +341,7 @@ public final class Capture {
 
         System.setProperty("voxel.scene", "warmup");
         int duration = switch (scene) {
-            case CLOUD_PAN -> BURST;
+            case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;

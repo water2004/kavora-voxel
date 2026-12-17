@@ -26,6 +26,15 @@ enum Scene {
     GLAZING(.37, 199, -143, 0, 0, 7400),
     LOWSUN(18, 193.4, -20, 98, 12, 11940),
     SANDBAR(.37, 197, -16, 0, 24, 11650),
+    // Fixed sun and receiver. Cross the lighting volume on each axis independently.
+    SHADE_NEAR(240, 201, -54, 0, 21, 9650),
+    SHADE_SIDE(240, 201, -92, 0, 8, 9650),
+    SHADE_HIGH(240, 221, -54, 0, 52, 9650),
+    SHADE_OPEN(240, 221, -54, 0, 52, 9650),
+    SHADE_PULL(240, 201, -54, 0, 21, 9650, new Sweep(0, 0, -38, 0, -13)),
+    CONE_NEAR(342, 201, -56, 0, 17, 10100),
+    CONE_SIDE(342, 206, -88, 0, 12, 10100),
+    CONE_HIGH(342, 228, -56, 0, 52, 10100),
     // Scoped takes start outside Sodium's six-chunk radius. Visit the
     // corresponding ground scene first to seed its observation record.
     SCOPEHOUSE(1055,129,936,90,21.55f,7600),
@@ -407,6 +416,31 @@ enum Scene {
                 set(level, new BlockPos(x, 191, z), STONE);
                 set(level, new BlockPos(x, 192, z), SAND);
             }
+        }
+    }
+
+    // A raised beam should cast a detached shadow, with sunlight under
+    // the span. The adjacent glass and fence test tint and partial shapes.
+    void courtyard(ServerLevel level) {
+        BlockPos origin = new BlockPos(240, 192, -32);
+        for (int x=-18; x<=18; x++) for (int z=-12; z<=12; z++)
+            set(level, origin.offset(x, 0, z), SMOOTH_QUARTZ);
+        for (int z=-8; z<=8; z++) {
+            Block roof = this==SHADE_OPEN && Math.abs(z)<=3 ? AIR : STONE_BRICKS;
+            for (int x=-11; x<=-9; x++) set(level, origin.offset(x, 8, z), roof);
+            for (int x=-2; x<=0; x++) set(level, origin.offset(x, 6, z), STAINED_GLASS.blue());
+            if (Math.abs(z)==8) for (int y=1; y<=7; y++)
+                set(level, origin.offset(-10, y, z), STONE_BRICKS);
+            if ((z&1)==0) for (int y=1; y<=4; y++) set(level, origin.offset(7, y, z), OAK_FENCE);
+        }
+    }
+
+    static void cone(ServerLevel level) {
+        BlockPos origin = new BlockPos(331, 192, -32);
+        for (int z=-13; z<=13; z++) for (int x=-13; x<=38; x++) {
+            set(level, origin.offset(x, 0, z), SMOOTH_QUARTZ);
+            int height = 18-(int)Math.round(2*Math.hypot(x,z));
+            for (int y=1; y<=height; y++) set(level, origin.offset(x, y, z), STONE);
         }
     }
 
