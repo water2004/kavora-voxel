@@ -2,6 +2,8 @@
 // textures, heuristic sky fill or learned source participates in these paths.
 #include "formation.glsl"
 #include "cloud_model.glsl"
+#include "environment_ray.glsl"
+#include "capture_ray.glsl"
 #ifdef PT_ICE
 #include "ice_path.glsl"
 const bool isIce=true;
@@ -150,8 +152,7 @@ void main() {
     int index = p.y*size.x+p.x;
     float tau = pixels[index].medium.x;
     if (tau<=0.) return;
-    vec2 uv = (vec2(p)+.5)/vec2(size);
-    vec3 d = viewRay(uv-jitterPixels.xy/vec2(screen));
+    vec3 d = captureRay(p,size);
     vec3 light = solar.y<-.07 ? -solar : solar;
     float curvature = cloudCurvature(d.y);
     vec2 limits = cloudLimits(cloudOrigin().y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);

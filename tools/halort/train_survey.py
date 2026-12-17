@@ -140,6 +140,8 @@ def train(args, mode):
     manifests = [root/name for root in sorted({f.parent for f in files}) for name in ("trace.json","views.json")]
     if mode=="joint":
         manifests.append(DATA/"angular/weights.pt")
+    if args.init:
+        manifests.append(args.init)
     for f in [*manifests, *files, *validation]:
         digest.update(f.read_bytes())
     settings = dict(digest=digest.hexdigest(), mode=mode, batch=args.batch, patience=args.patience,
@@ -149,6 +151,8 @@ def train(args, mode):
     torch.manual_seed(SEED)
     print(mode, settings, torch.cuda.get_device_name(), flush=True)
     net = (joint.build() if mode=="joint" else student(mode != "fitted")).train()
+    if args.init:
+        net.load_state_dict(torch.load(args.init,weights_only=True,map_location="cpu"))
     ema = copy.deepcopy(net).requires_grad_(False).eval()
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, fused=True)
     epoch, step, stale = 0, 0, 0
@@ -240,6 +244,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--folder", type=Path, default=DATA)
     p.add_argument("--mode", choices=["multi", "fitted", "angular", "joint", "all"], default="all")
+    p.add_argument("--init",type=Path,help="Fine-tune compatible weights with a fresh optimizer")
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--patience", type=int, default=5)
     p.add_argument("--tolerance", type=float, default=.002)
@@ -248,6 +253,8 @@ if __name__ == "__main__":
     p.add_argument("--decay", type=float, default=.2)
     p.add_argument("--eager", action="store_true", help="Disable CUDA graph replay")
     args = p.parse_args()
+    if args.init and args.mode=="all":
+        p.error("Select a single architecture for --init")
     if not (0 < args.floor <= args.lr and 0 < args.decay < 1 and 0 <= args.tolerance < 1
             and args.patience > 0 and args.batch > 0):
         p.error("Invalid training settings")

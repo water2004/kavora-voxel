@@ -75,6 +75,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
         halo = null;""")
     if mode in ("capture", "renderer", "pt"):
         shutil.copy2(HERE / "halo_profile.comp", SHADERS)
+        shutil.copy2(HERE / "capture_ray.glsl", SHADERS)
         if mode in ("renderer", "pt") and not survey:
             scenes = WORK / "src/testmod/java/dev/voxel/test/Scene.java"
             replace(scenes, "enum Scene {", "enum Scene {\n    " + "\n    ".join(training_views()))

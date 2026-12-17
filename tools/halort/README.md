@@ -83,12 +83,17 @@ foreach ($layer in "liquid","ice") {
     & $py tools/halort/transport.py $layer --environment --train 8 --valid 2 --blind 2 --offline
 }
 & $py tools/halort/transport.py ice --dense --train 16 --valid 4 --blind 4 --offline
+& $py tools/halort/transport.py liquid --forward --train 16 --valid 3 --blind 3 --offline
 & $py tools/halort/train_survey.py --mode joint --folder "$dir/transport" --lr 0.00012
 & $py tools/halort/package_cloud.py "$dir/transport/joint/weights.pt"
 ./dev.ps1 build
 ~~~
 
-补充数据共 136 个视角，均为每个命中像素 4096 条条件路径，最大散射次数 128。末四个分量依次是多次散射、单次散射、上半球和下半球贡献总和。它们已乘以首次碰撞概率。训练时加入原多天气方向光数据中每八个视角取一个的子集，保留训练与验证划分。旧数据只监督方向光。联合训练选择验证损失最低的权重。盲测结果在 .dev/halo/transport/joint/blind.csv，按游戏网格的补边规则对完整视角评估，报告方向光归一化绝对误差与按逸出概率加权的上半球绝对误差。有限体素域、半精度密度和截断仍会引入偏差。
+补充数据包括 136 个常规视角和 22 个逆光窄视场，每个命中像素 4096 条条件路径，最大散射次数 128。末四个分量依次是多次散射、单次散射、上半球和下半球贡献总和。它们已乘以首次碰撞概率。训练时加入原多天气方向光数据中每八个视角取一个的子集，保留训练与验证划分。旧数据只监督方向光。联合训练选择验证损失最低的权重。盲测结果在 .dev/halo/transport/joint/blind.csv，按游戏网格的补边规则对完整视角评估，报告方向光归一化绝对误差与按逸出概率加权的上半球绝对误差。有限体素域、半精度密度和截断仍会引入偏差。
+
+逆光采集在各自的数据划分内按光源附近的光学厚度分层抽样，沿光源方向重新追踪 160 × 128 条主视线，覆盖 1080p 下两档云分辨率的角采样间距。第 12 项特征用两次散射的一阶矩 g² 计算 Henyey–Greenstein 宽瓣参考。超出宽瓣的相函数峰值按直射分量在直射与各向同性漫射估计之和中的占比加权。路径标签仍使用完整 OPAC 相函数。训练端的 `joint.features` 与运行时的 `transportPhase` 需保持一致。
+
+上面的联合训练可以从 angular 独立开始。本轮复用了 9cf7f7a 对应的联合训练检查点，先把原有 `joint` 输出目录另存为 `joint_rawphase`，再给联合训练命令传入 `--init "$dir/transport/joint_rawphase/weights.pt" --lr 0.000016`。微调会重建优化器并校验数据与初始权重摘要。运行时仅使用最后打包的权重。
 
 用下列命令交替测量标准与细致，按次序各运行两段。每段 64 帧，跳过开头 12 帧和结尾 4 帧。主视图包括特征、推理及合成，环境贴图单列。整帧含其余渲染通道。CPU 帧间隔取下一帧开始时的记录。在 runScenes 加入 `-Dvoxel.fullClouds=true` 可按屏幕分辨率逐像素测试。上一个实验阶段的 CUDA 桥接和 NV 专用基准留在 Git 提交 f685e95 中。
 

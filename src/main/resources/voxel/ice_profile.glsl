@@ -7,7 +7,7 @@ HaloRay iceProfile(vec3 ray,out vec4 angles) {
     if(total<.00001) return HaloRay(vec4(0.),vec4(0.));
     vec3 light=solar.y<-.07 ? -solar : solar;
     float c=clamp(dot(ray,light),-1.,1.);
-    angles=vec4(c,ray.y,light.y,log(1.+phaseLookup(c,true,true)));
+    angles=vec4(c,ray.y,light.y,phaseLookup(c,true,true));
     vec4 depth;
     const vec4 scales=vec4(4.,1.,.25,.125);
     int j=0;

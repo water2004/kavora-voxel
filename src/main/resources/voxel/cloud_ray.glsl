@@ -25,7 +25,7 @@ HaloRay profile(vec3 ray,out vec4 angles) {
     const vec4 scales = vec4(4.,1.,.25,.125);
     vec3 light = solar.y < -.07 ? -solar : solar;
     float c = clamp(dot(ray,light),-1.,1.);
-    angles = vec4(c,ray.y,light.y,log(1.+phaseLookup(c,false,true)));
+    angles = vec4(c,ray.y,light.y,phaseLookup(c,false,true));
     vec4 depth = vec4(0.);
     float first = firstCloudShell(limits.x);
     float total = 0., lightT = 0.;

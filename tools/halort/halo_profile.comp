@@ -1,4 +1,5 @@
 #include "sky.glsl"
+#include "capture_ray.glsl"
 vec4 target;
 #include "cloud_ray.glsl"
 layout(std430, binding=100) writeonly buffer Profiles { vec4 planes[]; };
@@ -9,8 +10,7 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(volumeImage);
     if (any(greaterThanEqual(p,size))) return;
-    vec2 uv = (vec2(p)+.5)/vec2(size);
-    vec3 ray = viewRay(uv-jitterPixels.xy/vec2(screen));
+    vec3 ray = captureRay(p,size);
     vec4 angles;
     target = vec4(0.);
 #ifdef PT_ICE
@@ -26,7 +26,8 @@ void main() {
     planes[base] = data.depth;
     planes[base+1] = data.medium;
 #ifdef HALO_TRAINING
-    planes[base+2] = angles;
+    // Archive raw log phase independently of the network feature transform.
+    planes[base+2] = vec4(angles.xyz,log(1.+angles.w));
     planes[base+3] = target;
 #endif
 }

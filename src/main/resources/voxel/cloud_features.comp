@@ -5,6 +5,19 @@
 layout(std430,binding=100) buffer Features { uint layerMask; uint values[]; };
 #include "cloud_ray.glsl"
 
+// Only a visible beam carries the sharp single-scatter peak. Keep the
+// broad OPAC tail up to a two-collision HG lobe (first moment g²).
+// Weight the excess by beam power relative to an isotropic diffuse field.
+// This conditions an input. The network still predicts all orders.
+float transportPhase(vec4 medium,vec4 angles) {
+    float g2=medium.y*medium.y;
+    float q=1.+g2*g2-2.*g2*angles.x;
+    float broad=(1.-g2*g2)/(4.*AIR_PI*q*sqrt(q));
+    float phase=angles.w, beam=medium.z*phase;
+    float diffuse=(1.-medium.z)/(4.*AIR_PI);
+    return log(1.+mix(min(phase,broad),phase,beam/(beam+diffuse)));
+}
+
 bool encodeRay(ivec2 p,int layer) {
 #ifdef CLOUD_MAP
     ivec2 size=imageSize(environmentImage);
@@ -26,6 +39,7 @@ bool encodeRay(ivec2 p,int layer) {
     vec4 depth=vec4(log(1.+.2*q.x),sqrt(sqrt(max(q.yzw-q.xyz,vec3(0.)))));
     vec4 medium=hit.medium;
     if(medium.x<=0.) angles=vec4(0.);
+    else angles.w=transportPhase(medium,angles);
     medium.x=1.-exp(-.2*medium.x);
     int i=6*((p.y+layer*size.y)*size.x+p.x);
     values[i]=packHalf2x16(depth.xy);

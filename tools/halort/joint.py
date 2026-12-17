@@ -13,6 +13,7 @@ def inputs(path_fn, root, split):
         for space in ("camera","environment"):
             files.extend(path_fn(root/layer/space,split))
     files.extend(path_fn(root/"ice/dense",split))
+    files.extend(path_fn(root/"liquid/forward",split))
     return files
 
 
@@ -30,6 +31,21 @@ def build():
     return net.to(memory_format=torch.channels_last)
 
 
+def features(raw):
+    # Match transportPhase in cloud_features.comp. Attenuate only the
+    # excess over the broad two-collision lobe, preserving the OPAC tail.
+    x=condition(raw,True)
+    g2=raw[...,5].square()
+    q=1.+g2.square()-2.*g2*raw[...,8]
+    broad=(1.-g2.square())/(4.*torch.pi*q*q.sqrt())
+    phase=raw[...,11].expm1()
+    beam=phase*raw[...,6]
+    diffuse=(1.-raw[...,6])/(4.*torch.pi)
+    filtered=torch.lerp(torch.minimum(phase,broad),phase,beam/(beam+diffuse))
+    x[:,11]=filtered.log1p()*(raw[...,4]>0)
+    return x
+
+
 def patches(file):
     raw=load(file)
     interaction=-torch.expm1(-raw[...,4])
@@ -43,12 +59,16 @@ def patches(file):
         escaped=sky+raw[...,15]/SAMPLES
         if (escaped>interaction+.001).any() or (raw[...,12:]<0).any():
             raise ValueError(f"Invalid transport in {file}")
-    x=condition(raw,True)[0]
+    x=features(raw)[0]
     y=torch.stack([sky,escaped,direct,interaction])
-    # No supervision on replicated rows beyond the panorama.
-    if x.size(-2)==160:
-        x=F.pad(x[None],(0,0,48,48),"replicate")[0]
-        y=F.pad(y,(0,0,48,48))
+    # Fill the receptive field around narrow views and panorama rows,
+    # with loss restricted to the traced pixels.
+    h,w=x.shape[-2:]
+    if h<256 or w<256:
+        dx,dy=max(0,256-w),max(0,256-h)
+        pad=(dx//2,dx-dx//2,dy//2,dy-dy//2)
+        x=F.pad(x[None],pad,"replicate")[0]
+        y=F.pad(y,pad)
     for a,b in zip(x.split(256,-1),y.split(256,-1)):
         if b[-1].any():
             yield torch.cat([a,b])
@@ -96,11 +116,11 @@ def report(root,path_fn):
         writer=csv.writer(f)
         writer.writerow(["layer","projection","cloud_pixels","direct_nL1","upper_fraction_mae","unresolved_fraction"])
         for layer in ("liquid","ice"):
-            for projection in (("camera","environment","dense") if layer=="ice" else ("camera","environment")):
+            for projection in (("camera","environment","dense" if layer=="ice" else "forward")):
                 totals=torch.zeros(6,device="cuda",dtype=torch.float64)
                 for file in path_fn(root/layer/projection,"blind"):
                     raw=load(file)
-                    direct,upper=predict(net,condition(raw,True).half(),projection=="environment")[0]
+                    direct,upper=predict(net,features(raw).half(),projection=="environment")[0]
                     hit=-torch.expm1(-raw[...,4])
                     truth=raw[...,12:14].sum(-1)/SAMPLES
                     sky=raw[...,14]/SAMPLES
