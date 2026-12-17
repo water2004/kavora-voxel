@@ -12,8 +12,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK = ROOT / ".dev" / "halo" / "project"
 VK = WORK / "src/main/java/dev/voxel/vk"
-PASSES = WORK / "src/shaderShared/java/dev/voxel/vk/Pass.java"
-SHADERS = WORK / "src/main/resources/voxel"
+PACK = WORK / "packs/kavora-voxel"
+GRAPH = PACK / "graph"
+SHADERS = PACK / "shaders"
+SHARED = WORK / "src/shaderShared/java/dev/voxel/vk"
 CAMERAS = ("cloud_rim,cloud_face,cloud_noon,cloud_bands,cloud_west,clouddawn,cloud_top,cloud_rain,"
            "cloud_sea,cloud_above,highnoon,cloud_over,pines,dusk,cloud_deck,clouddusk")
 VERIFICATION = "cloud_rim,cloud_noon,cloud_rain,clouddawn"
@@ -58,9 +60,14 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     if (WORK / "src").exists():
         shutil.rmtree(WORK / "src")
     shutil.copytree(ROOT / "src", WORK / "src")
+    if PACK.resolve() != ROOT / ".dev/halo/project/packs/kavora-voxel":
+        raise RuntimeError("Refusing to overwrite redirected pack")
+    if PACK.exists():
+        shutil.rmtree(PACK)
+    shutil.copytree(ROOT / "packs/kavora-voxel", PACK)
     if mode == "baseline":
         return
-    java = VK / "HybridCompute.java"
+    java = VK / "GraphExecutor.java"
     # Allocate after the shipped frame bindings. Live shadows and held lights
     # keep their own slots even while the offline probe is recording.
     first = 1 + max(int(slot) for path in SHADERS.rglob("*")
@@ -70,21 +77,43 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     with (SHADERS / "frame.glsl").open("a", encoding="utf8") as frame:
         for name, slot in slots.items():
             frame.write(f"\n#define HALO_{name} {slot}\n")
-    replace(java, "int step=options.fullClouds() ? 1 : 2;", "int step=2;")
-    replace(java, "boolean detail=daylight && options.predictClouds();",
-            "boolean detail=false;")
-    replace(java, "case CLOUD_COMPOSE, VOLUME -> {", "case CLOUD_COMPOSE -> {}\n                    case VOLUME -> {")
+    # Only the generated test client owns readback and reference uniforms.
+    # Dispatch, order and all intermediate images use normal graph declarations.
+    resources = json.loads((GRAPH/"resources.json").read_text())
+    resources["batch"]["when"] = "0"
+    frame = json.loads((GRAPH/"frame.json").read_text())
+    frame["variables"].update(cw="ceil(w/2)", ch="ceil(h/2)")
+    frame["state"].update(probeFirst="0", probeActive="0", surveyX="0", surveyZ="0")
+    (GRAPH/"frame.json").write_text(json.dumps(frame, indent=2))
+    inputs = {"probeData": slots["BUFFER"]}
+    if mode == "pt":
+        inputs["probePhase"] = slots["PHASE"]
+        resources["images"].append(dict(binding=slots["FIELD"], sampled=slots["VOLUME"],
+                                       format="r16f", size=["1024", "1024", "96"]))
+    resources["inputs"].update(inputs)
+    (GRAPH/"resources.json").write_text(json.dumps(resources, indent=2))
+    replace(SHARED/"PackSpec.java", "enum Input {", "enum Input {\n        " + ", ".join(inputs) + ",")
+    replace(SHARED/"PackSpec.java", "case voxels, distant,", "case " + ", ".join(inputs) + ", voxels, distant,")
     shutil.copy2(HERE / "HaloProbe.java", VK)
     replace(java, "private GpuProfile profile;", "private GpuProfile profile;\n    private HaloProbe halo;")
-    replace(java, "releaseImages();\n        int hdr", "releaseImages();\n        halo = new HaloProbe(device,s,w,h);\n        int hdr")
-    replace(java, "int bytes = copyWorld(cmd, stack);", "halo.begin(cmd,stack);\n            int bytes = copyWorld(cmd, stack);")
-    original = next(line.strip() for line in java.read_text(encoding="utf8").splitlines()
-                    if "var sets = kernels.descriptors(" in line)
-    replace(java, original, f"var sets = kernels.descriptors(s,{first + len(slots)});"
-            f"\n        halo.bind(sets.get({slots['BUFFER']}),s);")
-    replace(java, "private void releaseImages() {", """private void releaseImages() {
-        if (halo != null) halo.release(encoder);
-        halo = null;""")
+    replace(java, "int bytes=copyWorld(cmd,stack);", """if (fresh || halo==null) {
+                if (halo!=null) halo.release(encoder);
+                halo=new HaloProbe(device,stack,target.width,target.height);
+            }
+            halo.begin(cmd,stack);
+            plan.vars.set("probeFirst",halo.first());
+            plan.vars.set("probeActive",halo.active());
+            int bytes=copyWorld(cmd,stack);""")
+    replace(java, "case color ->", "case probeData -> halo.bind(slot,s);\n                " +
+            ("case probePhase -> halo.bindPhase(slot,s);\n                " if mode=="pt" else "") + "case color ->")
+    replace(java, "resources.close();", "if (halo!=null) halo.release(encoder);\n        resources.close();")
+    def probes(*items):
+        path = GRAPH/"passes.json"
+        passes = json.loads(path.read_text())
+        i = next(i for i, p in enumerate(passes) if p["name"] == "volume")
+        passes[i:i] = [dict(name=k, shader=k+".comp", when=when, groups=groups) for k,when,groups in items]
+        path.write_text(json.dumps(passes,indent=2))
+        replace(java,"op.completed();",f'if (pass.name.equals("{items[-1][0]}")) halo.capture(cmd,stack);\n                op.completed();')
     if mode in ("capture", "renderer", "pt"):
         shutil.copy2(HERE / "halo_profile.comp", SHADERS)
         shutil.copy2(HERE / "capture_ray.glsl", SHADERS)
@@ -116,36 +145,12 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                 src = f"#define PT_GROUP\n#define PT_STRIPES {stripes}\n" + src
             (SHADERS / "pt_trace.comp").write_text(
                 f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
-            replace(java, "return sets;", f"halo.bindPhase(sets.get({slots['PHASE']}),s);\n        return sets;")
-            replace(java, "halo = new HaloProbe(device,s,w,h);", f"""halo = new HaloProbe(device,s,w,h);
-        create(cmd, s, {slots['FIELD']}, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
-            replace(PASSES, "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
-            replace(java, "case VOLUME -> {", """case PT_FIELD -> {
-                        if (daylight && halo.first()) kernels.run(cmd,pass,sets,1024,1024,96);
-                    }
-                    case HALO_PROFILE -> {
-                        if (daylight && halo.first()) kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);
-                    }
-                    case PT_TRACE -> {
-                        if (daylight && halo.active()) {
-                            kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);
-                            halo.capture(cmd,stack);
-                        }
-                    }
-                    case VOLUME -> {""")
-            if survey:
-                replace(java, "                            kernels.run(cmd,pass,sets,(width+1)/2,(height+1)/2);",
-                        "                            kernels.run(cmd,pass,sets,8*((width+1)/2),"
-                        f"8*Math.ceilDiv((height+1)/2,{stripes}));")
+            groups = ["w/2", f"ceil(h/2)/{stripes}"] if survey else ["w/16", "h/16"]
+            probes(("pt_field", "daylight&&probeFirst", ["128","128","96"]),
+                   ("halo_profile", "daylight&&probeFirst", ["w/16","h/16"]),
+                   ("pt_trace", "daylight&&probeActive", groups))
             return
-        replace(PASSES, "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, HALO_PROFILE, VOLUME,")
-        replace(java, "case VOLUME -> {", """case HALO_PROFILE -> {
-                        if (daylight) {
-                            kernels.run(cmd, pass, sets, (width+1)/2, (height+1)/2);
-                            halo.capture(cmd,stack);
-                        }
-                    }
-                    case VOLUME -> {""")
+        probes(("halo_profile", "daylight", ["w/16","h/16"]))
         return
 
     replace(SHADERS / "volume/volume.comp", '#include "sky.glsl"',
@@ -211,7 +216,7 @@ def capture(mode, scenes, folder, out, samples, offline, width=640, height=360, 
         import tempfile
         previous = Path(tempfile.mkdtemp(prefix="previous-", dir=WORK.parent))
         shots.rename(previous / "screenshots")
-    subprocess.run([str(wrapper), "-p", str(WORK), "runScenes", f"-Pscenes={scenes}",
+    subprocess.run([str(wrapper), "-p", str(WORK), "runScenes", "-PbuiltPack", f"-Pscenes={scenes}",
                     f"-Pwidth={2*width}", f"-Pheight={2*height}", f"-Dvoxel.fixedTime={fixed}", "-Dvoxel.distance=6",
                     *extra, f"-Dvoxel.samples={samples}",
                     f"-Dvoxel.haloDir={folder}", f"-Dvoxel.haloMode={'replay' if mode == 'reference' else mode}"],

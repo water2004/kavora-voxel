@@ -5,7 +5,7 @@ import struct
 import torch
 from graph import Plan, Map
 
-ASSET = Path(__file__).resolve().parents[2]/"src/main/resources/sky/clouds/transport.bin"
+ASSET = Path(__file__).resolve().parents[2]/"packs/kavora-voxel/sky/clouds/transport.bin"
 
 
 def package(checkpoint, dest):

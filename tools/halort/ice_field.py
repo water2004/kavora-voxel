@@ -1,6 +1,6 @@
 """Match the renderer's high ice sheet, including its independent OPAC phase table."""
 import random
-from stage import SHADERS, VK, replace
+from stage import SHADERS, GRAPH, replace
 
 
 def views(samples, seed):
@@ -21,7 +21,7 @@ def overcast(samples, seed, root):
     # uniform weather origin commonly lands between ice filaments.
     import numpy as np
     rng = random.Random(seed)
-    field = np.fromfile(root/"src/main/resources/sky/clouds/revelation_maps.bin",
+    field = np.fromfile(root/"packs/kavora-voxel/sky/clouds/revelation_maps.bin",
                         dtype=np.uint8,offset=4*(1024**2+256**2+32**2),
                         count=4*512**2).reshape(512,512,4)/255.
     types = np.maximum(1.5*field[...,:3]-.5,0.)
@@ -42,11 +42,10 @@ def overcast(samples, seed, root):
 
 
 def install():
-    renderer = VK.parent / "shader/builtin/HybridRenderer.java"
-    replace(renderer, "double u = (eye.x-1.5*dx)/20000, v = (eye.z-1.5*dz)/20000;",
-            "double u = (surveyX-.5*dx)/20000, v = (surveyZ-.5*dz)/20000;")
-    replace(renderer,"Math.IEEEremainder(eye.x-dx, 3144000)","Math.IEEEremainder(surveyX, 3144000)")
-    replace(renderer,"Math.IEEEremainder(eye.z-dz, 3144000)","Math.IEEEremainder(surveyZ, 3144000)")
+    frame = GRAPH/"frame.json"
+    for key,axis in (("X","dx"),("Z","dz")):
+        replace(frame,f"eye{key}-1.5*{axis}",f"survey{key}-.5*{axis}")
+        replace(frame,f"eye{key}-{axis},3144000",f"survey{key},3144000")
     for name in ("pt_trace.comp","pt_field.comp"):
         replace(SHADERS/name,'#include "formation.glsl"', '#define PT_ICE\n#include "formation.glsl"')
     replace(SHADERS/"halo_profile.comp",'#include "sky.glsl"','#define PT_ICE\n#include "sky.glsl"')

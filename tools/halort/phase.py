@@ -5,7 +5,7 @@ import numpy as np
 
 
 def write_inverse(folder, ice=False):
-    asset = Path(__file__).resolve().parents[2] / "src/main/resources/sky/clouds/revelation_phase.bin"
+    asset = Path(__file__).resolve().parents[2] / "packs/kavora-voxel/sky/clouds/revelation_phase.bin"
     row = np.fromfile(asset, dtype="<f2", count=512, offset=2*512*2 if ice else 0).astype(np.float64)
     theta = np.linspace(np.pi, 0., 65537)
     mu = np.cos(theta)

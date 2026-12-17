@@ -159,7 +159,7 @@ def errors(net, images):
 
 
 def predict(net, features, panorama):
-    # Follow CloudModel.plan and prepare.comp, including the two duplicated
+    # Follow CloudModel.program and prepare.comp, including the two duplicated
     # longitude texels. Do not split a panorama into separate training crops.
     h,w=features.shape[-2:]
     dh,dw=2+(-(h+2))%64,2+(-(w+2))%64

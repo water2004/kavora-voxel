@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import random
 
-from stage import WORK, VK, capture, prepare, replace, write_inverse
+from stage import WORK, VK, GRAPH, capture, prepare, replace, write_inverse
 
 DATA = WORK.parent / "survey"
 SAMPLES = 4096
@@ -63,7 +63,7 @@ def install(views):
     for v in views:
         key = v["name"].upper()
         entries.append(f"{key}(-402, {v['altitude']}, -366, {v['yaw']}, {v['pitch']}, {v['tick']}),")
-        params.append(f"case {key} -> dev.voxel.shader.builtin.HybridRenderer.INSTANCE.survey("
+        params.append(f"case {key} -> dev.voxel.KavoraVoxel.SHADERS.active().survey("
                       f"{v['seconds']}, {v['rain']}f, {v['x']}, {v['z']});")
     replace(test / "Scene.java", "enum Scene {", "enum Scene {\n    " + "\n    ".join(entries))
     capture = test / "Capture.java"
@@ -71,7 +71,7 @@ def install(views):
             "switch (scene) {\n                " + "\n                ".join(params) +
             "\n            }\n            target = new Vec3(scene.x,scene.y,scene.z);")
     replace(capture, "!reviewed ? 60 : 24", "!reviewed ? 60 : 6")
-    renderer = VK.parent / "shader/builtin/HybridRenderer.java"
+    renderer = VK.parent / "shader/pack/PackRenderer.java"
     replace(renderer, "private float sunAngle, rain,", """private float surveyRain, surveyX, surveyZ;
     public void survey(float seconds, float precipitation, float x, float z) {
         captureOffset = seconds;
@@ -80,9 +80,13 @@ def install(views):
         surveyZ = z;
     }
     private float sunAngle, rain,""")
-    replace(renderer, "state.cloudColor = 0;", "rain = surveyRain;\n        state.cloudColor = 0;")
-    replace(renderer, "double x = eye.x - 9.39692620786 * seconds, z = eye.z - 3.42020143326 * seconds;",
-            "double x = surveyX, z = surveyZ;")
+    replace(renderer, 'plan.vars.set("rain",rain);', """rain=surveyRain;
+        plan.vars.set("rain",rain);
+        plan.vars.set("surveyX",surveyX);
+        plan.vars.set("surveyZ",surveyZ);""")
+    frame = GRAPH/"frame.json"
+    replace(frame,"eyeX-9.39692620786*seconds","surveyX")
+    replace(frame,"eyeZ-3.42020143326*seconds","surveyZ")
 
 
 def save_spec(folder, path, spec):
