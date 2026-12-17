@@ -1,15 +1,18 @@
 package dev.voxel.world;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -19,9 +22,11 @@ import net.minecraft.world.level.lighting.LayerLightEventListener;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 /**
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
@@ -39,14 +44,34 @@ public final class VoxelWorld {
         void voxel$watch(VoxelWorld observer);
     }
 
+    // Same clock as Sodium's LevelSlice capture, before the worker runs.
+    private record Change(long time, int index, BlockState before) {}
+
     private static final class Page {
         SectionPos pos;
         LevelChunk chunk;
         DataLayer sky;
+        final ArrayDeque<Change> pending = new ArrayDeque<>();
+        boolean meshChanged;
+        long hiddenEdit = Long.MIN_VALUE;
+
+        // An accepted build may predate more recent changes. In that case
+        // replay just the outstanding edits backwards on a private copy.
+        LevelChunkSection presented(LevelChunkSection live) {
+            if (pending.isEmpty() || live == null) return live;
+            var snapshot = live.copy();
+            for (var it = pending.descendingIterator(); it.hasNext();) {
+                var change = it.next();
+                int i = change.index;
+                snapshot.setBlockState(i & 15, i >> 8, i >> 4 & 15, change.before);
+            }
+            return snapshot;
+        }
     }
 
     private final Page[] pages = new Page[256];
     private final BitSet edits = new BitSet(256);
+    private final BitSet waiting = new BitSet(256);
     private final BitSet reload = new BitSet(256);
     private final BitSet resampleSky = new BitSet(256);
     private final BitSet dirty = new BitSet(256);
@@ -76,7 +101,7 @@ public final class VoxelWorld {
     }
 
     public boolean currentModels() {
-        return optics.palette.models == net.minecraft.client.Minecraft.getInstance().getModelManager().getBlockStateModelSet();
+        return optics.palette.models == Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     }
 
     BlockOptics distantOptics() { return optics; }
@@ -107,14 +132,65 @@ public final class VoxelWorld {
     }
 
     public boolean bricksChanged() { return bricksChanged; }
-    public boolean bricksReady() { return bricks.ready(); }
+    public boolean bricksReady() { return bricks.ready() && waiting.isEmpty(); }
 
-    public void blockChanged(BlockPos pos, boolean emitter) {
-        if (emitter || level.dimension()==Level.NETHER) bricks.edit(pos.getX() >> 4,pos.getY() >> 4,pos.getZ() >> 4);
+    public void blockChanged(BlockPos pos, BlockState oldState, BlockState state) {
+        int x = pos.getX() >> 4, y = pos.getY() >> 4, z = pos.getZ() >> 4;
         if (distant != null) distant.blockChanged(pos);
-        rain.invalidate(pos.getX() >> 4, pos.getZ() >> 4);
+        rain.invalidate(x, z);
+        int p = page(x, y, z);
+        if (p < 0) {
+            // Local pages publish their own bricks when the corresponding
+            // geometry is presented. Only distant edits need a separate scan.
+            if (oldState.getLightEmission() > 0 || state.getLightEmission() > 0 || level.dimension() == Level.NETHER)
+                bricks.edit(x, y, z);
+        } else if (Minecraft.getInstance().getModelManager().requiresRender(oldState, state)) {
+            pages[p].pending.addLast(new Change(Util.getNanos(), cellIndex(pos), oldState));
+            waiting.set(p);
+        } else {
+            edits.set(p);
+        }
+    }
+
+    private static int cellIndex(BlockPos pos) {
+        return (pos.getX() & 15) | (pos.getZ() & 15) << 4 | (pos.getY() & 15) << 8;
+    }
+
+    public BlockState presentedState(BlockPos pos) {
         int p = page(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
-        if (p >= 0) edits.set(p);
+        if (p >= 0 && waiting.get(p)) {
+            int index = cellIndex(pos);
+            for (var change : pages[p].pending)
+                if (change.index == index) return change.before;
+        }
+        return level.getBlockState(pos);
+    }
+
+    public boolean awaitingMeshes() { return !waiting.isEmpty(); }
+
+    public void meshUploaded(int x, int y, int z, long captured) {
+        int p = page(x, y, z);
+        if (p < 0) return;
+        var page = pages[p];
+        boolean visibleEdit = waiting.get(p) && captured >= page.pending.getFirst().time;
+        if (!visibleEdit && page.hiddenEdit == Long.MIN_VALUE) return;
+        if (captured >= page.hiddenEdit) page.hiddenEdit = Long.MIN_VALUE;
+        while (!page.pending.isEmpty() && page.pending.getFirst().time <= captured) page.pending.removeFirst();
+        if (page.pending.isEmpty()) waiting.clear(p);
+        page.meshChanged = true;
+        edits.set(p);
+    }
+
+    public void releaseHidden(Predicate<SectionPos> visible) {
+        for (int p = waiting.nextSetBit(0); p >= 0; p = waiting.nextSetBit(p + 1)) {
+            if (visible.test(pages[p].pos)) continue;
+            // The voxel update can proceed offscreen. Invalidate again if
+            // a delayed mesh arrives after the camera has turned back.
+            pages[p].hiddenEdit = pages[p].pending.getLast().time;
+            pages[p].pending.clear();
+            waiting.clear(p);
+            edits.set(p);
+        }
     }
 
     public void chunkUnloaded(ChunkPos pos) {
@@ -171,6 +247,8 @@ public final class VoxelWorld {
                     int p = slot(x, y, z);
                     Page page = pages[p];
                     if (page.pos == null || page.pos.x() != x || page.pos.y() != y || page.pos.z() != z) {
+                        if (page.pos != null && (edits.get(p) || waiting.get(p)))
+                            bricks.edit(page.pos.x(), page.pos.y(), page.pos.z());
                         page.pos = SectionPos.of(x, y, z);
                         reload.set(p);
                     }
@@ -178,10 +256,17 @@ public final class VoxelWorld {
                         page.chunk = chunk;
                         reload.set(p);
                     }
+                    if (reload.get(p)) {
+                        page.pending.clear();
+                        page.hiddenEdit = Long.MIN_VALUE;
+                        page.meshChanged = false;
+                        waiting.clear(p);
+                    }
                     DataLayer skyLayer = chunk == null ? null : sky.getDataLayerData(page.pos);
                     if (reload.get(p) || edits.get(p) || page.sky != skyLayer || resampleSky.get(p)) {
                         page.sky = skyLayer;
-                        if (capture(p, page, sky)) {
+                        if (capture(p, page, sky) || page.meshChanged) {
+                            page.meshChanged = false;
                             editedPages[p >>> 5] |= 1 << (p & 31);
                             edited = true;
                         }
@@ -255,8 +340,9 @@ public final class VoxelWorld {
         int sectionIndex = level.getSectionIndexFromSectionY(page.pos.y());
         LevelChunkSection section = sectionIndex >= 0 && sectionIndex < level.getSectionsCount()
                 ? page.chunk.getSection(sectionIndex) : null;
-        boolean empty = section == null || section.hasOnlyAir();
         boolean geometry = reset || edits.get(p);
+        if (geometry) section = page.presented(section);
+        boolean empty = section == null || section.hasOnlyAir();
         if (geometry) {
             bricks.beginPage();
             boolean volcanic = level.dimension() == Level.NETHER;

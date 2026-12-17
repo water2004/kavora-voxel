@@ -391,7 +391,10 @@ void main() {
     }
     vec3 tr = immersed ? exp(-WATER_EXTINCTION*dist) : vec3(mist.a);
     vec3 transmitted = (hdr*tr+mist.rgb)*transmissionToEye;
-    float endpoint = clipped>0. ? 5.+dist : water ? 2.+parallax : id==16 ? .5 : 1.;
+    // Captured terrain always writes a nonzero material. Untagged features
+    // such as breaking particles have no static surface to reproject onto.
+    bool dynamicSurface = id==16 || (hasMaterials && id==0);
+    float endpoint = clipped>0. ? 5.+dist : water ? 2.+parallax : dynamicSurface ? .5 : 1.;
     if (throughPane) {
         // Narrow bright frames and dominant reflections remain attached to
         // the pane. Clear patches follow the transmitted receiver instead.

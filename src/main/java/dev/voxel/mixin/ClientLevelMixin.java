@@ -28,7 +28,7 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
     private void voxel$block(BlockPos pos, BlockState oldState, BlockState state, CallbackInfo ci) {
         if (voxel$observer != null)
-            voxel$observer.blockChanged(pos,oldState.getLightEmission() > 0 || state.getLightEmission() > 0);
+            voxel$observer.blockChanged(pos, oldState, state);
     }
 
     // Replace only the blue rain sprite. Leave weather sounds, smoke

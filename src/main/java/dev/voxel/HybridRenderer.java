@@ -83,6 +83,7 @@ public final class HybridRenderer {
     private HybridRenderer() {}
 
     public boolean active() { return active; }
+    public VoxelWorld localWorld() { return world; }
     public boolean cloudInferenceAvailable() {
         return compute!=null ? compute.cloudInferenceAvailable() : HybridCompute.hasCloudMatrices(RenderSystem.getDevice());
     }

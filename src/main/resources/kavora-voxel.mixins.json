@@ -2,9 +2,9 @@
   "required": true,
   "package": "dev.voxel.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["OpenWorldMixin", "NewWorldMixin", "ConnectMixin", "RealmMixin", "TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "ParticleLightMixin", "WaterFluidMixin", "ActorDrawMixin",
+  "client": ["OpenWorldMixin", "NewWorldMixin", "ConnectMixin", "RealmMixin", "TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "ParticleLightMixin", "TorchFlameMixin", "WaterFluidMixin", "ActorDrawMixin",
     "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
-    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "RayAllocatorMixin", "RayUploadMixin", "RaySectionMixin",
+    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "RayAllocatorMixin", "SectionUploadMixin", "SectionMeshMixin",
     "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "GameRendererMixin", "LevelRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }
