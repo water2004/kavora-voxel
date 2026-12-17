@@ -71,7 +71,14 @@ public final class HeldLights {
         if (item == hands.offHandRenderState) off = center(item, pose);
     }
 
-    public ByteBuffer viewLighting() { return view; }
+    public ByteBuffer viewLighting() {
+        if (!view.hasRemaining()) {
+            view.clear();
+            while (view.hasRemaining()) view.putLong(0);
+            view.flip();
+        }
+        return view;
+    }
 
     // The hands have their own projection and are drawn after tonemapping.
     // Use the displayed model centres here, not the wall-constrained world lights.

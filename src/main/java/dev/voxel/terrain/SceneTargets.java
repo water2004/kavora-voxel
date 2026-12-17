@@ -37,11 +37,13 @@ public final class SceneTargets implements AutoCloseable {
     }
 
     final SceneSpec spec;
+    final boolean lab;
     private final Map<String,Attachment> targets=new HashMap<>();
     private boolean mapped;
 
     SceneTargets(SceneSpec spec) {
         this.spec=spec;
+        lab=spec.usesLab();
         spec.attachments.forEach((key,value) -> targets.put(key,new Attachment(value)));
     }
 

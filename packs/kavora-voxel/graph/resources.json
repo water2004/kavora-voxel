@@ -16,6 +16,7 @@
     "solid": {"source":"attachment.surface","binding":14},
     "translucent": {"source":"attachment.glass","binding":15},
     "atlas": {"source":"game.blocks","binding":27},
+    "shadowView": {"source":"shadow.view","binding":126},
     "actorDepth": {"source":"shadow.depth","binding":45},
     "distant": {"source":"terrain.octree","binding":46},
     "models": {"source":"terrain.instances","binding":84},

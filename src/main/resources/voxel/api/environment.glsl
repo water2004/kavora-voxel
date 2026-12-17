@@ -10,5 +10,4 @@
     float wetnessLevel;
     int viewContinuous;
     int worldWasEdited;
-    float actorShadowPhase;
     float solarAngle;

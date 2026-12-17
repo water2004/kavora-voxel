@@ -221,6 +221,10 @@ public final class PackSpec {
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
             add(value.binding,input.port());
         }
+        if ((reads(Input.shadowView) || reads(Input.actorDepth)) && (capture==null || capture.shadow==null))
+            throw new IOException("Shadow input requires a scene shadow projection");
+        if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
+            throw new IOException("Opaque layer inputs require scene capture");
         if (sections==null && (reads(Input.voxels) || reads(Input.voxelIndex) || reads(Input.areaSources)
                 || reads(Input.precipitation) || reads(Input.emitterBricks) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");

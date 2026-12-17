@@ -88,7 +88,7 @@ public final class PackRenderer implements PackAdapter {
     private boolean capturingMeshes;
 
     @Override public boolean installed() { return spec!=null; }
-    @Override public boolean terrainMaterials() { return capture && !disabled; }
+    @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
     @Override public boolean rayGeometry() { return capturingMeshes && !disabled; }
     @Override public java.util.List<Sample> jitter() { return samples; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
@@ -366,10 +366,11 @@ public final class PackRenderer implements PackAdapter {
         uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,light,a,
                 continuous && skybox==Skybox.OVERWORLD ? prevSun-a : 0,seconds,elapsed,
                 valid && advance>0 && advance<.125f ? advance : 0,rain,moisture,continuous,
-                world!=null && world.edited(),ActorPass.INSTANCE.sun.phaseCode());
+                world!=null && world.edited());
+        if (capture) uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
         uniforms.update(plan,state,radius>0);
         history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers(),surfaceInstances);
-        if (history && mobile!=null) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
+        if (history && capture) ActorPass.INSTANCE.hands.prepare(mobile==null?null:held.viewLighting());
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);
         if (!history) scene.observe(null);

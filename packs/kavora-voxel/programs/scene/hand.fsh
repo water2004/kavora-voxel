@@ -19,6 +19,10 @@ void main() {
 #endif
     vec3 albedo = mix(overlay.rgb,texel.rgb*tint.rgb,overlay.a);
     vec3 ambient = texelFetch(Sampler2,ivec2(round(15.*level)),0).rgb;
+    if (max(lamps[0].centerLevel.w,lamps[1].centerLevel.w)<=0.) {
+        result = vec4(albedo*ambient,texel.a*tint.a);
+        return;
+    }
     vec3 n = gl_FrontFacing ? normal : -normal;
     vec3 irradiance = vec3(0.), glow = vec3(0.);
     for (int i=0;i<2;i++) {

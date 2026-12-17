@@ -19,11 +19,12 @@ import org.joml.Matrix4fc;
 /** One independently bound std140 block per requested service. */
 final class FrameUniforms {
     final Map<Input,ByteBuffer> blocks=new LinkedHashMap<>();
-    private final ByteBuffer camera,environment,weather,parameters;
+    private final ByteBuffer camera,environment,weather,parameters,shadow;
 
     FrameUniforms(GraphPlan plan) {
         camera=block(plan,Input.camera,5*64+5*16);
         environment=block(plan,Input.environment,6*16);
+        shadow=block(plan,Input.shadowView,64+16);
         weather=block(plan,Input.weather,11*16);
         parameters=block(plan,Input.parameters,plan.parameterBytes());
     }
@@ -64,7 +65,7 @@ final class FrameUniforms {
 
     void environment(LevelRenderState state,ClientLevel level,boolean end,Daylight light,float angle,float turn,
                      double seconds,float elapsed,float delta,float rain,float wetness,boolean continuous,
-                     boolean edited,float shadowPhase) {
+                     boolean edited) {
         if (environment==null) return;
         var dst=environment.clear();
         dst.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
@@ -78,7 +79,16 @@ final class FrameUniforms {
         Vec3 eye=state.cameraRenderState.pos;
         dst.putFloat((float)(eye.x%65536)).putFloat((float)eye.y).putFloat((float)(eye.z%65536)).putFloat((float)(seconds%65536));
         dst.putFloat(elapsed).putFloat(delta).putFloat(turn).putFloat(wetness);
-        dst.putInt(continuous?1:0).putInt(edited?1:0).putFloat(shadowPhase).putFloat(angle).flip();
+        dst.putInt(continuous?1:0).putInt(edited?1:0).putFloat(angle).putFloat(0).flip();
+    }
+
+    void shadowView(dev.voxel.vk.SceneSpec.Shadow settings,Matrix4fc projection) {
+        if (shadow==null) return;
+        shadow.clear();
+        if (projection!=null) matrix(shadow,projection);
+        else while (shadow.position()<64) shadow.putLong(0);
+        shadow.putFloat(settings.width()).putFloat(settings.depth())
+              .putFloat(settings.width()/settings.resolution()).putInt(projection!=null?1:0).flip();
     }
 
     void update(GraphPlan plan,LevelRenderState state,boolean precipitation) {

@@ -18,19 +18,21 @@ public final class HandPass {
     private static final Identifier SHADER = SceneShaders.id(dev.voxel.vk.SceneSpec.Stage.hand);
     private final IdentityHashMap<RenderPipeline, RenderPipeline> variants = new IdentityHashMap<>();
     private GpuBufferSlice uniforms;
+    private boolean enabled;
     private RenderPass rendering;
 
-    public void begin() { uniforms = null; }
+    public void begin() { uniforms = null; enabled=false; }
 
     public void prepare(ByteBuffer lights) {
-        if (!lights.hasRemaining()) return;
+        enabled=SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.hand);
+        if (!enabled || lights==null) return;
         var device = RenderSystem.getDevice();
         uniforms = device.createCommandEncoder().transientMemory().uploadStaging(lights,
                 device.getDeviceInfo().limits().minUniformOffsetAlignment(), GpuBuffer.USAGE_UNIFORM);
     }
 
     public void draw(RenderPass pass, Runnable features) {
-        if (uniforms != null && SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.hand)) rendering = pass;
+        if (enabled) rendering = pass;
         try {
             features.run();
         } finally {
@@ -42,19 +44,19 @@ public final class HandPass {
         if (pass != rendering) return type;
         var p = type.pipeline();
         if (!DrawInputs.hand(p) || DrawInputs.base(type) == null) return type;
-        pass.setUniform("HeldLights", uniforms);
-        return new PreparedRenderType(type.name(), variants.computeIfAbsent(p, HandPass::variant), null,
+        if (uniforms!=null) pass.setUniform("HeldLights", uniforms);
+        return new PreparedRenderType(type.name(), variants.computeIfAbsent(p, this::variant), null,
                 type.dynamicTransforms(), type.scissorState(), type.textures());
     }
 
-    private static RenderPipeline variant(RenderPipeline source) {
+    private RenderPipeline variant(RenderPipeline source) {
         var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix("/" + source.getLocation().getPath()))
                 .withVertexShader(SHADER).withFragmentShader(SHADER)
                 .withVertexBinding(0, source.getVertexFormatBinding(0)).withPrimitiveTopology(source.getPrimitiveTopology())
                 .withCull(source.isCull()).withColorTargetState(source.getColorTargetStates().getFirst())
                 .withDepthStencilState(source.getDepthStencilState());
         for (var group : source.getBindGroupLayouts()) builder.withBindGroupLayout(group);
-        builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("HeldLights", UniformType.UNIFORM_BUFFER).build());
+        if (uniforms!=null) builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("HeldLights", UniformType.UNIFORM_BUFFER).build());
         String cutoff = source.getShaderDefines().values().get("ALPHA_CUTOUT");
         if (cutoff != null) builder.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(cutoff));
         if (source.getShaderDefines().flags().contains("NO_OVERLAY")) builder.withShaderDefine("NO_OVERLAY");
@@ -62,7 +64,7 @@ public final class HandPass {
     }
 
     void reset() {
-        uniforms = null;
+        begin();
         rendering = null;
         variants.clear();
     }

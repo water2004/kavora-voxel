@@ -21,6 +21,7 @@ public record Input(String path,Port port) {
     public static final Input forwardColor=define("forward.color",Port.sampler);
     public static final Input forwardDepth=define("forward.depth",Port.sampler);
     public static final Input atlas=define("game.blocks",Port.sampler);
+    public static final Input shadowView=define("shadow.view",Port.uniform);
     public static final Input actorDepth=define("shadow.depth",Port.sampler);
     public static final Input labIndex=define("game.labIndex",Port.sampler);
     public static final Input voxels=define("world.cells",Port.buffer);

@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.Daylight;
+import dev.voxel.vk.SceneSpec;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.OptionalDouble;
@@ -26,12 +27,13 @@ public final class ActorSun implements AutoCloseable {
     private final ArrayList<Draw> draws = new ArrayList<>();
     private final IdentityHashMap<RenderPipeline,RenderPipeline> pipelines = new IdentityHashMap<>();
     private TextureTarget target;
-    private int phase;
+    private final Matrix4f projection = new Matrix4f();
+    private boolean ready;
 
-    public void begin() { draws.clear(); phase = 0; }
+    public void begin() { draws.clear(); ready = false; }
     public void queue(PreparedRenderType original, ExecuteInfo info) { draws.add(new Draw(original,info)); }
-    public float phaseCode() { return phase; } // use timing.w, zero disables sampling
-    public GpuTextureView depth() { return phase == 0 ? null : target.getDepthTextureView(); }
+    public org.joml.Matrix4fc projection() { return ready ? projection : null; }
+    public GpuTextureView depth() { return ready ? target.getDepthTextureView() : null; }
 
     static RenderPipeline variant(RenderPipeline source) {
         var format = source.getVertexFormatBinding(0);
@@ -47,40 +49,35 @@ public final class ActorSun implements AutoCloseable {
         return b.build();
     }
 
-    private static int phase(double position) {
-        double scaled = position * 16.;
-        return (int)Math.floor((scaled-Math.floor(scaled))*1024.);
+    private static float snap(double position,SceneSpec.Shadow options) {
+        double pixel=position*options.resolution()/options.width();
+        return (float)((pixel-Math.floor(pixel))*2/options.resolution());
     }
 
-    // Project horizontal-to-light at 16 texels/m, world Z at 16 texels/m, depth along L.
-    // The two fractional texel phases fit exactly in a single 32-bit float.
-    static int projection(Matrix4f matrix, Vec3 eye, float angle) {
-        var light = Daylight.at(angle);
-        float x = light.lightX(), y = light.lightY();
-        int u = phase(eye.x*y - eye.y*x), v = phase(eye.z);
-        matrix.zero()
-                .m00(y/16f).m10(-x/16f).m30((u/1024f)/256f)
-                .m21(1/16f).m31((v/1024f)/256f)
-                .m02(x/128f).m12(y/128f).m32(.5f).m33(1f);
-        return 1 + u + (v<<10);
-    }
-
+    // Geometry positions are relative to the camera. Snap in world space and
+    // publish the very same matrix used for rasterization to the receiver.
     public void render(Vec3 eye, float sunAngle) {
         if (draws.isEmpty()) return;
-        if (target == null) target = new TextureTarget("Actor sunlight",512,512,null,GpuFormat.D32_FLOAT);
-        var ortho = new Matrix4f();
-        int phaseCode = projection(ortho,eye,sunAngle);
-        var transform = RenderSystem.getDynamicUniforms().writeTransform(ortho);
+        var shadow=SceneShaders.targets.spec.shadow;
+        int side=shadow.resolution();
+        if (target==null) target=new TextureTarget("Actor sunlight",side,side,null,GpuFormat.D32_FLOAT);
+        var light=Daylight.at(sunAngle);
+        float x=light.lightX(), y=light.lightY(), scale=2/shadow.width();
+        projection.zero()
+                .m00(y*scale).m10(-x*scale).m30(snap(eye.x*y-eye.y*x,shadow))
+                .m21(scale).m31(snap(eye.z,shadow))
+                .m02(x/shadow.depth()).m12(y/shadow.depth()).m32(.5f).m33(1f);
+        var transform = RenderSystem.getDynamicUniforms().writeTransform(projection);
         var descriptor = RenderPassDescriptor.builder(() -> "Actor sunlight")
                 .withDepthAttachment(target.getDepthTextureView(),OptionalDouble.of(0)).build();
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
             for (var d : draws) {
                 var type = d.type();
                 var pipeline = pipelines.computeIfAbsent(type.pipeline(),ActorSun::variant);
-                var shadow = new PreparedRenderType(type.name(),pipeline,null,transform,type.scissorState(),type.textures());
-                shadow.drawFromBuffer(d.info(),pass);
+                var caster = new PreparedRenderType(type.name(),pipeline,null,transform,type.scissorState(),type.textures());
+                caster.drawFromBuffer(d.info(),pass);
             }
-            phase = phaseCode;
+            ready = true;
         } finally {
             draws.clear();
         }

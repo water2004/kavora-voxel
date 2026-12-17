@@ -9,14 +9,13 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import java.util.function.Consumer;
-import net.minecraft.resources.Identifier;
 
 import java.util.IdentityHashMap;
+import dev.voxel.vk.SceneSpec.Stage;
 
 /** Draw each Sodium group once, separating terrain and features so only terrain uses MRT. */
 public final class Terrain implements AutoCloseable {
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> VARIANTS = new IdentityHashMap<>();
-    private static final Identifier SHADER = SceneShaders.id(dev.voxel.vk.SceneSpec.Stage.terrain);
     private static final IdentityHashMap<RenderPipeline, RenderPipeline> LAB = new IdentityHashMap<>();
     private static boolean drawing, withLab;
     private final LabAtlas materials = new LabAtlas();
@@ -35,8 +34,9 @@ public final class Terrain implements AutoCloseable {
         var output = blended ? new ColorTargetState(new BlendFunction(
                 BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA,
                 BlendFactor.ONE, BlendFactor.ZERO)) : ColorTargetState.DEFAULT;
-        var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix((withLab ? "/lab/" : "/") + name))
-                .withVertexShader(SHADER).withFragmentShader(SHADER)
+        var shader = SceneShaders.id(blended ? Stage.translucent : Stage.opaque);
+        var builder = RenderPipeline.builder().withLocation(shader.withSuffix((withLab ? "/lab/" : "/") + name))
+                .withVertexShader(shader).withFragmentShader(shader)
                 .withShaderDefine("USE_VERTEX_COMPRESSION")
                 .withVertexBinding(0, original.getVertexFormatBinding(0))
                 .withPrimitiveTopology(original.getPrimitiveTopology()).withCull(original.isCull())
@@ -64,24 +64,24 @@ public final class Terrain implements AutoCloseable {
 
     public void draw(RenderTarget target, ChunkSectionLayerGroup group, Consumer<RenderPass> render) {
         boolean solid = group == ChunkSectionLayerGroup.OPAQUE;
-        if (LabMipmaps.ENABLED && (solid || !captured)) {
+        var targets=SceneShaders.targets;
+        if (targets.lab && LabMipmaps.ENABLED && (solid || !captured)) {
             var blocks = net.minecraft.client.Minecraft.getInstance().getAtlasManager()
                     .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
             if (blocks.getTextureView()!=materials.atlas) actors.close();
             materials.prepare(blocks);
             actors.prepare(materials);
         }
-        var targets=SceneShaders.targets;
         if (solid || !captured) targets.begin(target,materials.index!=null);
         var descriptor = RenderPassDescriptor.builder(() -> "Scene " + group)
                 .withColorAttachment(target.getColorTextureView())
                 .withDepthAttachment(target.getDepthTextureView());
         targets.attach(descriptor,solid ? targets.spec.opaque : targets.spec.translucent);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-            withLab = materials.index!=null;
+            drawing = SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
+            withLab = drawing && materials.index!=null;
             if (withLab) pass.setUniform("u_LabIndex",materials.index,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            drawing = true;
             render.accept(pass);
             captured = true;
         } finally {

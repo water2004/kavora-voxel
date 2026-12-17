@@ -132,16 +132,19 @@ public final class ActorPass {
 
     private static Variant variants(RenderPipeline p, ActorMaterials.Inputs lab, boolean skin) {
         var color = variant(p,false,false,lab,skin);
-        if (blended(p)) return new Variant(color, null, null);
+        if (blended(p) || SceneShaders.targets.spec.actor.length==0) return new Variant(color, null, null);
         return new Variant(color, variant(p,true,false,lab,skin),
                 p.getVertexFormatBinding(0) == DefaultVertexFormat.ENTITY ? variant(p,true,true,lab,skin) : null);
     }
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass) return hands.apply(type, pass);
-        if (!capturesActors() || !DrawInputs.surface(type.pipeline())) return type;
+        if (!DrawInputs.surface(type.pipeline())) return type;
         var texture = DrawInputs.base(type);
         if (texture == null) return type;
+        if (SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.shadow) && !blended(type.pipeline()))
+            sun.queue(type,info);
+        if (!capturesActors()) return type;
         var lab = SceneCapture.INSTANCE.terrain.actorMaterial(texture);
         Variant pair;
         if (type.pipeline() == RenderPipelines.ENTITY_CUTOUT && skins.contains(texture)) {
@@ -156,8 +159,7 @@ public final class ActorPass {
         // The opaque base owns the shared geometry's material, motion and shadow.
         if (pair.data() == null) return withPipeline(type,pair.color(),lab);
         GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
-        if (SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.shadow)) sun.queue(type, info);
-        if (SceneShaders.targets.spec.actor.length!=0) replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
+        replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
         return withPipeline(type,pair.color(),lab);
     }
 

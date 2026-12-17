@@ -6,7 +6,7 @@ import java.util.Map;
 
 /** Programs consume the vertex stream of the original game draw. */
 public final class SceneSpec {
-    public enum Stage { terrain, actor, shadow, hand }
+    public enum Stage { opaque, translucent, actor, shadow, hand }
     public record Program(String vertex,String fragment) {}
     public record Rule(String[] select,int value,int group) {}
     public static final class Surfaces {
@@ -36,6 +36,13 @@ public final class SceneSpec {
         }
     }
 
+    public record Shadow(int resolution,float width,float depth) {
+        public Shadow {
+            if (resolution<1 || !(width>0) || !(depth>0) || !Float.isFinite(depth) || !Float.isFinite(width))
+                throw new IllegalArgumentException("Invalid shadow projection");
+        }
+    }
+    public Shadow shadow;
     public record Attachment(String format,boolean lab) {}
     public Map<String,Attachment> attachments=Map.of();
     public String[] opaque={}, translucent={}, actor={};
@@ -64,6 +71,8 @@ public final class SceneSpec {
     private Map<String,Program> programs=Map.of();
     private final transient Map<Stage,Program> sources=new EnumMap<>(Stage.class);
 
+    public boolean tagged() { return surfaces!=null; }
+    public boolean usesLab() { return attachments.values().stream().anyMatch(Attachment::lab); }
     public Program program(Stage stage) { return sources.get(stage); }
 
     static SceneSpec open(PackSpec spec) throws IOException {
@@ -77,10 +86,13 @@ public final class SceneSpec {
             var p=entry.getValue();
             scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment)));
         }
-        if (!scene.sources.containsKey(Stage.terrain))
-            throw new IOException("Terrain capture requires a terrain program");
-        if (scene.sources.containsKey(Stage.shadow) && !scene.sources.containsKey(Stage.actor))
-            throw new IOException("Shadow replay requires actor capture");
+        for (var stage:java.util.List.of(Stage.opaque,Stage.translucent,Stage.actor)) {
+            var targets=stage==Stage.opaque?scene.opaque:stage==Stage.translucent?scene.translucent:scene.actor;
+            if (targets.length!=0 && !scene.sources.containsKey(stage))
+                throw new IOException("Attachments without a producer for "+stage);
+        }
+        if ((scene.shadow!=null)!=scene.sources.containsKey(Stage.shadow))
+            throw new IOException("Declare shadow projection and shadow program together");
         return scene;
     }
 }
