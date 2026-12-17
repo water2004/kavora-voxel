@@ -1,5 +1,6 @@
 {
   "vignette": false,
+  "fogOcclusion": false,
   "shadow": {"resolution":512, "width":32, "depth":128},
   "surfaces": "graph/surfaces.json",
   "attachments": {

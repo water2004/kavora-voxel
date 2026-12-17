@@ -1,5 +1,7 @@
 package dev.voxel.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.voxel.KavoraVoxel;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.MeshCapture;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -42,6 +44,14 @@ abstract class SectionUploadMixin {
 abstract class SectionMeshMixin {
     @Shadow private SectionTree renderTree;
     @Shadow protected abstract RenderSection getRenderSection(int x, int y, int z);
+
+    // Sodium builds its trees during extraction, before beginWorld. A pack
+    // that integrates its own fog needs the same extent as unfogged terrain.
+    @ModifyExpressionValue(method = "getSearchDistance", at = @At(value = "FIELD",
+            target = "Lnet/caffeinemc/mods/sodium/client/gui/SodiumOptions$PerformanceSettings;useFogOcclusion:Z"))
+    private boolean voxel$terrainFog(boolean enabled) {
+        return enabled && !KavoraVoxel.SHADERS.replacesFog();
+    }
 
     // A culled section need not get a rebuild at all. Only pair a voxel
     // edit with a pending mesh when its previous geometry can still draw.

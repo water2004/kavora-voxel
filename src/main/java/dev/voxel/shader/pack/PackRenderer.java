@@ -92,6 +92,9 @@ public final class PackRenderer implements PackAdapter {
     private boolean capturingMeshes;
 
     @Override public boolean installed() { return spec!=null; }
+    @Override public boolean replacesFog() {
+        return capture && compute!=null && !disabled && !spec.capture.fogOcclusion;
+    }
     @Override public boolean replacesVignette() {
         return capture && compute!=null && !disabled && !spec.capture.vignette;
     }

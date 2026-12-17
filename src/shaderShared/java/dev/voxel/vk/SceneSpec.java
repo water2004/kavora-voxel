@@ -49,6 +49,8 @@ public final class SceneSpec {
     public Shadow shadow;
     /** False when the pack replaces the game's ambient vignette. */
     public boolean vignette=true;
+    /** Use the game's fog for terrain occlusion only if it also obscures the pack scene. */
+    public boolean fogOcclusion=true;
     public record Attachment(String format,boolean lab) {}
     public Map<String,Attachment> attachments=Map.of();
     public String[] opaque={}, translucent={}, actor={}, hand={};
