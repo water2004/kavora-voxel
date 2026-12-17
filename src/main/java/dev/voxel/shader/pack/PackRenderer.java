@@ -192,11 +192,12 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("end",skybox==Skybox.END);
         boolean trace=enabled && spec.reads(Input.acceleration) && DeviceProfile.raysAvailable() && plan.trace.test();
         plan.vars.set("trace",trace);
-        if (trace!=capturingMeshes) {
+        boolean terrainTrace=trace && spec.terrainRays();
+        if (terrainTrace!=capturingMeshes) {
             history=false;
-            if (trace) geometry.requestRefresh();
+            if (terrainTrace) geometry.requestRefresh();
         }
-        capturingMeshes=trace;
+        capturingMeshes=terrainTrace;
         if (enabled && compute == null && level != null) {
             var device = RenderSystem.getDevice();
             // Alternate entry paths and toggling the renderer in a world
@@ -371,7 +372,7 @@ public final class PackRenderer implements PackAdapter {
         vars.set("meshQuads",geometry.quads());
         vars.set("worldGeneration",worldInputs.generation());
         vars.set("stateCount",world==null?0:world.stateCount());
-        vars.set("geometryWords",worldInputs.geometry==null?0:worldInputs.geometry.bytes()/4);
+        vars.set("geometryWords",worldInputs.geometryWords());
         vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("horizon",useDistant);

@@ -11,7 +11,8 @@ public final class GraphPlan {
     public final Expressions vars = new Expressions();
     public final Value sun, trace, particles, wetness;
     final Operation[] operations;
-    final Value enableBatch;
+    final Value enableBatch,primitiveCount;
+    final Map<Integer,Value> bufferSizes=new java.util.LinkedHashMap<>();
     final Target[] targets;
     private final Assignment[] reset, frame, dispatch;
     private final Value[] parameters;
@@ -53,6 +54,9 @@ public final class GraphPlan {
         enableBatch=vars.compile(spec.hasBatch()?spec.data.batch.when():"0");
         for (String key:p.dispatch.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
         dispatch=assignments(p.dispatch);
+        for (var b:spec.data.buffers) if (b.file()==null)
+            bufferSizes.put(spec.slot(b.binding()),vars.compile(b.bytes()));
+        primitiveCount=spec.primitives==null ? null : vars.compile(spec.primitives.count());
         operations=java.util.Arrays.stream(spec.steps).map(Operation::new).toArray(Operation[]::new);
         targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         apply(reset);

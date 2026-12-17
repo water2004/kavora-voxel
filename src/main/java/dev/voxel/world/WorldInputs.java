@@ -7,6 +7,7 @@ import dev.voxel.vk.WorldGrid;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 /** Requested scene streams. Dense pages share an allocation. Variable
@@ -19,7 +20,18 @@ public final class WorldInputs {
     final PackSpec.BiomeRule[] biomes;
     final MaterialSpec.Rule[] rules;
     final ByteBuffer attributes;
-    public final SceneStream states, geometry, region;
+    private final HashMap<Input,SceneStream> streams=new HashMap<>();
+    final SceneStream states, geometry, region;
+    public Map<Input,SceneStream> streams() { return Map.copyOf(streams); }
+    public int geometryWords() { return geometry==null ? 0 : geometry.bytes()/4; }
+
+    private SceneStream stream(PackSpec spec,Input input) {
+        if (!spec.reads(input)) return null;
+        var stream=new SceneStream();
+        streams.put(input,stream);
+        return stream;
+    }
+
     private int generation;
     public int generation() { return generation; }
 
@@ -40,16 +52,16 @@ public final class WorldInputs {
         rules = spec.materials.rules;
         biomes = spec.biomes;
         regionGrid = spec.region;
-        region = spec.reads(Input.region) ? new SceneStream() : null;
-        states = spec.reads(Input.states) ? new SceneStream() : null;
-        geometry = spec.reads(Input.geometryData) ? new SceneStream() : null;
+        region = stream(spec,Input.region);
+        states = stream(spec,Input.states);
+        geometry = stream(spec,Input.blockGeometry);
         attributes = states!=null ? spec.materials.table() : null;
         grid = spec.sections!=null ? spec.sections : new WorldGrid(1,1,1);
-        add(spec,Input.voxels,VoxelWorld.bytes(grid));
+        add(spec,Input.cells,VoxelWorld.bytes(grid));
         add(spec,Input.precipitation,RainColumns.bytes(grid));
-        captureCells = has(Input.voxels);
+        captureCells = has(Input.cells);
         heldLights = spec.reads(Input.lights);
-        active = states!=null || geometry!=null || bytes!=0 || spec.distant() || heldLights;
+        active = !streams.isEmpty() || bytes!=0 || spec.distant() || heldLights;
     }
 
     private void add(PackSpec spec,Input input,int length) {

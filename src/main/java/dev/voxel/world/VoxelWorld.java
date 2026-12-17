@@ -116,7 +116,7 @@ public final class VoxelWorld {
         versions = ByteBuffer.allocateDirect(revisionBytes(grid)).order(ByteOrder.nativeOrder());
         inputs.beginGeneration();
         catalog = new BlockCatalog(inputs);
-        upload = inputs.writer(Input.voxels, submit);
+        upload = inputs.writer(Input.cells, submit);
         rainUpload = inputs.writer(Input.precipitation, submit);
         cells = inputs.captureCells ? new int[cellBytes / 4] : null;
         uploadBytes = upload == null ? null : ByteBuffer.allocateDirect(cellBytes).order(ByteOrder.nativeOrder());
@@ -346,8 +346,10 @@ public final class VoxelWorld {
                 ? page.chunk.getSection(sectionIndex) : null;
         boolean geometry = reset || edits.get(p);
         if (geometry) section = page.presented(section);
-        boolean empty = section == null || section.hasOnlyAir();
-        if (geometry) biomes.write(level,section,biomeData.position(p*BiomeCatalog.BYTES));
+        if (geometry) {
+            dirty.set(p);
+            biomes.write(level,section,biomeData.position(p*BiomeCatalog.BYTES));
+        }
         boolean changed = false;
         if (page.sky == null) {
             for (int i = 0; i < 256; i++) {
@@ -362,9 +364,9 @@ public final class VoxelWorld {
             int skyValue = page.sky == null ? skyRow[j & 255] : page.sky.get(x, y, z);
             int packed = (current & 0x0fffffff) | skyValue << 28;
             if (geometry) {
-                var state = empty ? null : section.getBlockState(x, y, z);
-                int id = empty ? 0 : catalog.handle(state);
-                int emission = empty ? 0 : state.getLightEmission();
+                var state = section==null ? null : section.getBlockState(x,y,z);
+                int id = state==null ? 0 : catalog.handle(state);
+                int emission = state==null ? 0 : state.getLightEmission();
                 packed = skyValue << 28 | emission << 24 | 1;
                 if (reset || id != cells[2*i]) {
                     cells[2*i] = id;

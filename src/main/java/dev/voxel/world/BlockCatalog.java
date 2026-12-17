@@ -64,6 +64,9 @@ final class BlockCatalog {
     }
 
     int handle(BlockState state) {
+        // The first registered state is regular air. Cave and void air keep
+        // their distinct registry identities even in sections with no renderable cells.
+        if (state==Blocks.AIR.defaultBlockState() && !handles.isEmpty()) return 0;
         Integer existing = handles.get(state);
         if (existing!=null) return existing;
         int id=handles.size();

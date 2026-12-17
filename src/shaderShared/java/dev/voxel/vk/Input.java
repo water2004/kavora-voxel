@@ -24,9 +24,9 @@ public record Input(String path,Port port) {
     public static final Input shadowView=define("shadow.view",Port.uniform);
     public static final Input actorDepth=define("shadow.depth",Port.sampler);
     public static final Input labIndex=define("game.labIndex",Port.sampler);
-    public static final Input voxels=define("world.cells",Port.buffer);
+    public static final Input cells=define("world.cells",Port.buffer);
     public static final Input states=define("world.states",Port.buffer);
-    public static final Input geometryData=define("world.geometry",Port.buffer);
+    public static final Input blockGeometry=define("world.geometry",Port.buffer);
     public static final Input region=define("world.region",Port.buffer);
     public static final Input precipitation=define("world.precipitation",Port.buffer);
     public static final Input meshChanges=define("terrain.changes",Port.buffer);
@@ -36,7 +36,7 @@ public record Input(String path,Port port) {
     public static final Input rasterColor=define("raster.color",Port.sampler);
     public static final Input rasterDepth=define("raster.depth",Port.sampler);
     public static final Input acceleration=define("ray.scene",Port.acceleration);
-    public static final Input geometry=define("ray.sections",Port.buffer);
+    public static final Input raySections=define("ray.sections",Port.buffer);
     public static final Input hdr=define("present.hdr",Port.storage);
     public static final Input frameDepth=define("present.depth",Port.storage);
     public static final Input motion=define("present.motion",Port.storage);

@@ -71,7 +71,9 @@ public final class GraphExecutor implements AutoCloseable {
         batch=ready.batch();
         surfaces=ready.terrain();
         mappedSurfaces=ready.lab();
-        resources=new PackResources(plan,capabilities,encoder,worldInputs,geometry.changes);
+        var streams=new java.util.HashMap<>(worldInputs.streams());
+        if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
+        resources=new PackResources(plan,capabilities,encoder,streams);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
             if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
@@ -116,7 +118,7 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     private boolean trace() {
-        return spec.triangles!=null && plan.vars.get("trace")!=0 && DeviceProfile.raysAvailable();
+        return spec.reads(Input.acceleration) && plan.vars.get("trace")!=0 && DeviceProfile.raysAvailable();
     }
 
     public void beginFrame() {
@@ -275,7 +277,9 @@ public final class GraphExecutor implements AutoCloseable {
             plan.prepare(fresh,distantDirty,matrix);
             geometry.prepare();
             if (trace()) {
-                if (rayScene==null) rayScene=new RayScene(capabilities,encoder,geometry,spec.triangles);
+                if (rayScene==null) rayScene=spec.terrainRays()
+                        ? new TerrainScene(capabilities,encoder,geometry,spec.triangles)
+                        : new PrimitiveScene(capabilities,encoder,resources.buffers,plan);
                 rayScene.collect();
             }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
@@ -300,7 +304,18 @@ public final class GraphExecutor implements AutoCloseable {
                     if (profile!=null) profile.mark(cmd,2+pass.index);
                 }
                 if(op.checkpoint.test()) cmd=frame.checkpoint(cmd,stack);
-                if (!op.scheduled(capabilities.allows(pass.requires,matrix))) continue;
+                boolean available=capabilities.allows(pass.requires,matrix);
+                boolean scheduled=op.scheduled(available);
+                // An unchanged acceleration structure must still be bound in
+                // this frame's descriptor set, even when its build is cached.
+                if (pass.kind==Pass.Kind.acceleration) {
+                    if (available && op.when.test() && rayScene!=null && trace()) {
+                        plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec,scheduled));
+                        if (scheduled) op.completed();
+                    }
+                    continue;
+                }
+                if (!scheduled) continue;
                 if (pass.workspace!=null) {
                     var next=spaces.get(pass.workspace);
                     if (!matrix || next==null) throw new IllegalStateException("Inactive workspace in " + pass);
@@ -308,9 +323,6 @@ public final class GraphExecutor implements AutoCloseable {
                     active=next;
                 }
                 switch(pass.kind) {
-                    case acceleration -> {
-                        if (rayScene!=null && trace()) plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec));
-                    }
                     case raster -> resources.draw(raster,cmd,sets,target.width,target.height,instances);
                     case batch -> active.workspace.run(cmd,stack,sets);
                     case reconstruct -> {

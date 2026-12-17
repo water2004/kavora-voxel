@@ -15,6 +15,7 @@ final class Pass {
     String[] changes;
     boolean once;
     TrianglePlan triangles;
+    PrimitivePlan primitives;
     String workspace;
     Map<String,String> store = Map.of();
     transient int index;

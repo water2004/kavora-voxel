@@ -79,7 +79,7 @@ final class RayMemory {
         }
     }
 
-    // The tail of a BLAS allocation contains its cutout UVs, surviving
+    // The tail of a BLAS allocation holds the optional hit payload, surviving
     // exactly as long as the triangles those primitive indices refer to.
     final class Tree implements AutoCloseable {
         final Buffer storage;

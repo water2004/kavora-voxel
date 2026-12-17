@@ -1,3 +1,5 @@
+layout(binding=KV_INPUT_RAY_SCENE) uniform accelerationStructureEXT rayScene;
+#ifdef KV_INPUT_RAY_SECTIONS
 #include "api/terrain.glsl"
 // Ray queries use the terrain instances supplied by the acceleration pass.
 // Instance custom indices address the same section table used for coverage.
@@ -7,7 +9,6 @@ struct RaySlot {
     RayFaces faces;
     uvec2 counts; // opaque, candidate quads
 };
-layout(binding=KV_INPUT_RAY_SCENE) uniform accelerationStructureEXT rayScene;
 layout(std430,binding=KV_INPUT_RAY_SECTIONS) readonly buffer RayInstances {
     ivec4 anchor;
     vec4 extent;
@@ -63,5 +64,6 @@ vec3 rayPosition(RayFace face,uint i) {
     uint at=face.offset+KV_RAY_POSITION+2u*rayCorner(face,i);
     return terrainPosition(uvec2(face.data.words[at],face.data.words[at+1u]));
 }
+#endif
 #endif
 #endif

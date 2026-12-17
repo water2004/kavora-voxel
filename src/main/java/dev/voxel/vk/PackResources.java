@@ -4,6 +4,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.backend.vulkan.*;
+import dev.voxel.world.SceneStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
@@ -41,9 +42,8 @@ final class PackResources implements AutoCloseable {
     private StorageImage surface, depth, output;
     private long bytes;
 
-    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,dev.voxel.world.WorldInputs world,
-                  dev.voxel.world.SceneStream changes) {
-        buffers=new GraphBuffers(plan,profile,encoder,world,changes);
+    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
+        buffers=new GraphBuffers(plan,profile,encoder,streams);
         this.plan=plan;
         spec=plan.spec;
         for (var t:plan.targets) targets.add(new Target(t));

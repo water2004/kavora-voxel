@@ -82,7 +82,7 @@ public final class PackSpec {
         }
     }
     public static final class Frame {
-        public String sun = "sunAngle", trace = "0", particles = "0", wetness = "rain";
+        public String sun = "sunAngle", trace = "1", particles = "0", wetness = "rain";
         public Map<String,String> queries = Map.of(), device = Map.of();
         public String[] parameters = {};
         public Map<String,String> variables = Map.of();
@@ -129,6 +129,8 @@ public final class PackSpec {
     transient BatchProgram program;
     transient Pass[] steps;
     transient TrianglePlan triangles;
+    transient PrimitivePlan primitives;
+    public boolean terrainRays() { return triangles!=null; }
     transient int bindings;
     private final transient Map<Integer,Integer> slots = new LinkedHashMap<>();
 
@@ -140,7 +142,7 @@ public final class PackSpec {
         return value;
     }
     public boolean forwardLayer() { return reads(Input.forwardColor) || reads(Input.forwardDepth); }
-    public boolean voxels() { return reads(Input.voxels); }
+    public boolean voxels() { return reads(Input.cells); }
     public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
     public int passCount() { return steps.length; }
@@ -215,7 +217,7 @@ public final class PackSpec {
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
             throw new IOException("Opaque layer inputs require scene capture");
-        if (sections==null && (reads(Input.voxels)
+        if (sections==null && (reads(Input.cells)
                 || reads(Input.precipitation) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");
         if (reads(Input.region)!=(region!=null) || (region!=null && !reads(Input.states)))
@@ -226,7 +228,7 @@ public final class PackSpec {
             for (String key:rule.match) if (!key.matches("#?([a-z0-9_.-]+:)?[a-z0-9_./-]+"))
                 throw new IOException("Invalid biome selector "+key);
         }
-        if (reads(Input.geometryData) && !reads(Input.states))
+        if (reads(Input.blockGeometry) && !reads(Input.states))
             throw new IOException("world.geometry requires the ranges in world.states");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
             throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
@@ -243,15 +245,26 @@ public final class PackSpec {
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
             if (p.kind==Pass.Kind.acceleration) {
                 binding(Input.acceleration);
-                binding(Input.geometry);
-                if (p.triangles==null || triangles!=null)
-                    throw new IOException("Declare one triangle policy for ray.scene");
-                p.triangles.validate();
-                triangles=p.triangles;
-            } else if (p.triangles!=null) throw new IOException("Triangle policy requires an acceleration pass");
+                if (triangles!=null || primitives!=null || (p.triangles==null)==(p.primitives==null))
+                    throw new IOException("Declare one geometry source for ray.scene");
+                if (p.triangles!=null) {
+                    p.triangles.validate();
+                    triangles=p.triangles;
+                } else {
+                    var desc=p.primitives;
+                    if (desc.type()==null || desc.count()==null || desc.count().isBlank() ||
+                            java.util.Arrays.stream(data.buffers).noneMatch(b -> b.binding==desc.binding()))
+                        throw new IOException("Invalid primitive source for "+p.name);
+                    primitives=desc;
+                }
+            } else if (p.triangles!=null || p.primitives!=null) {
+                throw new IOException("Geometry sources require an acceleration pass");
+            }
         }
-        if ((reads(Input.acceleration) || reads(Input.geometry)) && triangles==null)
-            throw new IOException("Ray inputs require an acceleration pass");
+        if (reads(Input.raySections) && triangles==null)
+            throw new IOException("ray.sections requires terrain triangles");
+        if (reads(Input.acceleration) && triangles==null && primitives==null)
+            throw new IOException("ray.scene requires an acceleration pass");
         if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
             throw new IOException("Forward capture requires materials and a forwardColor input");
         for (var t:data.textures) add(t.binding,Port.sampler);

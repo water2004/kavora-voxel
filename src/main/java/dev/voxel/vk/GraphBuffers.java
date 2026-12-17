@@ -4,7 +4,6 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import dev.voxel.world.SceneStream;
-import dev.voxel.world.WorldInputs;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
@@ -14,6 +13,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Map;
 
 import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.util.vma.Vma.*;
@@ -43,26 +43,41 @@ final class GraphBuffers implements AutoCloseable {
     private final DeviceProfile profile;
     private final VulkanCommandEncoder encoder;
     private final long limit;
+    private final int buildSlot;
+    private Slot primitiveSource;
     private long bytes;
 
-    GraphBuffers(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,WorldInputs world,SceneStream changes) {
+    GraphBuffers(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
         this.profile=profile;
         this.encoder=encoder;
         limit=Math.min(profile.storageRange,profile.allocationLimit)&~3L;
-        for (var b:plan.spec.data.buffers) {
-            if (b.file()==null) slots.add(new Slot(plan.spec.slot(b.binding()),plan.vars.compile(b.bytes()),null));
-        }
-        if (changes!=null) slots.add(new Slot(plan.spec.slot(Input.meshChanges),null,changes));
-        if (world.region!=null) slots.add(new Slot(plan.spec.slot(Input.region),null,world.region));
-        if (world.states!=null) slots.add(new Slot(plan.spec.slot(Input.states),null,world.states));
-        if (world.geometry!=null) slots.add(new Slot(plan.spec.slot(Input.geometryData),null,world.geometry));
+        buildSlot=plan.spec.primitives==null || !DeviceProfile.raysAvailable()
+                ? -1 : plan.spec.slot(plan.spec.primitives.binding());
+        plan.bufferSizes.forEach((index,expression)->slots.add(new Slot(index,expression,null)));
+        streams.forEach((input,stream)->slots.add(new Slot(plan.spec.slot(input),null,stream)));
     }
 
     long bytes() { return bytes; }
 
-    private Allocation allocate(long size,MemoryStack stack) {
+    record BuildInput(long address,long bytes) {}
+
+    BuildInput buildInput(MemoryStack stack) {
+        if (primitiveSource==null) throw new IllegalStateException("No addressable build buffer");
+        var info=VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(primitiveSource.allocation.buffer);
+        long address=vkGetBufferDeviceAddress(profile.backend.vkDevice(),info);
+        if (address==0) throw new IllegalStateException("Missing primitive buffer address");
+        return new BuildInput(address,primitiveSource.range);
+    }
+
+    private Allocation allocate(Slot slot,long size,MemoryStack stack) {
+        int usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        if (slot.index==buildSlot) {
+            primitiveSource=slot;
+            usage|=VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                    KHRAccelerationStructure.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+        }
         var info=VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
-                .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+                .usage(usage);
         var request=VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
         var result=VmaAllocationInfo.calloc(stack);
         var id=stack.mallocLong(1);
@@ -91,7 +106,7 @@ final class GraphBuffers implements AutoCloseable {
         if (data.length!=Integer.parseInt(buffer.bytes())) throw new IOException("Invalid buffer "+buffer.file());
         var slot=new Slot(spec.slot(buffer.binding()),null,null);
         slot.range=size(data.length);
-        slot.allocation=allocate(slot.range,stack);
+        slot.allocation=allocate(slot,slot.range,stack);
         slots.add(slot);
         copy(cmd,stack,slot,0,ByteBuffer.allocateDirect(data.length).put(data).flip());
     }
@@ -105,7 +120,7 @@ final class GraphBuffers implements AutoCloseable {
                 if (slot.size==null) continue;
                 long required=size(slot.size.get());
                 if (slot.range!=required) {
-                    slot.allocation=allocate(required,stack);
+                    slot.allocation=allocate(slot,required,stack);
                     slot.range=required;
                     retire(old);
                     vkCmdFillBuffer(cmd,slot.allocation.buffer,0,required,0);
@@ -117,7 +132,7 @@ final class GraphBuffers implements AutoCloseable {
             int cursor=slot.generation==stream.generation()?slot.submitted:0;
             if (old==null || old.capacity<slot.range) {
                 long capacity=Math.min(limit,Long.highestOneBit(slot.range-1)<<1);
-                slot.allocation=allocate(capacity,stack);
+                slot.allocation=allocate(slot,capacity,stack);
                 retire(old);
                 cursor=0;
             }
