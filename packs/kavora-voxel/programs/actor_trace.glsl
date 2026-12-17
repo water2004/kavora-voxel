@@ -1,6 +1,8 @@
 #ifndef ACTOR_TRACE
 #define ACTOR_TRACE
 #include "actor_tree.glsl"
+#include "api/actors.glsl"
+#include "api/model_textures.glsl"
 
 // Integrate parallel chords of the emitter disk. Clip each chord against
 // the three projected edge half-planes and the light plane. The union's
@@ -34,6 +36,24 @@ void actorCover(ActorTriangle face,vec3 p,mat3 beam,bool carried,inout vec4 low,
     clipChord(left,right,n-e0-e2,beam,0.);
     clipChord(left,right,n,beam,abs(offset));
     bvec4 valid=lessThan(left,right);
+#ifdef KV_MODEL_INDEXING
+    // Sample the visible segment of each chord, not the centre of the
+    // triangle. Edge functions are the perspective barycentric numerators.
+    if (any(valid)) {
+        ActorDraw draw=actorDraw(face.draw);
+        uint tex=actorTexture(face.draw,KV_TEXTURE_Sampler0);
+        if (tex!=0u && (draw.flags&DRAW_CUTOUT)!=0u && draw.cutoff>0.) {
+            uvec3 ids=triangleVertices(draw,face.primitive);
+            vec2 uv0=actorVertex(ids.x).uv;
+            mat2 basis=mat2(actorVertex(ids.y).uv-uv0,actorVertex(ids.z).uv-uv0);
+            for (int k=0;k<4;k++) if (valid[k]) {
+                vec3 ray=beam*vec3(.5*(left[k]+right[k]),chordY[k],1.);
+                vec2 uv=uv0+basis*(vec2(dot(ray,e2),dot(ray,e0))/dot(ray,n));
+                valid[k]=modelSampleLod(tex,uv,0.,vec4(1.)).a>=draw.cutoff;
+            }
+        }
+    }
+#endif
     low=mix(low,min(low,left),valid);
     high=mix(high,max(high,right),valid);
 }

@@ -1,8 +1,8 @@
 #include "api/actors.glsl"
 #include "actor_tree.glsl"
 
-// The pack chooses a geometric approximation for local occluders. Keep
-// cutout silhouettes and skip overlays, blended media and degenerate faces.
+// Defer texture cutouts to the actual chord intersection. Skip overlays,
+// blended media and degenerate faces when building the hierarchy.
 bool occluder(ActorDraw d) {
     return actorFeature(d)!=FEATURE_BATCH && (d.flags&(DRAW_OUTLINE|DRAW_BLEND))==0u;
 }

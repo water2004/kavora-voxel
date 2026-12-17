@@ -23,6 +23,7 @@
     {"match":["#minecraft:is_ocean"],"value":6}
   ],
   "actorRadius": 24,
+  "modelTextures": ["Sampler0"],
   "scene": "graph/scene.json",
   "blockMaterials": "graph/materials.json",
   "replaceWeather": true,
