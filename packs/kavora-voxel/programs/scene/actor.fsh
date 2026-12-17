@@ -16,7 +16,7 @@ uniform sampler2D u_LabNormal;
 uniform sampler2D u_LabSpecular;
 #define LAB_SPECULAR u_LabSpecular
 #endif
-#include "lab_sample.glsl"
+#include "api/lab_sample.glsl"
 #endif
 layout(location=0) in vec3 cameraRelative;
 layout(location=1) in vec4 tint;

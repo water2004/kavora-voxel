@@ -1,0 +1,50 @@
+{
+  "blocks": [
+    {"select":["water"],"value":14},
+    {"select":["lava"],"value":15},
+    {"select":["@leaves"],"value":2},
+    {"select":["grass_block","podzol","mycelium"],"value":3},
+    {"select":["@stained_glass","tinted_glass"],"value":4},
+    {"select":["glass","glass_pane"],"value":5},
+    {"select":["@ice","packed_ice","blue_ice"],"value":6},
+    {"select":["snow","snow_block","powder_snow"],"value":7},
+    {"select":["sand","red_sand"],"value":8},
+    {"select":["@emitting"],"value":9},
+    {"select":["@plant"],"value":10}
+  ],
+  "materials": [
+    {"select":["*_ore","raw_*"],"value":1},
+    {"select":["*copper*torch*","*copper*lantern*"],"value":0},
+    {"select":["oxidized_*copper*","weathered_*copper*","waxed_oxidized_*copper*","waxed_weathered_*copper*","oxidized_*lightning_rod*","weathered_*lightning_rod*","waxed_oxidized_*lightning_rod*","waxed_weathered_*lightning_rod*"],"value":23},
+    {"select":["exposed_*copper*","waxed_exposed_*copper*","exposed_*lightning_rod*","waxed_exposed_*lightning_rod*"],"value":22},
+    {"select":["*copper*","*lightning_rod","lightning_rod_on"],"value":21},
+    {"select":["iron_*","*anvil","*anvil_top","stonecutter_saw","heavy_core","heavy_weighted_pressure_plate"],"value":12},
+    {"select":["gold_block","light_weighted_pressure_plate"],"value":20},
+    {"select":["netherite_block"],"value":29},
+    {"select":["*sandstone*"],"value":31},
+    {"select":["suspicious_*","*_concrete_powder","gravel","sand","red_sand"],"value":8},
+    {"select":["*_dirt","dirt*","mud","clay","soul_soil","farmland","farmland_moist","soul_sand"],"value":17},
+    {"select":["*moss*_carpet"],"value":0},
+    {"select":["*_wool","*_carpet"],"value":18},
+    {"select":["stripped_*_log","stripped_*_wood","stripped_*_hyphae","stripped_*_stem"],"value":13},
+    {"select":["*_log","*crimson_stem","*warped_stem","*_wood","*_hyphae"],"value":19},
+    {"select":["nether_brick_fence"],"value":27},
+    {"select":["*_log_top","*crimson_stem_top","*warped_stem_top","*_planks","*_shelf","*_fence","*_fence_gate","*_door_top","*_door_bottom","*_trapdoor","bamboo_block*","stripped_bamboo_block*","bamboo_mosaic","ladder","barrel_*"],"value":13},
+    {"select":["quartz_*","smooth_quartz*","chiseled_quartz"],"value":11},
+    {"select":["*glazed_terracotta*"],"value":25},
+    {"select":["*terracotta","*bricks","packed_mud"],"value":27},
+    {"select":["*_concrete"],"value":28},
+    {"select":["honey_block*","slime_block"],"value":30},
+    {"select":["obsidian"],"value":26},
+    {"select":["polished_*","smooth_stone*"],"value":11},
+    {"select":["diamond_block","emerald_block","amethyst_block","budding_amethyst","lapis_block"],"value":24}
+  ],
+  "sprites": [
+    {"select":["crimson_stem"],"value":16,"group":1},
+    {"select":["warped_stem"],"value":16,"group":2},
+    {"select":["chorus_plant"],"value":14,"group":3}
+  ],
+  "defaultValue": 1,
+  "keepBlock": [2,4,5,6,7,9,10,14,15],
+  "translucentCasters": [4,5,6]
+}

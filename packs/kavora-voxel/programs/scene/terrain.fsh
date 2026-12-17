@@ -14,7 +14,7 @@ layout(location=1) out vec4 material;
 #ifdef LAB_PBR
 uniform sampler2D u_LabIndex;
 #define LAB_ATLAS u_BlockTex
-#include "lab_sample.glsl"
+#include "api/lab_sample.glsl"
 layout(location=2) out vec4 details;
 #endif
 

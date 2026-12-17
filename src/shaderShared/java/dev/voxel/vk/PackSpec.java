@@ -129,7 +129,9 @@ public final class PackSpec {
 
     public int api;
     public String id, name, exports = "COLOR";
-    public boolean materials, replaceSky, replaceWater, replaceWeather;
+    public boolean replaceSky, replaceWater, replaceWeather;
+    public String scene;
+    public transient SceneSpec capture;
     public String graph, resources, options, frame, prelude, blockMaterials;
     public transient BlockRule[] rules = {};
     public transient Path root;
@@ -173,7 +175,7 @@ public final class PackSpec {
     public static PackSpec header(Path root) throws IOException {
         var spec=read(root,MANIFEST,PackSpec.class);
         spec.root=root;
-        if (spec.api!=3 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
+        if (spec.api!=4 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
             throw new IOException("Unsupported shader pack manifest");
         return spec;
     }
@@ -183,6 +185,7 @@ public final class PackSpec {
         spec.data=read(root,spec.resources,Resources.class);
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
         spec.controls.validate();
+        if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
         spec.params=spec.frame==null ? new Frame() : read(root,spec.frame,Frame.class);
         if (spec.blockMaterials!=null) spec.rules=read(root,spec.blockMaterials,BlockRule[].class);
         for (BlockRule rule:spec.rules) rule.validate();
@@ -220,7 +223,7 @@ public final class PackSpec {
                     (data.batch==null || !data.batch.spaces.containsKey(p.workspace))) throw new IOException("Unknown workspace in " + p);
             if (p.kind==Pass.Kind.acceleration) { binding(Input.acceleration); binding(Input.geometry); }
         }
-        if (forwardLayer() && (!materials || !reads(Input.forwardColor)))
+        if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
             throw new IOException("Forward capture requires materials and a forwardColor input");
         data.inputs.forEach((input,slot) -> add(slot,switch(input) {
             case acceleration -> Port.acceleration;

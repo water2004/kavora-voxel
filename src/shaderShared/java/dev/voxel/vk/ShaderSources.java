@@ -57,6 +57,29 @@ final class ShaderSources {
         return out.toString();
     }
 
+    // RenderPearl expands Minecraft and mod includes (<namespace:file>).
+    // Expand only pack-local and loader API includes here.
+    String scene(String file) throws IOException {
+        var out=new StringBuilder();
+        appendScene(out,file);
+        if (out.indexOf("#version ")!=0) throw new IOException("Missing #version in "+file);
+        return out.toString();
+    }
+
+    private void appendScene(StringBuilder out,String file) throws IOException {
+        if (stack.contains(file)) throw new IOException("Shader include cycle at "+file);
+        stack.addLast(file);
+        try {
+            for (String line:read(file)) {
+                var include=INCLUDE.matcher(line.strip());
+                if (include.matches()) appendScene(out,include.group(1));
+                else out.append(line).append('\n');
+            }
+        } finally {
+            stack.removeLast();
+        }
+    }
+
     private String[] read(String file) throws IOException {
         var lines = cache.get(file);
         if (lines != null) return lines;

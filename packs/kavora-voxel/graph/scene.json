@@ -1,0 +1,9 @@
+{
+  "surfaces": "graph/surfaces.json",
+  "programs": {
+    "terrain": {"vertex": "scene/terrain.vsh", "fragment": "scene/terrain.fsh"},
+    "actor": {"vertex": "scene/actor.vsh", "fragment": "scene/actor.fsh"},
+    "shadow": {"vertex": "scene/actor_sun.vsh", "fragment": "scene/actor_sun.fsh"},
+    "hand": {"vertex": "scene/actor.vsh", "fragment": "scene/hand.fsh"}
+  }
+}

@@ -154,7 +154,7 @@ final class OpticalPalette {
         for (int f = 0; f < 6; f++) {
             var quad = faces[f];
             var sprite = quad == null ? fallback : quad.materialInfo().sprite();
-            int family = Surface.glowFamily(sprite.contents().name());
+            int family = Surface.faceGroup(sprite.contents().name());
             if (family != 0 && (glow == 0 || glow >> 6 == family))
                 glow |= (family << 6) | (1 << f);
             int factor = 0xffffff;

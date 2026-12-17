@@ -58,7 +58,7 @@ public final class PackRenderer implements PackAdapter {
         plan=catalog.plan;
         spec=plan==null?null:plan.spec;
         worldInputs=spec==null?null:new WorldInputs(spec);
-        capture=spec!=null && spec.materials;
+        capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
         uniforms=plan==null?null:ByteBuffer.allocateDirect(560+plan.parameterBytes()).order(ByteOrder.nativeOrder());
     }
@@ -157,6 +157,7 @@ public final class PackRenderer implements PackAdapter {
 
     @Override public void beginFrame(boolean enabled) {
         if (spec==null) return;
+        if (!started && capture) dev.voxel.terrain.SceneShaders.install(spec.capture);
         started=true;
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
@@ -468,6 +469,7 @@ public final class PackRenderer implements PackAdapter {
         closeDistant();
         if (compute != null) compute.close();
         scene.close();
+        if (capture) dev.voxel.terrain.SceneShaders.retire();
         compute = null;
         history = false;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);

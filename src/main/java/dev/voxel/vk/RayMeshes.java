@@ -78,9 +78,7 @@ public final class RayMeshes {
             ByteBuffer src = mesh.getVertexData().getDirectBuffer();
             for (int p=0; p<src.remaining(); p+=4*STRIDE) {
                 int material = src.getInt(p+16) >>> 19 & 31;
-                // Water has a separate refracted path. Keep transmitting glass
-                // and ice, without admitting water or translucent effects.
-                if (pass == TRANSLUCENT && (material < 4 || material > 6)) continue;
+                if (pass == TRANSLUCENT && !dev.voxel.terrain.Surface.casts(material)) continue;
                 int base = (count-solid) * 5;
                 for (int i=0; i<4; i++) {
                     int at = p+i*STRIDE;

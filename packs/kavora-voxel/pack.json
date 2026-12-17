@@ -1,9 +1,9 @@
 {
-  "api": 3,
+  "api": 4,
   "id": "kavora-voxel",
   "name": "Kavora Voxel",
   "exports": "TEMPORAL_HDR",
-  "materials": true,
+  "scene": "graph/scene.json",
   "blockMaterials": "graph/materials.json",
   "replaceWeather": true,
   "replaceSky": true,

@@ -29,7 +29,7 @@ abstract class BlockMaterialMixin {
     @ModifyExpressionValue(method = "bufferQuad", at = @At(value = "INVOKE",
             target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/material/Material;bits()I"))
     private int voxel$pack(int bits, @Local TextureAtlasSprite atlasSprite) {
-        if (voxel$bits == 0) return bits;
+        if (!MeshCapture.attributes()) return bits;
         return bits | voxel$surface.quadBits(voxel$bits, atlasSprite);
     }
 }

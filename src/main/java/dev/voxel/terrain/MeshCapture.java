@@ -22,7 +22,7 @@ public final class MeshCapture implements AutoCloseable {
     public void update(ClientLevel current, boolean materials, boolean geometry, boolean replaced) {
         // Ray meshes also consume material IDs from the compact vertex stream.
         boolean packed = materials || geometry;
-        boolean layoutChange = packed != attributes;
+        boolean layoutChange = packed != attributes || (packed && replaced);
         boolean worldChange = current != level;
         boolean refresh = geometry != rays || (geometry && replaced);
         if (!layoutChange && !worldChange && !refresh) return;

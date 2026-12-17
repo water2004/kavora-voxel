@@ -32,7 +32,7 @@ import net.minecraft.resources.Identifier;
 /** Render thread only. Scope to the level's solid feature pass after terrain capture. */
 public final class ActorPass {
     public static final ActorPass INSTANCE = new ActorPass();
-    static final Identifier SOURCE = Identifier.fromNamespaceAndPath("kavora-voxel", "actor");
+    static final Identifier SOURCE = SceneShaders.id(dev.voxel.vk.SceneSpec.Stage.actor);
     private static final VertexFormat VELOCITY = VertexFormat.builder(0).addAttribute("ObjectDelta", GpuFormat.RGBA16_FLOAT).build();
     private record Variant(RenderPipeline color, RenderPipeline data, RenderPipeline movingData) {}
     private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice stream) {}
@@ -47,6 +47,8 @@ public final class ActorPass {
     private RenderPass recording;
 
     private ActorPass() {}
+
+    public boolean capturesActors() { return SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.actor); }
 
     public void begin() {
         skins.clear();
@@ -134,7 +136,7 @@ public final class ActorPass {
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass) return hands.apply(type, pass);
-        if (!DrawInputs.surface(type.pipeline())) return type;
+        if (!capturesActors() || !DrawInputs.surface(type.pipeline())) return type;
         var texture = DrawInputs.base(type);
         if (texture == null) return type;
         var lab = SceneCapture.INSTANCE.terrain.actorMaterial(texture);
@@ -151,7 +153,7 @@ public final class ActorPass {
         // The opaque base owns the shared geometry's material, motion and shadow.
         if (pair.data() == null) return withPipeline(type,pair.color(),lab);
         GpuBufferSlice stream = pair.movingData() == null ? null : ActorMotion.INSTANCE.stream(info);
-        sun.queue(type, info);
+        if (SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.shadow)) sun.queue(type, info);
         replay.add(new Replay(withPipeline(type, stream == null ? pair.data() : pair.movingData(),lab), info, stream));
         return withPipeline(type,pair.color(),lab);
     }

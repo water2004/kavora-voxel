@@ -18,7 +18,7 @@ abstract class AvatarSkinMixin {
     @ModifyReturnValue(method = "getRenderType", at = @At("RETURN"))
     private RenderType voxel$skin(RenderType type, LivingEntityRenderState state, boolean visible,
                                   boolean forced, boolean glowing) {
-        if (!visible || forced || !(state instanceof AvatarRenderState avatar) || !SceneCapture.INSTANCE.active())
+        if (!visible || forced || !(state instanceof AvatarRenderState avatar) || !SceneCapture.INSTANCE.active() || !ActorPass.INSTANCE.capturesActors())
             return type;
         // A shared pipeline says nothing about the texture, blend layers or custom
         // uniforms chosen by another renderer. Split only the canonical body.

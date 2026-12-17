@@ -15,7 +15,7 @@ import java.util.IdentityHashMap;
 
 /** First-person draws keep Minecraft's HUD depth buffer, projection and blending. */
 public final class HandPass {
-    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("kavora-voxel", "hand");
+    private static final Identifier SHADER = SceneShaders.id(dev.voxel.vk.SceneSpec.Stage.hand);
     private final IdentityHashMap<RenderPipeline, RenderPipeline> variants = new IdentityHashMap<>();
     private GpuBufferSlice uniforms;
     private RenderPass rendering;
@@ -30,7 +30,7 @@ public final class HandPass {
     }
 
     public void draw(RenderPass pass, Runnable features) {
-        if (uniforms != null) rendering = pass;
+        if (uniforms != null && SceneShaders.enabled(dev.voxel.vk.SceneSpec.Stage.hand)) rendering = pass;
         try {
             features.run();
         } finally {
@@ -49,7 +49,7 @@ public final class HandPass {
 
     private static RenderPipeline variant(RenderPipeline source) {
         var builder = RenderPipeline.builder().withLocation(SHADER.withSuffix("/" + source.getLocation().getPath()))
-                .withVertexShader(ActorPass.SOURCE).withFragmentShader(SHADER)
+                .withVertexShader(SHADER).withFragmentShader(SHADER)
                 .withVertexBinding(0, source.getVertexFormatBinding(0)).withPrimitiveTopology(source.getPrimitiveTopology())
                 .withCull(source.isCull()).withColorTargetState(source.getColorTargetStates().getFirst())
                 .withDepthStencilState(source.getDepthStencilState());
