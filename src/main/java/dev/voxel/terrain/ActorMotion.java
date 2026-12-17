@@ -13,6 +13,8 @@ import java.util.*;
 import net.minecraft.client.renderer.StagedVertexBuffer.Draw;
 import net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer.Submit;
+import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.system.MemoryUtil;
 
@@ -24,14 +26,14 @@ public final class ActorMotion {
         void voxel$uuid(UUID value);
     }
     public record BlockOwner(long position, Object type) {}
-    private record Layer(Object owner, Object model, Object type) {}
+    private record Layer(Object owner, Object model, RenderType type) {}
     private record Key(Layer layer, int occurrence) {}
     private record Range(Key key, int offset, int length) {}
-    private static final int STRIDE = 36, LIMIT = 4 * 1024 * 1024;
+    static final int STRIDE = DefaultVertexFormat.ENTITY.getVertexSize();
     public static final ActorMotion INSTANCE = new ActorMotion();
     private final MotionHistory history = new MotionHistory();
     private final Map<Layer, Integer> counts = new HashMap<>();
-    private final IdentityHashMap<Submit<?>, Key> owners = new IdentityHashMap<>();
+    private final IdentityHashMap<Object, Key> owners = new IdentityHashMap<>();
     private final IdentityHashMap<Draw, List<Range>> ranges = new IdentityHashMap<>();
     private Object world, owner;
     private Vec3 eye;
@@ -40,7 +42,8 @@ public final class ActorMotion {
     private MotionBuilderAccess builder;
     private int offset, start;
     private final IdentityHashMap<GpuBuffer, GpuBufferSlice> streams = new IdentityHashMap<>();
-    private int usedBytes;
+    private VertexConsumer lastConsumer;
+    private Draw lastDraw;
     private boolean active;
 
     private ActorMotion() {}
@@ -65,11 +68,30 @@ public final class ActorMotion {
     }
 
     public void associate(Submit<?> submit) {
-        if (!active || owner == null || submit.renderType().format() != DefaultVertexFormat.ENTITY
-                || !DrawInputs.surface(submit.renderType().pipeline())
-                || ActorPass.blended(submit.renderType().pipeline())) return;
-        Layer layer = new Layer(owner, submit.model(), submit.renderType());
+        if (owner != null) associate(submit, submit.model(), submit.renderType());
+    }
+
+    public void associate(CustomFeatureRenderer.Submit submit) {
+        // Callback instances are often rebuilt every frame. The producing site
+        // and material are stable, even for a new capturing lambda.
+        associate(submit, submit.customGeometryRenderer().getClass(), submit.renderType());
+    }
+
+    private void associate(Object submit, Object source, RenderType type) {
+        if (!active || type.format() != DefaultVertexFormat.ENTITY || !DrawInputs.surface(type.pipeline())
+                || ActorPass.blended(type.pipeline())) return;
+        Layer layer = new Layer(owner, source, type);
         owners.put(submit, new Key(layer, counts.merge(layer, 1, Integer::sum)));
+    }
+
+    public void startCustom(CustomFeatureRenderer.Submit submit, VertexConsumer consumer) {
+        Key key = owners.get(submit);
+        // A batch with multiple anonymous writers has no stable ordering.
+        // Reject ambiguity instead of matching two unrelated objects by index.
+        if (key == null || lastConsumer != consumer || lastDraw == null
+                || (key.layer.owner == null && counts.get(key.layer) != 1)) return;
+        model = key;
+        bind(lastDraw, consumer);
     }
 
     public void startModel(Submit<?> submit) {
@@ -79,6 +101,10 @@ public final class ActorMotion {
     }
 
     public void bind(Draw draw, VertexConsumer consumer) {
+        if (!active) return;
+        // CustomFeatureRenderer obtains its builder before invoking the callback.
+        lastDraw = draw;
+        lastConsumer = consumer;
         if (model == null) return;
         if (drawing != null || !(consumer instanceof MotionBuilderAccess b)
                 || !(draw instanceof MotionDrawAccess d) || d.voxel$format() != DefaultVertexFormat.ENTITY) {
@@ -94,7 +120,7 @@ public final class ActorMotion {
     public void finishModel() {
         if (model != null && builder != null) {
             int n = builder.voxel$count() - start;
-            if (n > 0 && (n & 3) == 0) {
+            if (n > 0 && n % model.layer.type.primitiveTopology().primitiveStride == 0) {
                 ranges.computeIfAbsent(drawing, k -> new ArrayList<>()).add(new Range(model, offset, n));
             }
         }
@@ -104,10 +130,9 @@ public final class ActorMotion {
     }
 
     public void upload(GpuDevice device, List<Draw> draws, GpuBuffer vbo, int vertexBytes) {
-        if (!active || ranges.isEmpty()
-                || DefaultVertexFormat.ENTITY.getVertexSize() != STRIDE) return;
+        if (!active || ranges.isEmpty()) return;
         int bytes = (vertexBytes / STRIDE) * 8;
-        if (bytes <= 0 || bytes > LIMIT - usedBytes) return;
+        if (bytes <= 0) return;
         boolean relevant = false;
         for (Draw draw : draws) if (ranges.containsKey(draw)) {
             relevant = true;
@@ -119,7 +144,6 @@ public final class ActorMotion {
         // retires this allocation with the commands that consume it.
         var upload = device.createCommandEncoder().transientMemory();
         try (var mapped = upload.allocateStaging(bytes, 8, GpuBuffer.USAGE_VERTEX)) {
-            usedBytes += bytes;
             if (matchDraws(draws, mapped.data().order(ByteOrder.nativeOrder())))
                 streams.put(vbo, mapped.slice());
         }
@@ -157,7 +181,8 @@ public final class ActorMotion {
 
     public void end() {
         streams.clear();
-        usedBytes = 0;
+        lastDraw = null;
+        lastConsumer = null;
         owner = model = null;
         drawing = null;
         builder = null;

@@ -1,6 +1,8 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -82,6 +84,29 @@ abstract class MotionSubmitMixin {
     private ModelFeatureRenderer.Submit<?> voxel$bind(ModelFeatureRenderer.Submit<?> submit) {
         ActorMotion.INSTANCE.associate(submit);
         return submit;
+    }
+
+    @ModifyExpressionValue(method="submitCustomGeometry", at=@At(value="NEW", ordinal=0,
+            target="net/minecraft/client/renderer/feature/CustomFeatureRenderer$Submit"))
+    private CustomFeatureRenderer.Submit voxel$custom(CustomFeatureRenderer.Submit submit) {
+        ActorMotion.INSTANCE.associate(submit);
+        return submit;
+    }
+}
+
+@Mixin(CustomFeatureRenderer.class)
+abstract class MotionCustomMixin {
+    @WrapOperation(method="buildGroup", at=@At(value="INVOKE",
+            target="Lnet/minecraft/client/renderer/SubmitNodeCollector$CustomGeometryRenderer;render(Lcom/mojang/blaze3d/vertex/PoseStack$Pose;Lcom/mojang/blaze3d/vertex/VertexConsumer;)V"))
+    private void voxel$geometry(SubmitNodeCollector.CustomGeometryRenderer renderer, PoseStack.Pose pose,
+                                VertexConsumer builder, Operation<Void> draw, @Local CustomFeatureRenderer.Submit submit) {
+        var motion = ActorMotion.INSTANCE;
+        motion.startCustom(submit, builder);
+        try {
+            draw.call(renderer, pose, builder);
+        } finally {
+            motion.finishModel();
+        }
     }
 }
 

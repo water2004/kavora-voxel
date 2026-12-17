@@ -1,10 +1,14 @@
 package dev.voxel.terrain;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import java.nio.ByteBuffer;
+import static dev.voxel.terrain.ActorMotion.STRIDE;
 import java.util.HashMap;
 
 /** Consecutive-frame, camera-relative vertex correspondence. No references to native slices retained. */
 final class MotionHistory {
+    private static final int POSITION = DefaultVertexFormat.ENTITY.getElement(DefaultVertexFormat.POSITION_SEMANTIC_NAME).offset();
+    private static final int UV = DefaultVertexFormat.ENTITY.getElement(DefaultVertexFormat.UV0_SEMANTIC_NAME).offset();
     private record Sample(float[] xyz, long uvHash) {}
     private HashMap<Object,Sample> old = new HashMap<>(), next = new HashMap<>();
     private float dx,dy,dz;
@@ -28,13 +32,13 @@ final class MotionHistory {
         float[] xyz = sameCount ? prev.xyz : new float[count * 3];
         long uvHash = 0xcbf29ce484222325L;
         for (int i=0; i<count; i++) {
-            int offset = (first+i)*36;
-            uvHash = (uvHash ^ vertices.getLong(offset+16))*0x100000001b3L;
+            int offset = (first+i)*STRIDE;
+            uvHash = (uvHash ^ vertices.getLong(offset+UV))*0x100000001b3L;
         }
         boolean valid = sameCount && uvHash == prev.uvHash;
         int end = 0;
         for (int i=0; i<count; i++) {
-            int v = (first+i)*36;
+            int v = (first+i)*STRIDE+POSITION;
             float x = vertices.getFloat(v), y = vertices.getFloat(v+4), z = vertices.getFloat(v+8);
             int at = i*3;
             if (valid) {

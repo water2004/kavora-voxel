@@ -4,7 +4,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": ["OpenWorldMixin", "NewWorldMixin", "ConnectMixin", "RealmMixin", "TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "TorchFlameMixin", "AvatarSkinMixin", "FirstPersonLightMixin", "AvatarLightMixin", "WaterFluidMixin", "ActorDrawMixin",
     "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
-    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "AddonInstanceMixin", "AddonDeviceMixin", "RayAllocatorMixin", "SectionUploadMixin", "SectionMeshMixin",
+    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionCustomMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "AddonInstanceMixin", "AddonDeviceMixin", "RayAllocatorMixin", "SectionUploadMixin", "SectionMeshMixin",
     "BlockMaterialMixin", "VertexShadeMixin", "TerrainPipelineMixin", "DeviceAccess", "DeviceProfileMixin", "BiomeSeedAccess", "ClientLevelMixin", "FrameMixin", "SurfaceAcquireMixin", "SurfaceBatchMixin", "SurfaceUploadsMixin", "GameRendererMixin", "HudFrameMixin", "LevelRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }
