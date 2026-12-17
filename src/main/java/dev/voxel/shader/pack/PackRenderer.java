@@ -43,6 +43,7 @@ public final class PackRenderer implements PackAdapter {
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
+    private final java.util.List<Sample> samples;
     private final boolean capture,useDistant;
     private final FrameUniforms uniforms;
     private boolean started;
@@ -53,6 +54,8 @@ public final class PackRenderer implements PackAdapter {
         catalog=new PackCatalog(requested);
         plan=catalog.plan;
         spec=plan==null?null:plan.spec;
+        samples=spec==null?java.util.List.of():java.util.Arrays.stream(spec.jitter)
+                .map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=spec==null?null:new WorldInputs(spec);
         capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
@@ -87,6 +90,7 @@ public final class PackRenderer implements PackAdapter {
     @Override public boolean installed() { return spec!=null; }
     @Override public boolean terrainMaterials() { return capture && !disabled; }
     @Override public boolean rayGeometry() { return capturingMeshes && !disabled; }
+    @Override public java.util.List<Sample> jitter() { return samples; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
     @Override public void openOptions(Screen parent) {
         Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this));
@@ -128,7 +132,7 @@ public final class PackRenderer implements PackAdapter {
         var world = scene.localWorld();
         return (world == null || world.bricksReady()) && (horizon == null || distant.caughtUp());
     }
-    public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
+    public boolean capturePhaseReady() { return !history || samples.isEmpty() || frame%samples.size()==0; }
 
     /** Used only by the opt-in capture client, on the render thread. */
     public void reloadShaders(Path directory, int view) throws IOException {

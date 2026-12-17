@@ -262,7 +262,7 @@ public final class GraphExecutor implements AutoCloseable {
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
             boolean lab=layers.labIndex()!=null;
             var raster=lab?mappedSurfaces:surfaces;
-            fresh |= resources.resize(cmd,stack,reconstruct,lab,raster);
+            fresh |= resources.resize(cmd,stack,reconstruct,raster);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             int bytes=copyWorld(cmd,stack);
@@ -322,7 +322,7 @@ public final class GraphExecutor implements AutoCloseable {
             check(vkEndCommandBuffer(cmd),"shader pack commands");
             encoder.execute(cmd);
             fresh=distantDirty=false;
-            resources.swap();
+            resources.publish();
             return true;
         }
     }

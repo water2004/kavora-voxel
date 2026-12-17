@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.voxel.addon.NativeEffect;
 import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.shader.spi.PackAdapter.Exports;
 import dev.voxel.frame.FrameEffects.Plan;
 import dev.voxel.settings.VideoOption;
@@ -33,10 +34,7 @@ import static org.lwjgl.vulkan.VK12.*;
  * All GPU work uses the game's queue. Retire the SDKs with the images they used. */
 final class FramePipeline implements AutoCloseable, ShaderFrame {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
-    // One sample per eighth on both axes. Alternate the two half-pixels
-    // and centre the full cycle, including the wrap from frame 7 to 0.
-    private static final float[] JITTER_X = {1/16f, -5/16f, 5/16f, -3/16f, 3/16f, -7/16f, 7/16f, -1/16f};
-    private static final float[] JITTER_Y = {-3/16f, 5/16f, 1/16f, -5/16f, 7/16f, -1/16f, -7/16f, 3/16f};
+    private final java.util.List<PackAdapter.Sample> samples;
     private final Exports exports;
     private final FramePresenter presenter;
     private CameraRenderState state;
@@ -65,9 +63,10 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private int width, height;
     private long bytes;
 
-    FramePipeline(DeviceProfile profile, Exports exports, FramePresenter presenter) {
+    FramePipeline(DeviceProfile profile, PackAdapter pack, FramePresenter presenter) {
         this.profile = profile;
-        this.exports = exports;
+        exports = pack.exports();
+        samples = pack.jitter();
         this.presenter = presenter;
         device = profile.backend();
         encoder = device.createCommandEncoder();
@@ -150,7 +149,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         this.state = state;
         projection = matrix;
         var mode = sr != null ? Temporal.LOADER :
-                exports.reconstruction() && VideoSettings.current().on(VideoOption.TAA) ? Temporal.PACK : Temporal.OFF;
+                !samples.isEmpty() && VideoSettings.current().on(VideoOption.TAA) ? Temporal.PACK : Temporal.OFF;
         resetHistory = changed || !previousRendered || mode != temporal;
         acquired = reconstructed = false;
         temporal = mode;
@@ -177,9 +176,12 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     @Override public long allocatedBytes() { return bytes; }
 
     private void jitterProjection() {
-        int sample = frame & 7;
-        float tx = temporal == Temporal.PACK ? JITTER_X[sample] : 0;
-        float ty = temporal == Temporal.PACK ? JITTER_Y[sample] : 0;
+        float tx = 0, ty = 0;
+        if (temporal == Temporal.PACK) {
+            var sample = samples.get(Math.floorMod(frame,samples.size()));
+            tx = sample.x();
+            ty = sample.y();
+        }
         camera.previousX = camera.x;
         camera.previousY = camera.y;
         if (sr != null) {

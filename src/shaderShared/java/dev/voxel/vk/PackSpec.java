@@ -107,6 +107,7 @@ public final class PackSpec {
         String format, sampler = "linear", when = "1";
         String[] size = {"w","h"};
         boolean samplePrevious, resolved;
+        String publish;
     }
     record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String requires) {}
     record Buffer(int binding, int bytes, String file) {}
@@ -128,6 +129,7 @@ public final class PackSpec {
     public boolean replaceSky, replaceWater, replaceWeather;
     public String scene;
     public WorldGrid sections;
+    public float[][] jitter = {};
     public transient SceneSpec capture;
     public String graph, resources, options, frame, prelude, blockMaterials;
     public transient BlockRule[] rules = {};
@@ -208,6 +210,9 @@ public final class PackSpec {
     void eachBinding(java.util.function.BiConsumer<Integer,Integer> action) { slots.forEach(action); }
     int slot(Input input) { return slot(binding(input)); }
     private void validate() throws IOException {
+        for (float[] sample:jitter)
+            if (sample==null || sample.length!=2 || !Float.isFinite(sample[0]) || !Float.isFinite(sample[1]))
+                throw new IOException("Jitter samples must be finite pixel pairs");
         for (var entry:data.imports.entrySet()) {
             String alias=entry.getKey();
             if (!alias.matches("[a-z][a-zA-Z0-9]*")) throw new IOException("Invalid import name "+alias);
@@ -248,6 +253,8 @@ public final class PackSpec {
         for (var t:data.images) {
             add(t.binding,Port.storage);
             if (t.sampled>=0) add(t.sampled,Port.sampler);
+            if ((t.previous>=0)!=(t.publish!=null) || t.publish!=null && !names.contains(t.publish))
+                throw new IOException("History "+t.binding+" must name its producing pass in publish");
             if (t.previous>=0) add(t.previous,t.samplePrevious?Port.sampler:Port.storage);
             if (t.resolved) {
                 if (t.sampled<0 || !"rgba16f".equals(t.format)) throw new IOException("Expected sampled HDR history");

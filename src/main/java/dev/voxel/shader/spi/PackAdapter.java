@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.GameRenderer;
  */
 public interface PackAdapter extends AutoCloseable {
     enum Exports {
-        /** A finished scene with its own AA. The loader must not jitter it. */
+        /** A finished scene, without frame generation inputs. */
         COLOR,
         /** Also exports unjittered motion and depth for frame interpolation. */
         MOTION_DEPTH,
@@ -20,6 +20,10 @@ public interface PackAdapter extends AutoCloseable {
         public boolean interpolation() { return this != COLOR; }
         public boolean reconstruction() { return this == TEMPORAL_HDR; }
     }
+
+    /** Subpixel offsets, in render pixels. SDK reconstruction supplies its own sequence. */
+    record Sample(float x,float y) {}
+    default java.util.List<Sample> jitter() { return java.util.List.of(); }
 
     default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }

@@ -3,6 +3,10 @@
   "id": "kavora-voxel",
   "name": "Kavora Voxel",
   "exports": "TEMPORAL_HDR",
+  "jitter": [
+    [0.0625, -0.1875], [-0.3125, 0.3125], [0.3125, 0.0625], [-0.1875, -0.3125],
+    [0.1875, 0.4375], [-0.4375, -0.0625], [0.4375, -0.4375], [-0.0625, 0.1875]
+  ],
   "sections": { "x": 8, "y": 4, "z": 8 },
   "scene": "graph/scene.json",
   "blockMaterials": "graph/materials.json",

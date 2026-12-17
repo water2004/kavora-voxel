@@ -38,7 +38,7 @@
   },
   "output": 113,
   "images": [
-    {"binding": 5, "format": "rgba16f", "previous": 4, "samplePrevious": true, "sampled": 35, "resolved": true},
+    {"binding": 5, "format": "rgba16f", "previous": 4, "publish": "temporal", "samplePrevious": true, "sampled": 35, "resolved": true},
     {"binding": 6, "format": "r32ui"},
     {"binding": 7, "format": "rgba16f", "size": ["cw", "ch"], "sampled": 8, "sampler": "linear"},
     {"binding": 10, "format": "rgba16f", "sampled": 11, "sampler": "linear"},
@@ -70,8 +70,8 @@
     {"binding": 76, "format": "r32ui", "size": ["512", "1024"], "sampled": 77, "sampler": "nearest"},
     {"binding": 78, "format": "rgba16f", "size": ["40", "16", "40"], "sampled": 79, "sampler": "linear"},
     {"binding": 80, "format": "rgba16f", "size": ["1024", "129"], "sampled": 81, "sampler": "linear"},
-    {"binding": 102, "format": "rgba16f", "when": "trace", "previous": 104},
-    {"binding": 103, "format": "rgba16f", "when": "trace", "previous": 105},
+    {"binding": 102, "format": "rgba16f", "when": "trace", "previous": 104, "publish": "ray_stabilize"},
+    {"binding": 103, "format": "rgba16f", "when": "trace", "previous": 105, "publish": "ray_visibility"},
     {"binding": 106, "format": "rgba16f", "when": "trace"},
     {"binding": 113, "format": "r32ui", "size": ["outW", "outH"]}
   ],

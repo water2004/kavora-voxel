@@ -38,7 +38,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     private FramePipeline pipeline() {
         if (frames == null) {
             var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
-            if (profile != null) frames = new FramePipeline(profile,pack.exports(),(FramePresenter)Minecraft.getInstance());
+            if (profile != null) frames = new FramePipeline(profile,pack,(FramePresenter)Minecraft.getInstance());
         }
         return frames;
     }

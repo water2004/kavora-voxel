@@ -21,25 +21,33 @@ import static org.lwjgl.vulkan.VK12.*;
 final class PackResources implements AutoCloseable {
     private record Buffer(int slot,long buffer,long allocation,long size) {}
     private record Texture(int slot,StorageImage image,long sampler) {}
-    private record Target(PackSpec.Image spec,StorageImage[] frames) {}
+    private static final class Target {
+        final GraphPlan.Target plan;
+        final StorageImage[] frames;
+        int current;
+
+        Target(GraphPlan.Target plan) {
+            this.plan=plan;
+            frames=new StorageImage[plan.publisher==null?1:2];
+        }
+    }
     private final ArrayList<Buffer> buffers=new ArrayList<>();
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Target> targets=new ArrayList<>();
-    private final ArrayList<StorageImage> images=new ArrayList<>();
     private final Map<String,VulkanGpuSampler> samplers=new HashMap<>();
     private final GraphPlan plan;
     private final PackSpec spec;
     private final DeviceProfile profile;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    private int history;
-    private boolean mapped;
+    private int rasterWidth,rasterHeight,rasterFormat;
     private StorageImage surface, depth, output;
     private long bytes;
 
     PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder) {
         this.plan=plan;
         spec=plan.spec;
+        for (var t:plan.targets) targets.add(new Target(t));
         this.profile=profile;
         device=profile.backend;
         this.encoder=encoder;
@@ -47,7 +55,12 @@ final class PackResources implements AutoCloseable {
 
     long bytes() { return bytes; }
     long output() { return output.image(); }
-    void swap() { history^=1; }
+    // Publish only after a successful submission. A skipped producer must
+    // leave the previous image visible even when other histories advance.
+    void publish() {
+        for (var t:targets) if (t.plan.w!=0 && t.plan.publisher!=null && t.plan.publisher.executed)
+            t.current^=1;
+    }
 
     long sampler(String name) {
         return samplers.computeIfAbsent(name, key -> {
@@ -157,40 +170,45 @@ final class PackResources implements AutoCloseable {
         } finally { MemoryUtil.memFree(data); }
     }
 
-    boolean resize(VkCommandBuffer cmd,MemoryStack s,boolean reconstruct,boolean lab,SurfaceRaster raster) {
-        boolean changed=output==null || mapped!=lab;
-        for(var t:plan.targets) changed |= t.update(reconstruct);
-        if(!changed) return false;
-        releaseImages();
-        mapped=lab;
-        for(var t:plan.targets) {
-            var def=t.image;
-            if (t.w==0) continue;
-            var pair=new StorageImage[def.previous>=0?2:1];
-            for(int i=0;i<pair.length;i++) {
-                pair[i]=track(StorageImage.create(device,t.w,t.h,t.d,format(def.format)));
-                pair[i].initialize(cmd,s,pair.length==2);
+    boolean resize(VkCommandBuffer cmd,MemoryStack s,boolean reconstruct,SurfaceRaster raster) {
+        boolean reset=output==null;
+        for (var t:targets) {
+            var size=t.plan;
+            var def=size.image;
+            if (size.update(reconstruct)) {
+                if (size.publisher==null) reset=true;
+                release(t);
+                if (size.w!=0) for (int i=0;i<t.frames.length;i++) {
+                    t.frames[i]=track(StorageImage.create(device,size.w,size.h,size.d,format(def.format)));
+                    t.frames[i].initialize(cmd,s,t.frames.length==2);
+                }
             }
-            targets.add(new Target(def,pair));
-            if(def.binding==spec.data.output) {
-                if (t.w!=plan.vars.get("outW") || t.h!=plan.vars.get("outH") || t.d!=1 || pair.length!=1 ||
+            if (def.binding==spec.data.output) {
+                if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
                         !(def.format.equals("r32ui") || def.format.equals("rgba8")))
                     throw new IllegalArgumentException("Output must be a display-sized r32ui or rgba8 image");
-                output=pair[0];
+                output=t.frames[0];
             }
         }
         if (output==null) throw new IllegalArgumentException("Pack did not allocate an output");
-        if (spec.data.raster!=null) {
-            int w=raster==null?1:(int)plan.vars.get("w"), h=raster==null?1:(int)plan.vars.get("h");
-            surface=track(StorageImage.attachment(device,w,h,raster==null?VK_FORMAT_R32G32_UINT:raster.colorFormat,false));
-            depth=track(StorageImage.attachment(device,w,h,SurfaceRaster.DEPTH,true));
-            surface.initialize(cmd,s,false);
-            depth.initialize(cmd,s,false,VK_IMAGE_ASPECT_DEPTH_BIT);
-        }
+        if (spec.data.raster==null) return reset;
+        int w=raster==null?1:(int)plan.vars.get("w"), h=raster==null?1:(int)plan.vars.get("h");
+        int format=raster==null?VK_FORMAT_R32G32_UINT:raster.colorFormat;
+        if (w==rasterWidth && h==rasterHeight && format==rasterFormat) return reset;
+        retire(surface);
+        retire(depth);
+        surface=depth=null;
+        surface=track(StorageImage.attachment(device,w,h,format,false));
+        depth=track(StorageImage.attachment(device,w,h,SurfaceRaster.DEPTH,true));
+        surface.initialize(cmd,s,false);
+        depth.initialize(cmd,s,false,VK_IMAGE_ASPECT_DEPTH_BIT);
+        rasterWidth=w;
+        rasterHeight=h;
+        rasterFormat=format;
         return true;
     }
+
     private StorageImage track(StorageImage image) {
-        images.add(image);
         bytes+=image.allocatedBytes();
         return image;
     }
@@ -207,11 +225,12 @@ final class PackResources implements AutoCloseable {
             image(s,sets.get(spec.slot(Input.rasterDepth)),depth.view(),sampler("nearest"));
         }
         for(var t:targets) {
-            var def=t.spec;
-            long current=t.frames[t.frames.length==1?0:history].view();
+            if (t.plan.w==0) continue;
+            var def=t.plan.image;
+            long current=t.frames[t.current].view();
             image(s,sets.get(spec.slot(def.binding)),current,0);
             if (def.sampled>=0) image(s,sets.get(spec.slot(def.sampled)),current,sampler(def.sampler));
-            if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[history^1].view(),
+            if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[t.current^1].view(),
                     def.samplePrevious?sampler(def.sampler):0);
         }
         if (resolved!=0) for(var t:spec.data.images) if (t.resolved)
@@ -227,18 +246,22 @@ final class PackResources implements AutoCloseable {
                 .buffer(buffer).offset(offset).range(range));
     }
 
-    private void releaseImages() {
-        for (var i:images) {
-            bytes-=i.allocatedBytes();
-            encoder.queueForDestroy(() -> i.destroy(device));
-        }
-        images.clear();
-        targets.clear();
-        output=surface=depth=null;
-        history=0;
+    private void retire(StorageImage image) {
+        if (image==null) return;
+        bytes-=image.allocatedBytes();
+        encoder.queueForDestroy(() -> image.destroy(device));
     }
+
+    private void release(Target target) {
+        for (var image:target.frames) retire(image);
+        Arrays.fill(target.frames,null);
+        target.current=0;
+    }
+
     @Override public void close() {
-        releaseImages();
+        for (var t:targets) release(t);
+        retire(surface);
+        retire(depth);
         for(var b:buffers) encoder.queueForDestroy(()->vmaDestroyBuffer(device.vma(),b.buffer,b.allocation));
         for(var t:textures) encoder.queueForDestroy(()->t.image.destroy(device));
         samplers.values().forEach(VulkanGpuSampler::close);

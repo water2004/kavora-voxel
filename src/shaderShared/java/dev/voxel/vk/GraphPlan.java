@@ -46,11 +46,11 @@ public final class GraphPlan {
         for (String key:p.variables.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
         frame=assignments(p.variables);
         parameters=vars.compile(p.parameters);
-        targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         enableBatch=vars.compile(spec.hasBatch()?spec.data.batch.when():"0");
         for (String key:p.dispatch.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
         dispatch=assignments(p.dispatch);
         operations=java.util.Arrays.stream(spec.steps).map(Operation::new).toArray(Operation[]::new);
+        targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         apply(reset);
     }
 
@@ -61,6 +61,7 @@ public final class GraphPlan {
     }
 
     void prepare(boolean fresh,boolean dirty,boolean matrix) {
+        for (var op:operations) op.executed=false;
         if(fresh) {
             apply(reset);
             for (var op:operations) op.valid=false;
@@ -78,9 +79,12 @@ public final class GraphPlan {
         final PackSpec.Image image;
         final Value[] size;
         final Value when;
+        final Operation publisher;
         int w,h,d;
         Target(PackSpec.Image image) {
             this.image=image;
+            publisher=image.publish==null?null:java.util.Arrays.stream(operations)
+                    .filter(op -> op.pass.name.equals(image.publish)).findFirst().orElseThrow();
             size=vars.compile(image.size);
             when=vars.compile(image.when);
         }
@@ -88,6 +92,7 @@ public final class GraphPlan {
             boolean on=when.test() && !(image.resolved && reconstruct);
             int x=on?size[0].size():0, y=on?size[1].size():0, z=on&&size.length==3?size[2].size():1;
             boolean dirty=x!=w || y!=h || z!=d;
+            if (dirty && publisher!=null) publisher.valid=false;
             w=x; h=y; d=z;
             return dirty;
         }
@@ -101,6 +106,7 @@ public final class GraphPlan {
         final double[] previous;
         private final Assignment[] store;
         private boolean valid;
+        boolean executed;
         Operation(Pass pass) {
             this.pass=pass;
             when=vars.compile(pass.when);
@@ -139,6 +145,6 @@ public final class GraphPlan {
             return true;
         }
         int groups(int axis) { return dispatchGroups[axis]; }
-        void completed() { valid=true; apply(store); }
+        void completed() { valid=executed=true; apply(store); }
     }
 }
