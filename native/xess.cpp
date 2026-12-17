@@ -72,6 +72,7 @@ namespace {
 class XeSS final : public Session {
     Module sdk;
     xess_context_handle_t context{};
+    xess_vk_init_params_t params{};
     decltype(&xessDestroyContext) destroy;
     decltype(&xessVKExecute) execute;
     PFN_vkCmdPipelineBarrier barrier;
@@ -90,12 +91,12 @@ public:
 
     int32_t init(const Host& host) override {
         auto create = sdk.symbol<decltype(&xessVKCreateContext)>("xessVKCreateContext");
-        auto start = sdk.symbol<decltype(&xessVKInit)>("xessVKInit");
+        auto build = sdk.symbol<decltype(&xessVKBuildPipelines)>("xessVKBuildPipelines");
         auto size = sdk.symbol<decltype(&xessGetInputResolution)>("xessGetInputResolution");
-        if (!create || !start || !size || !destroy || !execute || !barrier) return -1;
+        if (!create || !build || !size || !destroy || !execute || !barrier) return -1;
         auto rc = create(host.instance, host.gpu, host.device, &context);
         if (rc < 0) return rc;
-        xess_vk_init_params_t init{};
+        auto& init = params;
         init.outputResolution = {cfg.width, cfg.height};
         init.qualitySetting = cfg.quality == 0 ? XESS_QUALITY_SETTING_AA :
                               xess_quality_settings_t(XESS_QUALITY_SETTING_QUALITY + 1 - cfg.quality);
@@ -106,7 +107,15 @@ public:
         if (rc < 0) return rc;
         cfg.renderWidth = input.x;
         cfg.renderHeight = input.y;
-        rc = start(context, &init);
+        rc = build(context, VK_NULL_HANDLE, true, params.initFlags);
+        return rc < 0 ? rc : 0;
+    }
+
+    int32_t activate() override {
+        // xessVKInit may submit uploads to the application's graphics queue.
+        auto start = sdk.symbol<decltype(&xessVKInit)>("xessVKInit");
+        if (!start) return -1;
+        auto rc = start(context, &params);
         return rc < 0 ? rc : 0;
     }
 

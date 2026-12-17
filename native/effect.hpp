@@ -33,6 +33,8 @@ struct Session {
     virtual ~Session() = default;
     virtual int32_t init(const Host& host) = 0;
     virtual int32_t prepare(VkCommandBuffer) { return 0; }
+    // Called on the queue-owning render thread after worker compilation.
+    virtual int32_t activate() { return 0; }
     virtual int32_t record(const Frame& frame) = 0;
 
     // XeSS and NGX read inputs as SRVs. Restore the engine's GENERAL convention
@@ -70,6 +72,9 @@ extern "C" __declspec(dllexport) int32_t kv_prepare_v1(const Host* host, Config*
         *output = session.release();
         return 0;
     } catch (...) { return -1; }
+}
+extern "C" __declspec(dllexport) int32_t kv_activate_v1(Session* session) noexcept {
+    try { return session->activate(); } catch (...) { return -1; }
 }
 extern "C" __declspec(dllexport) int32_t kv_record_v1(Session* session, const Frame* frame) noexcept {
     try { return session->record(*frame); } catch (...) { return -1; }

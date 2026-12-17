@@ -12,7 +12,7 @@ import static java.lang.foreign.ValueLayout.*;
  * No downcall may retain a pointer to the per-frame arguments. */
 public final class NativeEffect implements AutoCloseable {
     private final Arena scope = Arena.ofShared();
-    private final MethodHandle record, destroy;
+    private final MethodHandle activate, record, destroy;
     private final MemorySegment session, frame;
     public final int width, height;
     public final String name;
@@ -32,6 +32,8 @@ public final class NativeEffect implements AutoCloseable {
             var linker = Linker.nativeLinker();
             var create = linker.downcallHandle(lib.findOrThrow("kv_prepare_v1"),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+            activate = linker.downcallHandle(lib.findOrThrow("kv_activate_v1"),
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS));
             record = linker.downcallHandle(lib.findOrThrow("kv_record_v1"),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
             destroy = linker.downcallHandle(lib.findOrThrow("kv_destroy_v1"),
@@ -52,6 +54,15 @@ public final class NativeEffect implements AutoCloseable {
             scope.close();
             if (failure instanceof VirtualMachineError e) throw e;
             throw new IOException(name + " initialization failed", failure);
+        }
+    }
+
+    public void activate() throws IOException {
+        try {
+            check((int)activate.invokeExact(session), "activate");
+        } catch (Throwable failure) {
+            if (failure instanceof Error error) throw error;
+            throw new IOException(name + " activation failed",failure);
         }
     }
 
