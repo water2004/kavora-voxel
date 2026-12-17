@@ -1,6 +1,7 @@
 package dev.voxel.mixin;
 
 import dev.voxel.terrain.SceneCapture;
+import dev.voxel.terrain.MeshCapture;
 import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -28,9 +29,9 @@ abstract class SectionUploadMixin {
             at = @At("HEAD"))
     private void voxel$upload(Collection<BuilderTaskOutput> results, UniformBufferManager uniforms, CallbackInfo ci) {
         var world = SceneCapture.INSTANCE.localWorld();
-        if (world == null && !RayMeshes.enabled()) return;
+        if (world == null && !MeshCapture.attributes()) return;
         for (var result : results) {
-            if (!(result instanceof ChunkBuildOutput mesh)) continue;
+            if (!(result instanceof ChunkBuildOutput mesh) || !MeshCapture.ready(mesh)) continue;
             var section = mesh.section;
             if (world != null) world.meshUploaded(section.getChunkX(), section.getChunkY(), section.getChunkZ(), mesh.chunkCaptureTime);
             if (RayMeshes.enabled()) RayMeshes.upload(mesh);

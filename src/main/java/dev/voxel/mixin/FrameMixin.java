@@ -45,9 +45,8 @@ abstract class FrameMixin implements FramePresenter {
         }
     }
 
-    // Changing the mesh layout may retire Sodium's staging buffers. Extraction
-    // already queues chunk uploads whose fences belong to this frame's submit.
-    // Resolve the pack and its inputs before any of those uploads are recorded.
+    // Extraction queues Sodium's chunk uploads. Decide which inputs to capture
+    // before scheduling workers or accepting their results for this frame.
     @Inject(method = "renderFrame", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V"))
     private void voxel$begin(CallbackInfo ci) {
