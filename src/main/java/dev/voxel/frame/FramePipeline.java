@@ -81,7 +81,8 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
 
     private void schedule(Plan request) {
         if (!request.enabled()) return;
-        pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request),
+        var retained = sr;
+        pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request,retained),
                 task -> Thread.ofPlatform().daemon().name("Kavora Voxel SDK preparation").start(task));
     }
 
@@ -106,7 +107,12 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         main = target;
         var next = Plan.current(target,exports);
         boolean changed = !next.equals(plan) || failed;
-        if (changed) {
+        if (changed && !failed && sr != null && next.sameReconstruction(plan)) {
+            releaseGeneration();
+            plan = next;
+            wanted = next.interpolation() == 0 ? null : next;
+            changed = false;
+        } else if (changed) {
             boolean disableSr = failed && sr == null && next.equals(plan);
             boolean disableFg = failed && fg == null && next.equals(plan);
             release();
@@ -119,11 +125,11 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         if (pending != null && pending.isDone()) {
             var prepared = pending.join();
             pending = null;
-            if (!prepared.plan().equals(wanted)) {
+            if (!prepared.plan().equals(wanted) || prepared.retained() != sr) {
                 prepared.discard();
             } else {
                 wanted = null;
-                changed = true;
+                changed = sr == null;
                 if (prepared.sr() != null) {
                     sr = prepared.sr().submit(encoder);
                     if (sr != null) {
@@ -207,6 +213,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         acquired = true;
         if (!needsInputs()) return null;
         camera.capture(state,projection,width,height,deltaSeconds,historyValid && !resetHistory);
+        int firstNew = images.size();
         if (!initialized) {
             depth = allocate(width,height,VK_FORMAT_R32_SFLOAT);
             motion = allocate(width,height,VK_FORMAT_R16G16_SFLOAT);
@@ -217,18 +224,18 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
             if (sr != null) {
                 resolved = allocate(plan.width(),plan.height(),VK_FORMAT_R16G16B16A16_SFLOAT);
             }
-            if (fg != null) {
-                // FFX writes float3. Its Vulkan storage image needs three channels.
-                int format = plan.interpolation() == 2 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
-                clean = allocate(plan.width(),plan.height(),format);
-                generated = allocate(plan.width(),plan.height(),format);
-                deferred = new TextureTarget("Real frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
-                middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
-            }
-            for (var img : images) img.initialize(cmd,s,false);
             views = new Inputs(depth.view(),motion.view(),view(hdr),view(mask),view(resolved));
             initialized = true;
         }
+        if (fg != null && clean == null) {
+            // FFX writes float3. Its Vulkan storage image needs three channels.
+            int format = plan.interpolation() == 2 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
+            clean = allocate(plan.width(),plan.height(),format);
+            generated = allocate(plan.width(),plan.height(),format);
+            deferred = new TextureTarget("Real frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
+            middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
+        }
+        for (int i = firstNew; i < images.size(); i++) images.get(i).initialize(cmd,s,false);
         return views;
     }
 
@@ -413,27 +420,43 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         release();
     }
 
-    private void release() {
+    private void retire(StorageImage image) {
+        if (image == null) return;
+        images.remove(image);
+        bytes -= image.allocatedBytes();
+        encoder.queueForDestroy(() -> image.destroy(device));
+    }
+
+    private void releaseGeneration() {
         if (generationFence != null) {
             generationFence.close();
             generationFence = null;
         }
-        if (sr != null) encoder.queueForDestroy(sr::close);
         if (fg != null) encoder.queueForDestroy(fg::close);
-        if (reduced != null) reduced.destroyBuffers();
-        if (packLayer != null) packLayer.destroyBuffers();
         if (middle != null) middle.destroyBuffers();
         if (deferred != null) deferred.destroyBuffers();
+        retire(clean);
+        retire(generated);
+        fg = null;
+        middle = deferred = null;
+        clean = generated = null;
         foreground.reset();
-        due = queued = false;
+        due = queued = consecutive = inputsReady = middleReady = false;
+    }
+
+    private void release() {
+        releaseGeneration();
+        if (sr != null) encoder.queueForDestroy(sr::close);
+        if (reduced != null) reduced.destroyBuffers();
+        if (packLayer != null) packLayer.destroyBuffers();
         for (var texture : images) encoder.queueForDestroy(() -> texture.destroy(device));
         images.clear();
-        sr = fg = null;
-        reduced = middle = deferred = packLayer = null;
-        hdr = depth = motion = mask = resolved = clean = generated = null;
+        sr = null;
+        reduced = packLayer = null;
+        hdr = depth = motion = mask = resolved = null;
         views = null;
         rendered = false;
-        initialized = consecutive = failed = inWorld = inputsReady = middleReady = false;
+        initialized = failed = inWorld = false;
         plan = null;
         bytes = 0;
     }

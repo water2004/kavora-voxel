@@ -18,7 +18,7 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** Prepared on a worker with its own command pools. Only the render thread
  * hands the finished buffers to RenderPearl. No worker submits to the queue. */
-record FrameEffects(Plan plan, Entry sr, Entry fg) {
+record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
 
     record Plan(int width, int height, int reconstruction, int quality, int interpolation) {
@@ -29,6 +29,10 @@ record FrameEffects(Plan plan, Entry sr, Entry fg) {
             return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),fg);
         }
         boolean enabled() { return reconstruction != 0 || interpolation != 0; }
+        boolean sameReconstruction(Plan other) {
+            return other != null && width == other.width && height == other.height
+                    && reconstruction == other.reconstruction && quality == other.quality;
+        }
     }
 
     record Entry(NativeEffect effect, VkDevice device, long pool, VkCommandBuffer commands) {
@@ -53,10 +57,13 @@ record FrameEffects(Plan plan, Entry sr, Entry fg) {
         }
     }
 
-    static FrameEffects prepare(DeviceProfile profile, Plan plan) {
-        var sr = create(profile,plan,false,plan.width,plan.height);
-        var fg = create(profile,plan,true,sr == null ? plan.width : sr.effect.width,sr == null ? plan.height : sr.effect.height);
-        return new FrameEffects(plan,sr,fg);
+    static FrameEffects prepare(DeviceProfile profile, Plan plan, NativeEffect retained) {
+        // A retained SR session belongs to the render thread. Only inspect
+        // its immutable input dimensions, even if another edit retires it.
+        var sr = retained == null ? create(profile,plan,false,plan.width,plan.height) : null;
+        var input = sr == null ? retained : sr.effect;
+        var fg = create(profile,plan,true,input == null ? plan.width : input.width,input == null ? plan.height : input.height);
+        return new FrameEffects(plan,retained,sr,fg);
     }
 
     void discard() {
