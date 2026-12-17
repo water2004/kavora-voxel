@@ -1,24 +1,25 @@
 package dev.voxel.world;
 
-import dev.voxel.vk.WorldGrid;
+import dev.voxel.vk.Input;
 import dev.voxel.vk.MaterialSpec;
 import dev.voxel.vk.PackSpec;
-import dev.voxel.vk.Input;
+import dev.voxel.vk.WorldGrid;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.function.BiConsumer;
 
-/** Independent descriptor ranges in one allocation, chosen by the pack.
- * Producers see offsets relative to their own binding only. */
+/** Requested scene streams. Dense pages share an allocation. Variable
+ * tables and deltas grow independently, without invalidating page offsets. */
 public final class WorldInputs {
     public record Range(int offset,int bytes) {}
     private final HashMap<Input,Range> ranges = new HashMap<>();
     private int bytes;
-    final WorldGrid grid;
+    final WorldGrid grid,regionGrid;
+    final PackSpec.BiomeRule[] biomes;
     final MaterialSpec.Rule[] rules;
     final ByteBuffer attributes;
-    public final SceneStream states, geometry;
+    public final SceneStream states, geometry, region;
     private int generation;
     public int generation() { return generation; }
 
@@ -37,13 +38,15 @@ public final class WorldInputs {
 
     public WorldInputs(PackSpec spec) {
         rules = spec.materials.rules;
+        biomes = spec.biomes;
+        regionGrid = spec.region;
+        region = spec.reads(Input.region) ? new SceneStream() : null;
         states = spec.reads(Input.states) ? new SceneStream() : null;
         geometry = spec.reads(Input.geometryData) ? new SceneStream() : null;
         attributes = states!=null ? spec.materials.table() : null;
         grid = spec.sections!=null ? spec.sections : new WorldGrid(1,1,1);
         add(spec,Input.voxels,VoxelWorld.bytes(grid));
         add(spec,Input.precipitation,RainColumns.bytes(grid));
-        add(spec,Input.emitterBricks,LightBricks.BYTES);
         captureCells = has(Input.voxels);
         heldLights = spec.reads(Input.lights);
         active = states!=null || geometry!=null || bytes!=0 || spec.distant() || heldLights;

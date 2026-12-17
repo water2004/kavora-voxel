@@ -5,7 +5,7 @@
     "voxels": {"source":"world.cells","binding":2},
     "states": {"source":"world.states","binding":115},
     "shapeData": {"source":"world.geometry","binding":127},
-    "emitterBricks": {"source":"world.emitters","binding":118},
+    "region": {"source":"world.region","binding":118},
     "precipitation": {"source":"world.precipitation","binding":119},
     "camera": {"source":"frame.camera","binding":3},
     "opaqueDepth": {"source":"opaque.depth","binding":9},
@@ -84,6 +84,7 @@
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
+    {"binding": 132, "bytes": "regionPages*(64*8+16)"},
     {"binding": 128, "bytes": "stateCount*96"},
     {"binding": 129, "bytes": "max(1,floor(geometryWords/32))*4"},
     {"binding": 130, "bytes": "worldPages*4096*4"},

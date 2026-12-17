@@ -16,7 +16,7 @@ float furnaceRay(vec3 origin,vec3 d) {
     float t = 0., tr = 1., light = 0.;
     for (int i=0;i<32;i++) {
         if (t>=72. || tr<.015) break;
-        uint word = worldBrickSummary(cell);
+        uvec2 word = worldBrickSummary(cell);
         float end = min(next.x,min(next.y,next.z));
         float fraction = min(1.,(end-t)*.50);
         bool solid = brickSolid(word);

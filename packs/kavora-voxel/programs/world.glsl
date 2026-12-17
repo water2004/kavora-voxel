@@ -124,3 +124,50 @@ ivec3 worldTakePoint(inout uvec2 mask,ivec3 p) {
 uvec2 worldPointMask(ivec3 p) {
     return worldContains(p) ? pointSources[worldBrick(p)] : uvec2(0);
 }
+
+const uint KV_DRY = 1u, KV_SWAMP = 2u, KV_LUSH = 3u, KV_RIVER = 4u,
+           KV_WOODLAND = 5u, KV_OCEAN = 6u, KV_NETHER = 8u, KV_SOUL_VALLEY = 9u,
+           KV_CRIMSON = 10u, KV_WARPED = 11u, KV_BASALT = 12u;
+uint worldClimate(uvec2 v) { return (v.y>>17u)&127u; }
+struct EmitterSection { uvec2 summary[64]; uvec2 points; uvec2 areas; };
+#ifndef BUILD_REGION
+#define REGION_ACCESS readonly
+#else
+#define REGION_ACCESS
+#endif
+layout(std430,binding=132) REGION_ACCESS buffer EmitterIndex { EmitterSection emitterSections[]; };
+const ivec3 worldBrickMin=(KV_SECTIONS/2-KV_REGION/2)*4;
+const ivec3 worldBrickEnd=worldBrickMin+KV_REGION*4;
+int worldEmitterPage(ivec3 section) { return regionSlot(section+(viewOrigin.xyz>>4)); }
+uvec2 worldPointGroups(int page) { return emitterSections[page].points; }
+uvec2 worldAreaGroups(int page) { return emitterSections[page].areas; }
+// Inclusive XZY sub-volume of a 4x4x4 mask. Repeat four X bits in
+// each row, and four Z rows in each 16-bit Y slice.
+uvec2 worldMask4(ivec3 lo,ivec3 hi) {
+    if (any(greaterThan(lo,hi)) || any(lessThan(hi,ivec3(0))) || any(greaterThan(lo,ivec3(3)))) return uvec2(0);
+    lo = max(lo,ivec3(0));
+    hi = min(hi,ivec3(3));
+    uint x = 0x11111111u*((2u<<hi.x)-(1u<<lo.x));
+    uint z = 0x00010001u*((16u<<(4*hi.z))-(1u<<(4*lo.z)));
+    uint y = (2u<<hi.y)-(1u<<lo.y);
+    uvec2 pair = uvec2(y,y>>2u);
+    uvec2 lower = (pair&1u)*0x0000ffffu;
+    uvec2 upper = ((pair>>1u)&1u)*0xffff0000u;
+    return (lower|upper)&(x&z);
+}
+uvec2 worldBrickSummary(int page,int k) { return emitterSections[page].summary[k]; }
+uvec2 worldBrickSummary(ivec3 q) {
+    if (any(greaterThanEqual(uvec3(q-worldBrickMin),uvec3(worldBrickEnd-worldBrickMin)))) return uvec2(0);
+    return worldBrickSummary(worldEmitterPage(q>>2),(q.x&3) | ((q.z&3)<<2) | ((q.y&3)<<4));
+}
+uint brickModel(uvec2 word) { return word.x; }
+uint brickClimate(uvec2 word) { return (word.y>>27)&7u; }
+float brickCount(uvec2 word) { return 1.+float((word.y>>21)&63u); }
+bool brickHasArea(uvec2 word) { return (word.y&(1u<<30))!=0u; }
+bool brickSolid(uvec2 word) { return (word.y&0x80000000u)!=0u; }
+int brickSolidSamples(uvec2 word) { return bitCount((word.y>>15u)&255u); }
+vec2 brickAreaCoverage(uvec2 word) { return vec2((uvec2(word.y)>>uvec2(15,18))&7u)/7.; }
+vec3 brickPosition(uvec2 word,bool volcanic) {
+    if (volcanic && brickHasArea(word)) return vec3(2.);
+    return vec3((uvec3(word.y)>>uvec3(15,19,17))&3u)+.5;
+}

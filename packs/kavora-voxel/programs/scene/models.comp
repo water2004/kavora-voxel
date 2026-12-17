@@ -41,7 +41,7 @@ uint orientation(uint q,int face) {
     return uint(swap) | (uint((swap?grad.y:grad.x)<0.)<<1u) | (uint((swap?grad.z:grad.w)<0.)<<2u);
 }
 
-uvec2 regionWords(vec4 uv) { return uvec2(packUnorm2x16(uv.xy),packUnorm2x16(uv.zw)); }
+uvec2 packSpriteRect(vec4 uv) { return uvec2(packUnorm2x16(uv.xy),packUnorm2x16(uv.zw)); }
 
 // Only a winding-preserving vertical rectangle is safe for the thin-sheet
 // intersection path. Compact references into each model's own quad range.
@@ -99,7 +99,7 @@ void main() {
         if (thin && level==0u && addSheet(id,i,sheets)) sheets++;
         if (overlay && f>=2u && face.z!=~0u) {
             flags|=1u<<27;
-            model.detail.zw=regionWords(quadSprite(q));
+            model.detail.zw=packSpriteRect(quadSprite(q));
         } else {
             vec3 a=quadPosition(q,0u);
             vec3 x=a-quadPosition(q,1u), y=a-quadPosition(q,3u);
@@ -125,8 +125,8 @@ void main() {
             color=quadColor(q);
         }
         if (color.y!=0u && (glow==0u || glow>>6==color.y)) glow|=(color.y<<6)|(1u<<f);
-        if ((f&1)==0) model.uv[f>>1].xy=regionWords(uv);
-        else model.uv[f>>1].zw=regionWords(uv);
+        if ((f&1)==0) model.uv[f>>1].xy=packSpriteRect(uv);
+        else model.uv[f>>1].zw=packSpriteRect(uv);
         uvec3 base=(uvec3(color.x)>>uvec3(0,8,16))&255u;
         if (f==1) grey=(base.r+2u*base.g+base.b)>>2;
         albedo+=base*((uvec3(factor)>>uvec3(0,8,16))&255u);

@@ -53,6 +53,7 @@ final class GraphBuffers implements AutoCloseable {
             if (b.file()==null) slots.add(new Slot(plan.spec.slot(b.binding()),plan.vars.compile(b.bytes()),null));
         }
         if (changes!=null) slots.add(new Slot(plan.spec.slot(Input.meshChanges),null,changes));
+        if (world.region!=null) slots.add(new Slot(plan.spec.slot(Input.region),null,world.region));
         if (world.states!=null) slots.add(new Slot(plan.spec.slot(Input.states),null,world.states));
         if (world.geometry!=null) slots.add(new Slot(plan.spec.slot(Input.geometryData),null,world.geometry));
     }

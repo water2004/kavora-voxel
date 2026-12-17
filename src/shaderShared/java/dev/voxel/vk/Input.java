@@ -27,7 +27,7 @@ public record Input(String path,Port port) {
     public static final Input voxels=define("world.cells",Port.buffer);
     public static final Input states=define("world.states",Port.buffer);
     public static final Input geometryData=define("world.geometry",Port.buffer);
-    public static final Input emitterBricks=define("world.emitters",Port.buffer);
+    public static final Input region=define("world.region",Port.buffer);
     public static final Input precipitation=define("world.precipitation",Port.buffer);
     public static final Input meshChanges=define("terrain.changes",Port.buffer);
     public static final Input distant=define("terrain.octree",Port.buffer);

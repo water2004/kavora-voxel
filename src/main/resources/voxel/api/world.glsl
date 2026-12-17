@@ -28,6 +28,15 @@ int worldCellIndex(ivec3 p) {
 uvec2 worldCell(ivec3 p) {
     return worldContains(p) ? worldCells[worldCellIndex(p)] : uvec2(0);
 }
+// Minecraft noise-biome lattice, one registry ID and one pack label per quart.
+uvec2 pageBiome(uint page,uint quart) {
+    uint w=page*128u+quart*2u;
+    return uvec2(noiseBiomes[w],noiseBiomes[w+1u]);
+}
+uvec2 worldBiome(ivec3 p) {
+    if (!worldContains(p)) return uvec2(~0u,0u);
+    return pageBiome(uint(worldPage(p)),uint(((p.x>>2)&3)|(p.z&12)|((p.y&12)<<2)));
+}
 uint worldSectionRevision(ivec3 p) {
     return worldContains(p) ? sectionRevision[worldPage(p)] : 0u;
 }
@@ -40,12 +49,8 @@ ivec3 worldChangedSection(uint i) {
 bool worldSectionResident(ivec3 p) { return (worldCell(p).y&1u)!=0u; }
 bool worldSectionChanged(ivec3 p,uint previous) { return worldSectionRevision(p)!=previous; }
 #endif
-const uint KV_DRY = 1u, KV_SWAMP = 2u, KV_LUSH = 3u, KV_RIVER = 4u,
-           KV_WOODLAND = 5u, KV_OCEAN = 6u, KV_NETHER = 8u, KV_SOUL_VALLEY = 9u,
-           KV_CRIMSON = 10u, KV_WARPED = 11u, KV_BASALT = 12u;
 bool worldResident(uvec2 cell) { return (cell.y&1u)!=0u; }
 uint worldState(uvec2 cell) { return cell.x; }
-uint worldClimate(uvec2 cell) { return (cell.y>>17)&127u; }
 float worldSkyLight(uvec2 cell) { return float(cell.y>>28)/15.; }
 float worldVanillaEmission(uvec2 cell) { return float((cell.y>>24)&15u)/15.; }
 #ifdef KV_INPUT_WORLD_STATES
@@ -112,46 +117,37 @@ ivec2 worldPrecipitation(ivec2 cell) {
     return ivec2(bitfieldExtract(int(word),0,14)-viewOrigin.y,(word>>14u)&3u);
 }
 #endif
-#ifdef KV_INPUT_WORLD_EMITTERS
-// Four-block coordinates relative to viewOrigin. Each XZY bit in a page
-// identifies one nonempty source group, independent of its medium data.
-const ivec3 worldBrickMin = (KV_SECTIONS/2-ivec3(16,8,16))*4;
-const ivec3 worldBrickEnd = worldBrickMin+ivec3(128,64,128);
-int worldEmitterPage(ivec3 section) {
-    ivec3 p = section+(viewOrigin.xyz>>4);
-    return (p.y&15) | ((p.x&31)<<4) | ((p.z&31)<<9);
+#ifdef KV_INPUT_WORLD_REGION
+// Transient replacements for a pack-owned region. The CPU never retains
+// a duplicate dense volume. Slots remain stable across camera movements.
+uint regionChangeCount() { return regionWords[0]; }
+ivec3 regionMinimum() { return ivec3(regionWords[1],regionWords[2],regionWords[3]); }
+int regionSlot(ivec3 section) {
+    uvec3 r=uvec3(section^(section>>31))%uvec3(KV_REGION);
+    ivec3 p=mix(ivec3(r),KV_REGION-1-ivec3(r),lessThan(section,ivec3(0)));
+    return p.x+KV_REGION.x*(p.z+KV_REGION.z*p.y);
 }
-uvec2 worldPointGroups(int page) { return emitterSections[page].points; }
-uvec2 worldAreaGroups(int page) { return emitterSections[page].areas; }
-// Inclusive XZY sub-volume of a 4x4x4 mask. Repeat four X bits in
-// each row, and four Z rows in each 16-bit Y slice.
-uvec2 worldMask4(ivec3 lo,ivec3 hi) {
-    if (any(greaterThan(lo,hi)) || any(lessThan(hi,ivec3(0))) || any(greaterThan(lo,ivec3(3)))) return uvec2(0);
-    lo = max(lo,ivec3(0));
-    hi = min(hi,ivec3(3));
-    uint x = 0x11111111u*((2u<<hi.x)-(1u<<lo.x));
-    uint z = 0x00010001u*((16u<<(4*hi.z))-(1u<<(4*lo.z)));
-    uint y = (2u<<hi.y)-(1u<<lo.y);
-    uvec2 pair = uvec2(y,y>>2u);
-    uvec2 lower = (pair&1u)*0x0000ffffu;
-    uvec2 upper = ((pair>>1u)&1u)*0xffff0000u;
-    return (lower|upper)&(x&z);
+struct RegionChange { uint slot; int offset; };
+RegionChange regionChange(uint i) {
+    uint w=uint(regionWords.length())-2u*(regionChangeCount()-i);
+    return RegionChange(regionWords[w],int(regionWords[w+1u]));
 }
-uint worldBrickSummary(int page,int k) { return emitterSections[page].summary[k]; }
-uint worldBrickSummary(ivec3 q) {
-    if (any(greaterThanEqual(uvec3(q-worldBrickMin),uvec3(worldBrickEnd-worldBrickMin)))) return 0u;
-    return worldBrickSummary(worldEmitterPage(q>>2),(q.x&3) | ((q.z&3)<<2) | ((q.y&3)<<4));
+bool regionPresent(RegionChange c) { return c.offset!=0; }
+uint regionState(RegionChange c,uint cell) {
+#ifdef KV_INPUT_WORLD_CELLS
+    if (c.offset<0) return worldCells[uint(~c.offset)*4096u+cell].x;
+#endif
+    if (c.offset<=0) return 0u;
+    uint w=uint(c.offset);
+    return regionWords[w]!=0u ? regionWords[w+1u] : regionWords[w+130u+cell];
 }
-uint brickModel(uint word) { return word&32767u; }
-uint brickClimate(uint word) { return (word>>27)&7u; }
-float brickCount(uint word) { return 1.+float((word>>21)&63u); }
-bool brickHasArea(uint word) { return (word&(1u<<30))!=0u; }
-bool brickSolid(uint word) { return (word&0x80000000u)!=0u; }
-int brickSolidSamples(uint word) { return bitCount((word>>15u)&255u); }
-vec2 brickAreaCoverage(uint word) { return vec2((uvec2(word)>>uvec2(15,18))&7u)/7.; }
-vec3 brickPosition(uint word,bool volcanic) {
-    if (volcanic && brickHasArea(word)) return vec3(2.);
-    return vec3((uvec3(word)>>uvec3(15,19,17))&3u)+.5;
+uvec2 regionBiome(RegionChange c,uint quart) {
+#ifdef KV_INPUT_WORLD_CELLS
+    if (c.offset<0) return pageBiome(uint(~c.offset),quart);
+#endif
+    if (c.offset<=0) return uvec2(~0u,0u);
+    uint w=uint(c.offset)+2u+2u*quart;
+    return uvec2(regionWords[w],regionWords[w+1u]);
 }
 #endif
 #endif

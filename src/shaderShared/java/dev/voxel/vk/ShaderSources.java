@@ -29,6 +29,12 @@ final class ShaderSources {
                     .append(size.y()).append(',').append(size.z()).append(")\n");
             header.append("#define KV_PAGE_COUNT ").append(size.pages()).append('\n');
         }
+        if (spec.region!=null) {
+            var size=spec.region;
+            header.append("#define KV_REGION ivec3(").append(size.x()).append(',')
+                    .append(size.y()).append(',').append(size.z()).append(")\n");
+            header.append("#define KV_REGION_PAGES ").append(size.pages()).append('\n');
+        }
         if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
         if (spec.triangles!=null && spec.triangles.payload()!=TrianglePlan.Payload.none) {
             define(header,"KV_RAY_","stride",spec.triangles.stride());

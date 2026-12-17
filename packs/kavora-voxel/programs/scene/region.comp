@@ -1,0 +1,87 @@
+// Reduce one streamed section to a coarse emitter index. Each lane owns a
+// four-block cube. Retain the complete state handle even for sparse lamps.
+shared uint pointMask[2];
+shared uint areaMask[2];
+
+uint localState(RegionChange change,ivec3 p) {
+    return regionState(change,uint(p.x+16*p.z+256*p.y));
+}
+
+uvec2 summarize(RegionChange change,uint lane,out uint rank) {
+    rank=0u;
+    if (!regionPresent(change)) return uvec2(0);
+    ivec3 base=4*worldOffset4(int(lane));
+    uint model=0u,n=0u;
+    uvec3 sum=uvec3(0);
+    uint wet=0u,top=0u,covered=0u;
+    for (int k=0;k<64;k++) {
+        ivec3 p=worldOffset4(k);
+        uint id=localState(change,base+p);
+        if (id==0u) continue;
+        uint e=modelEmission(id);
+        bool area=modelLava(id);
+        if (inNether) {
+            // Scan bottom to top. A higher solid hides the lower fluid.
+            uint column=1u<<(k&15);
+            if (area) {
+                wet|=column;
+                covered&=~column;
+                if (p.y==3) top|=column;
+            } else if (stateHas(id,STATE_SOLID_RENDER)) covered|=column;
+        }
+        if (e==0u) continue;
+        uint r=area ? e : 16u+e;
+        if (r>rank) {
+            rank=r;
+            model=id;
+            n=0u;
+            sum=uvec3(0);
+        }
+        if (model==id) {
+            n++;
+            sum+=uvec3(p);
+        }
+    }
+    uint code=0u;
+    if (rank>0u) {
+        uvec3 center=(sum+n/2u)/n;
+        code=(center.x<<15u)|(center.z<<17u)|(center.y<<19u)|((n-1u)<<21u);
+        if (rank<16u) code|=1u<<30u;
+    }
+    if (inNether) {
+        uint mask=0u;
+        for (int i=0;i<8;i++) {
+            ivec3 oct=ivec3(i&1,i>>2,(i>>1)&1);
+            ivec3 p=base+2*oct+(oct.yzx^oct.zxy);
+            if (stateHas(localState(change,p),STATE_SOLID_RENDER)) mask|=1u<<i;
+        }
+        if (rank==0u) code|=mask<<15u;
+        else if (wet!=0u) {
+            uint high=(uint(bitCount(top))*7u+8u)/16u;
+            uint low=(uint(bitCount(wet&~(top|covered)))*7u+8u)/16u;
+            code=(code&~(63u<<15u))|(high<<15u)|(low<<18u)|(1u<<30u);
+        }
+        if (bitCount(mask)>=4) code|=1u<<31u;
+        code|=(regionBiome(change,lane).y&7u)<<27u;
+    }
+    return uvec2(model,code);
+}
+
+void main() {
+    uint lane=gl_LocalInvocationIndex;
+    RegionChange change=regionChange(gl_WorkGroupID.x);
+    if (lane<2u) {
+        pointMask[lane]=0u;
+        areaMask[lane]=0u;
+    }
+    barrier();
+    uint rank;
+    emitterSections[change.slot].summary[lane]=summarize(change,lane,rank);
+    if (rank>=16u) atomicOr(pointMask[lane>>5u],1u<<(lane&31u));
+    else if (rank>0u) atomicOr(areaMask[lane>>5u],1u<<(lane&31u));
+    barrier();
+    if (lane==0u) {
+        emitterSections[change.slot].points=uvec2(pointMask[0],pointMask[1]);
+        emitterSections[change.slot].areas=uvec2(areaMask[0],areaMask[1]);
+    }
+}

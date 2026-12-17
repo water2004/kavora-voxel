@@ -6,6 +6,7 @@ layout(std430,binding=KV_INPUT_WORLD_CELLS) readonly buffer World {
     uint changedSectionCount;
     uint changedSectionSlots[KV_PAGE_COUNT];
     uint editedPages[(KV_PAGE_COUNT+31)/32];
+    uint noiseBiomes[KV_PAGE_COUNT*128];
 };
 #endif
 #ifdef KV_INPUT_WORLD_STATES
@@ -38,9 +39,8 @@ layout(std430,binding=KV_INPUT_WORLD_PRECIPITATION) readonly buffer Precipitatio
     uint precipitation[KV_SECTIONS.x*KV_SECTIONS.z*128];
 };
 #endif
-#ifdef KV_INPUT_WORLD_EMITTERS
-struct EmitterSection { uint summary[64]; uvec2 points; uvec2 areas; };
-layout(std430,binding=KV_INPUT_WORLD_EMITTERS) readonly buffer EmitterBricks {
-    EmitterSection emitterSections[16384]; // 4 m summaries in a 32 x 16 x 32 section ring
+#ifdef KV_INPUT_WORLD_REGION
+layout(std430,binding=KV_INPUT_WORLD_REGION) readonly buffer Region {
+    uint regionWords[];
 };
 #endif

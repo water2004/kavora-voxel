@@ -1,21 +1,16 @@
 package dev.voxel.world;
 
-import dev.voxel.vk.WorldGrid;
 import dev.voxel.vk.Input;
+import dev.voxel.vk.WorldGrid;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.core.Holder;
-import net.minecraft.tags.BiomeTags;
 import net.minecraft.util.Util;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -34,15 +29,18 @@ import java.util.function.Predicate;
 /**
  * Client-thread snapshot of the requested sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
- * Word 0 indexes the state catalog. Word 1 carries residency, biome group,
+ * Word 0 indexes the state catalog. Word 1 carries residency,
  * vanilla light emission and sky light. Unknown and resident air are distinct.
  */
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     final WorldGrid grid;
     private final int cellBytes, versionBytes;
+    private static int revisionBytes(WorldGrid grid) {
+        return 4*(2*grid.pages()+1+grid.maskWords());
+    }
     static int bytes(WorldGrid grid) {
-        return Math.addExact(grid.pages()*PAGE_BYTES,4*(2*grid.pages()+1+grid.maskWords()));
+        return Math.addExact(Math.multiplyExact(grid.pages(),PAGE_BYTES+BiomeCatalog.BYTES),revisionBytes(grid));
     }
 
     public interface Tracked {
@@ -83,8 +81,10 @@ public final class VoxelWorld {
     private final int[] cells;
     private final RainColumns rain;
     private final BlockCatalog catalog;
-    private final LightBricks bricks;
-    private final BiConsumer<Integer,ByteBuffer> upload, rainUpload, brickUpload;
+    private final RegionUpdates region;
+    private final BiomeCatalog biomes;
+    private final ByteBuffer biomeData;
+    private final BiConsumer<Integer,ByteBuffer> upload, rainUpload;
     private final ByteBuffer versions;
     private int changedSections;
     public int changedSections() { return changedSections; }
@@ -95,7 +95,6 @@ public final class VoxelWorld {
     public int revision() { return revision; }
     private final ByteBuffer uploadBytes;
     private final IntBuffer uploadWords;
-    private final int[] climate = new int[64];
     private final int[] skyRow = new int[256];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
     private final DistantTerrain distant;
@@ -105,7 +104,7 @@ public final class VoxelWorld {
     // invalidates local lighting, not the silhouette of a distant skyline.
     private final int[] editedPages;
     private boolean edited;
-    private boolean bricksChanged;
+    private boolean regionMoved;
 
     public VoxelWorld(DistantTerrain distant, WorldInputs inputs, BiConsumer<Integer,ByteBuffer> submit) {
         this.distant = distant;
@@ -114,17 +113,18 @@ public final class VoxelWorld {
         cellBytes = grid.pages()*PAGE_BYTES;
         versionBytes = grid.pages()*4;
         editedPages = new int[grid.maskWords()];
-        versions = ByteBuffer.allocateDirect(bytes(grid)-cellBytes).order(ByteOrder.nativeOrder());
+        versions = ByteBuffer.allocateDirect(revisionBytes(grid)).order(ByteOrder.nativeOrder());
         inputs.beginGeneration();
         catalog = new BlockCatalog(inputs);
         upload = inputs.writer(Input.voxels, submit);
         rainUpload = inputs.writer(Input.precipitation, submit);
-        brickUpload = inputs.writer(Input.emitterBricks, submit);
         cells = inputs.captureCells ? new int[cellBytes / 4] : null;
         uploadBytes = upload == null ? null : ByteBuffer.allocateDirect(cellBytes).order(ByteOrder.nativeOrder());
         uploadWords = upload == null ? null : uploadBytes.asIntBuffer();
         rain = rainUpload == null ? null : new RainColumns(grid);
-        bricks = brickUpload == null ? null : new LightBricks(catalog);
+        biomes = new BiomeCatalog(inputs.biomes);
+        biomeData = cells==null ? null : ByteBuffer.allocateDirect(grid.pages()*BiomeCatalog.BYTES).order(ByteOrder.nativeOrder());
+        region = inputs.region==null ? null : new RegionUpdates(inputs,catalog,biomes);
         if (cells != null) Arrays.setAll(pages, i -> new Page());
     }
 
@@ -150,8 +150,9 @@ public final class VoxelWorld {
         return grid.slot(x,y,z);
     }
 
-    public boolean bricksChanged() { return bricksChanged; }
-    public boolean bricksReady() { return (bricks == null || bricks.ready()) && waiting.isEmpty(); }
+    public boolean regionMoved() { return regionMoved; }
+    public int regionChanges() { return region==null?0:region.count(); }
+    public boolean ready() { return (region == null || region.ready()) && waiting.isEmpty(); }
 
     public void blockChanged(BlockPos pos, BlockState oldState, BlockState state) {
         int x = pos.getX() >> 4, y = pos.getY() >> 4, z = pos.getZ() >> 4;
@@ -159,10 +160,7 @@ public final class VoxelWorld {
         if (rain != null) rain.invalidate(x, z);
         int p = page(x, y, z);
         if (p < 0) {
-            // Local pages publish their own bricks when the corresponding
-            // geometry is presented. Only distant edits need a separate scan.
-            if (bricks != null && (catalog.emission(oldState) > 0 || catalog.emission(state) > 0 || level.dimension() == Level.NETHER))
-                bricks.edit(x, y, z);
+            if (region!=null) region.edit(x,y,z);
         } else if (Minecraft.getInstance().getModelManager().requiresRender(oldState, state)) {
             pages[p].pending.addLast(new Change(Util.getNanos(), cellIndex(pos), oldState));
             waiting.set(p);
@@ -213,11 +211,11 @@ public final class VoxelWorld {
     }
 
     public void chunkUnloaded(ChunkPos pos) {
-        if (bricks != null) bricks.chunk(pos.x(),pos.z(),false);
+        if (region != null) region.chunk(pos.x(),pos.z(),false);
     }
 
     public void chunkLoaded(ChunkPos pos) {
-        if (bricks != null) bricks.chunk(pos.x(),pos.z(),true);
+        if (region != null) region.chunk(pos.x(),pos.z(),true);
         if (distant != null) distant.chunkLoaded(pos);
         if (rain != null) rain.invalidate(pos.x(), pos.z());
         // The client can apply an entire packet to an existing chunk object in place.
@@ -250,10 +248,10 @@ public final class VoxelWorld {
         int previousRevision = revision;
         boolean hadChanges = changedSections!=0;
         changedSections = 0;
-        boolean moved = minX!=oldX || minY!=oldY || minZ!=oldZ;
-        if (bricks != null) bricks.move((minX>>4)+grid.x()/2,(minY>>4)+grid.y()/2,(minZ>>4)+grid.z()/2);
+        regionMoved = region!=null && (minX!=oldX || minY!=oldY || minZ!=oldZ);
+        if (region != null) region.move((minX>>4)+grid.x()/2,(minY>>4)+grid.y()/2,(minZ>>4)+grid.z()/2);
         if (cells == null && rain == null) {
-            bricksChanged = bricks != null && (bricks.flush(level,brickUpload) || moved);
+            if (region!=null) region.flush(level);
             return;
         }
         var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
@@ -269,8 +267,8 @@ public final class VoxelWorld {
                     int p = grid.slot(x, y, z);
                     Page page = pages[p];
                     if (page.pos == null || page.pos.x() != x || page.pos.y() != y || page.pos.z() != z) {
-                        if (bricks != null && page.pos != null && (edits.get(p) || waiting.get(p)))
-                            bricks.edit(page.pos.x(), page.pos.y(), page.pos.z());
+                        if (region != null && page.pos != null && (edits.get(p) || waiting.get(p)))
+                            region.edit(page.pos.x(), page.pos.y(), page.pos.z());
                         page.pos = SectionPos.of(x, y, z);
                         reload.set(p);
                     }
@@ -296,7 +294,7 @@ public final class VoxelWorld {
                             if (previousRevision == revision) revision = ++nextRevision;
                             versions.putInt(p*4,revision);
                             versions.putInt(versionBytes+4+changedSections++*4,p);
-                            if (bricks != null) bricks.local(x,y,z,chunk == null ? null : climate,level.dimension() == Level.NETHER);
+                            if (region != null) region.local(x,y,z,p,chunk!=null);
                         }
                     }
                 }
@@ -310,6 +308,11 @@ public final class VoxelWorld {
             int size = (end - p) * PAGE_BYTES;
             uploadWords.clear().put(cells, p * PAGE_BYTES / 4, size / 4);
             upload.accept(p * PAGE_BYTES, uploadBytes.clear().limit(size));
+            if (changedSections>0) {
+                int offset=p*BiomeCatalog.BYTES;
+                upload.accept(cellBytes+versions.capacity()+offset,
+                        biomeData.slice(offset,(end-p)*BiomeCatalog.BYTES));
+            }
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
@@ -323,37 +326,18 @@ public final class VoxelWorld {
             if (changedSections!=0) upload.accept(cellBytes,versions.slice(0,versionBytes+4+changedSections*4));
             else upload.accept(cellBytes+versionBytes,versions.slice(versionBytes,4));
         }
-        bricksChanged = bricks != null && (bricks.flush(level,brickUpload) || moved);
+        if (region!=null) region.flush(level);
         if (raining && rain != null) rain.flush(rainUpload);
     }
 
     // Category IDs shared with api/world.glsl. Weather response and
     // extinction coefficients belong to the consuming pack.
-    private static int climateGroup(Holder<Biome> biome) {
-        if (!biome.value().hasPrecipitation()) return 1;
-        if (biome.is(Biomes.SWAMP) || biome.is(Biomes.MANGROVE_SWAMP)) return 2;
-        if (biome.is(BiomeTags.IS_JUNGLE) || biome.is(Biomes.LUSH_CAVES)) return 3;
-        if (biome.is(BiomeTags.IS_RIVER)) return 4;
-        if (biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_TAIGA)) return 5;
-        if (biome.is(BiomeTags.IS_OCEAN)) return 6;
-        return 0;
-    }
-
-    // The same quart lattice stores aerosol composition below the roof.
-    // Each biome is a category. Blend physical coefficients on the GPU.
-    static int volcanicBiome(Holder<Biome> biome) {
-        if (biome.is(Biomes.SOUL_SAND_VALLEY)) return 1;
-        if (biome.is(Biomes.CRIMSON_FOREST)) return 2;
-        if (biome.is(Biomes.WARPED_FOREST)) return 3;
-        if (biome.is(Biomes.BASALT_DELTAS)) return 4;
-        return 0;
-    }
-
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
         boolean reset = reload.get(p);
         int start = p * 4096;
         if (reset) dirty.set(p);
         if (page.chunk == null) {
+            biomes.write(level,null,biomeData.position(p*BiomeCatalog.BYTES));
             Arrays.fill(cells, start * 2, (start + 4096) * 2, 0);
             return false;
         }
@@ -363,16 +347,7 @@ public final class VoxelWorld {
         boolean geometry = reset || edits.get(p);
         if (geometry) section = page.presented(section);
         boolean empty = section == null || section.hasOnlyAir();
-        if (geometry) {
-            if (bricks != null) bricks.beginPage();
-            boolean volcanic = level.dimension() == Level.NETHER;
-            if (section == null) Arrays.fill(climate, volcanic ? 8 << 17 : 0);
-            else for (int i = 0; i < 64; i++) {
-                var biome = section.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3);
-                int medium = volcanic ? 8 + volcanicBiome(biome) : climateGroup(biome);
-                climate[i] = medium << 17;
-            }
-        }
+        if (geometry) biomes.write(level,section,biomeData.position(p*BiomeCatalog.BYTES));
         boolean changed = false;
         if (page.sky == null) {
             for (int i = 0; i < 256; i++) {
@@ -389,11 +364,8 @@ public final class VoxelWorld {
             if (geometry) {
                 var state = empty ? null : section.getBlockState(x, y, z);
                 int id = empty ? 0 : catalog.handle(state);
-                int biome = climate[(x >> 2) | (z & 12) | (y & 12) << 2];
                 int emission = empty ? 0 : state.getLightEmission();
-                if (bricks != null && id!=0 && catalog.emission(id)!=0)
-                    bricks.source(j,catalog.emission(id),BlockCatalog.compact(id),state.is(Blocks.LAVA));
-                packed = skyValue << 28 | emission << 24 | biome | 1;
+                packed = skyValue << 28 | emission << 24 | 1;
                 if (reset || id != cells[2*i]) {
                     cells[2*i] = id;
                     changed = true;
@@ -404,7 +376,6 @@ public final class VoxelWorld {
                 changed = true;
             }
         }
-        if (geometry && bricks != null && level.dimension()==Level.NETHER) bricks.occluders(section);
         if (changed) dirty.set(p);
         return changed && edits.get(p) && !reset;
     }

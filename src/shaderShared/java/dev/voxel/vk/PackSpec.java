@@ -115,7 +115,9 @@ public final class PackSpec {
     public String id, name, exports = "COLOR";
     public boolean replaceSky, replaceWater, replaceWeather;
     public String scene;
-    public WorldGrid sections;
+    public WorldGrid sections,region;
+    public record BiomeRule(String[] match,Boolean precipitation,int value) {}
+    public BiomeRule[] biomes={};
     public float[][] jitter = {};
     public transient SceneSpec capture;
     public String graph, resources, options, frame, prelude, blockMaterials;
@@ -214,8 +216,16 @@ public final class PackSpec {
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
             throw new IOException("Opaque layer inputs require scene capture");
         if (sections==null && (reads(Input.voxels)
-                || reads(Input.precipitation) || reads(Input.emitterBricks) || reads(Input.lights)))
+                || reads(Input.precipitation) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");
+        if (reads(Input.region)!=(region!=null) || (region!=null && !reads(Input.states)))
+            throw new IOException("world.region requires region dimensions and world.states");
+        for (var rule:biomes) {
+            if (rule.match==null || (rule.match.length==0 && rule.precipitation==null))
+                throw new IOException("Missing biome selector");
+            for (String key:rule.match) if (!key.matches("#?([a-z0-9_.-]+:)?[a-z0-9_./-]+"))
+                throw new IOException("Invalid biome selector "+key);
+        }
         if (reads(Input.geometryData) && !reads(Input.states))
             throw new IOException("world.geometry requires the ranges in world.states");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)

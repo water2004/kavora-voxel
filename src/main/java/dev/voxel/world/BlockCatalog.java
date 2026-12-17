@@ -1,13 +1,10 @@
 package dev.voxel.world;
 
-import dev.voxel.mixin.SpriteAccess;
 import dev.voxel.mixin.BlockAtlasAccess;
+import dev.voxel.mixin.SpriteAccess;
 import dev.voxel.terrain.LabMipmaps;
-import dev.voxel.vk.Input;
-import net.minecraft.data.AtlasIds;
-import net.minecraft.resources.Identifier;
-import java.util.Map;
 import dev.voxel.terrain.Surface;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -16,26 +13,29 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
-
-import java.nio.ByteBuffer;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.StainedGlassPaneBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.AABB;
+
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.Map;
 
 /** Stable state handles for a single baked model set. The same handle
  * identifies a state's registry data, material rule and geometry ranges.
- * The CPU keeps only the summaries consumed by optional coarse/held lights. */
+ * The CPU keeps only the summaries consumed by optional held lights. */
 final class BlockCatalog {
     private static final Direction[] FACES = Direction.values();
     final BlockStateModelSet models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
@@ -56,7 +56,7 @@ final class BlockCatalog {
         materials = new BlockMaterials(inputs.rules);
         states = inputs.states;
         geometry = inputs.geometry;
-        needSources = inputs.has(Input.emitterBricks) || inputs.heldLights;
+        needSources = inputs.heldLights;
         var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
         sprites = ((BlockAtlasAccess)atlas).voxel$sprites();
         hasSpecular = LabMipmaps.ENABLED && sprites.keySet().stream().anyMatch(id -> id.getPath().endsWith("_s"));
@@ -76,12 +76,12 @@ final class BlockCatalog {
 
     // Compact snapshots carry 15 bits for the optional exact state reference.
     // Never wrap a larger handle onto an unrelated model.
-    static int compact(int id) { return id<=0x7fff ? id : 0; }
+    private static int compact(int id) { return id<=0x7fff ? id : 0; }
     int distantSlot(BlockState state) { return compact(handle(state)); }
 
     int color(int id) { return sources.get(id).color; }
     float power(int id) { return sources.get(id).power; }
-    int emission(int id) { return sources.get(id).level; }
+    private int emission(int id) { return sources.get(id).level; }
     int emission(BlockState state) {
         if (!hasSpecular || state.isAir()) return state.getLightEmission();
         return emission(handle(state));

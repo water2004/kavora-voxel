@@ -21,7 +21,7 @@ uint surfaceLamp(vec3 p,vec3 n) {
         o=residentCell(front);
         if (o.kind==7) return o.paint>>16;
     }
-    uint code=worldBrickSummary(cell>>2);
+    uvec2 code=worldBrickSummary(cell>>2);
     if (brickModel(code)==0u || lavaBrick(code)) code=worldBrickSummary(front>>2);
     return lavaBrick(code) ? 0u : brickModel(code);
 }

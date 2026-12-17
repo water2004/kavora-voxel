@@ -1,6 +1,6 @@
 #include "emission.glsl"
 
-bool lavaBrick(uint packed) {
+bool lavaBrick(uvec2 packed) {
     // In the Nether the area flag can also describe lava behind a lamp.
     return brickHasArea(packed) && modelLava(brickModel(packed));
 }
@@ -42,7 +42,7 @@ vec3 brickLighting(vec3 p, vec3 n, float blockLight) {
                 vec3 corner = origin+vec3(4*worldOffset4(k));
                 vec3 delta = max(vec3(0.),abs(corner+2.)-2.);
                 if (dot(delta,delta)>=radius*radius) continue;
-                uint code = worldBrickSummary(page,k);
+                uvec2 code = worldBrickSummary(page,k);
                 uint id = brickModel(code);
                 vec3 dir = corner+brickPosition(code,inNether);
                 float power = float(modelEmission(id));

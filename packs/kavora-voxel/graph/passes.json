@@ -1,6 +1,7 @@
 [
   {"name": "models", "shader": "scene/models.comp", "groups": ["stateCount/64"], "defines": ["BUILD_MODELS"], "changes": ["worldGeneration","stateCount"]},
   {"name": "index", "shader": "scene/index.comp", "groups": ["changedSections"], "defines": ["BUILD_INDEX"]},
+  {"name": "region", "shader": "scene/region.comp", "groups": ["regionChanges"], "defines": ["BUILD_REGION"]},
   {"name": "faces", "shader": "scene/faces.comp", "groups": ["worldPages"], "changes": ["voxelEpoch"]},
   {"name": "receivers", "shader": "scene/panels.comp", "groups": ["worldPages"], "defines": ["BUILD_PANELS"], "changes": ["voxelEpoch"]},
   {"name": "hiz", "shader": "scene/hiz.comp", "groups": ["w/16", "h/16"]},
@@ -32,7 +33,7 @@
       "ridgeAngle": "lightAngle"
     }
   },
-  {"name": "thermal", "shader": "lighting/thermal.comp", "when": "nether&&(fresh||bricksChanged)", "groups": ["5", "2", "40"]},
+  {"name": "thermal", "shader": "lighting/thermal.comp", "when": "nether&&(fresh||regionChanges||regionMoved)", "groups": ["5", "2", "40"]},
   {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration",
    "triangles": {
      "ranges": [

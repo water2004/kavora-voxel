@@ -134,7 +134,7 @@ public final class PackRenderer implements PackAdapter {
 
     public boolean horizonReady() {
         var world = scene.localWorld();
-        return (world == null || world.bricksReady()) && (horizon == null || distant.caughtUp());
+        return (world == null || world.ready()) && (horizon == null || distant.caughtUp());
     }
     public boolean capturePhaseReady() { return !history || samples.isEmpty() || frame%samples.size()==0; }
 
@@ -374,7 +374,9 @@ public final class PackRenderer implements PackAdapter {
         vars.set("geometryWords",worldInputs.geometry==null?0:worldInputs.geometry.bytes()/4);
         vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
-        vars.set("horizon",useDistant); vars.set("bricksChanged",world!=null && world.bricksChanged());
+        vars.set("horizon",useDistant);
+        vars.set("regionChanges",world==null?0:world.regionChanges());
+        vars.set("regionMoved",world!=null && world.regionMoved());
         vars.set("debugView",debugView);
         long now=System.nanoTime();
         float elapsed=Math.clamp((now-previousNanos)*1e-9f,0f,.25f);
