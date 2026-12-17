@@ -9,6 +9,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.spvc.SpvcReflectedResource;
 import org.lwjgl.vulkan.*;
 
+import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationDescriptorSet;
 import static org.lwjgl.util.spvc.Spvc.*;
@@ -190,9 +191,5 @@ final class ComputeKernels {
             vkDestroyPipelineLayout(device, layouts[i], null);
             vkDestroyDescriptorSetLayout(device, sets[i], null);
         }
-    }
-
-    static void check(int result, String operation) {
-        if (result != VK_SUCCESS) throw new IllegalStateException("Vulkan " + operation + " failed, VkResult " + result);
     }
 }

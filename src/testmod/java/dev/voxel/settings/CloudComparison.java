@@ -3,7 +3,7 @@ package dev.voxel.settings;
 import dev.voxel.shader.builtin.ShaderSettings;
 import dev.voxel.shader.builtin.ShaderOption;
 
-import dev.voxel.HybridRenderer;
+import dev.voxel.shader.builtin.HybridRenderer;
 
 /** Exercise the same preview path as the settings screen, without a config write. */
 public final class CloudComparison {

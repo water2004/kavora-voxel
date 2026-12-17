@@ -1,6 +1,6 @@
 package dev.voxel.mixin;
 
-import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.SceneCapture;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -38,7 +38,7 @@ abstract class TorchFlameMixin {
     @Inject(method = "getQuadSize", at = @At("HEAD"), cancellable = true)
     private void voxel$visible(float partialTick, CallbackInfoReturnable<Float> cir) {
         if (voxel$origin == null || !VideoSettings.current().on(VideoOption.ENABLED)) return;
-        var world = HybridRenderer.INSTANCE.localWorld();
+        var world = SceneCapture.INSTANCE.localWorld();
         if (world != null && world.presentedState(voxel$origin) != voxel$torch) cir.setReturnValue(0f);
     }
 }

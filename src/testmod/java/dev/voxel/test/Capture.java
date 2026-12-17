@@ -102,7 +102,7 @@ public final class Capture {
             }
             // Traverse the seeded world in contiguous strips with the real
             // spectator. Never request or load chunks through a server API.
-            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(0));
+            if (ANIMATE) dev.voxel.shader.builtin.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(0));
             target = new Vec3(scene.x,scene.y,scene.z);
             if (CHART && stop < GRID_X*GRID_Z) {
                 int row = stop/GRID_X, col = stop%GRID_X;
@@ -202,7 +202,7 @@ public final class Capture {
             if (!Pasture.ready(mc.level)) return;
         }
         if (CHART && stop < GRID_X*GRID_Z) {
-            if (++readyTicks > 2 && dev.voxel.HybridRenderer.INSTANCE.horizonReady()) {
+            if (++readyTicks > 2 && dev.voxel.shader.builtin.HybridRenderer.INSTANCE.horizonReady()) {
                 stop++;
                 readyTicks = 0;
                 preparing = null;
@@ -241,7 +241,7 @@ public final class Capture {
             int view = Integer.parseInt(parts[0]);
             var next = Arrays.stream(parts[1].split(","))
                 .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
-            dev.voxel.HybridRenderer.INSTANCE.reloadShaders(Path.of(SHADERS), view);
+            dev.voxel.shader.builtin.HybridRenderer.INSTANCE.reloadShaders(Path.of(SHADERS), view);
             // Exercise a real model/atlas replacement between matched takes.
             if (!reviewed && Boolean.getBoolean("voxel.reloadPacks")) {
                 LOG.info("Reloading game resources before the second capture");
@@ -324,10 +324,10 @@ public final class Capture {
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
         if (WAIT_HORIZON && stableFrames==0 &&
-                !dev.voxel.HybridRenderer.INSTANCE.horizonReady()) return;
+                !dev.voxel.shader.builtin.HybridRenderer.INSTANCE.horizonReady()) return;
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.
-        if (stableFrames==0 && !dev.voxel.HybridRenderer.INSTANCE.capturePhaseReady()) return;
+        if (stableFrames==0 && !dev.voxel.shader.builtin.HybridRenderer.INSTANCE.capturePhaseReady()) return;
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {
             if (scene.name().startsWith("SCOPE")) {
@@ -388,7 +388,7 @@ public final class Capture {
             PENDING.decrementAndGet();
         });
         if (sequence && ++motion < duration) {
-            if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(motion));
+            if (ANIMATE) dev.voxel.shader.builtin.HybridRenderer.INSTANCE.setCaptureOffset(scene.offset(motion));
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
@@ -443,7 +443,7 @@ public final class Capture {
             }
             return;
         }
-        if (ANIMATE) dev.voxel.HybridRenderer.INSTANCE.setCaptureOffset(0);
+        if (ANIMATE) dev.voxel.shader.builtin.HybridRenderer.INSTANCE.setCaptureOffset(0);
         if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
         stableFrames = readyTicks = motion = 0;

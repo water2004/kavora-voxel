@@ -65,7 +65,7 @@ final class CloudWorkspace {
         var actual=VmaAllocationInfo.calloc(s);
         int result=vmaCreateBuffer(device.vma(),info,request,id,alloc,actual);
         if(result==VK_ERROR_OUT_OF_DEVICE_MEMORY || result==VK_ERROR_OUT_OF_HOST_MEMORY) return false;
-        ComputeKernels.check(result,"cloud arena");
+        VulkanChecks.check(result,"cloud arena");
         buffer=id.get(0);
         allocation=alloc.get(0);
         allocatedBytes=actual.size();

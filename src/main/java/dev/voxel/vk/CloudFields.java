@@ -104,7 +104,7 @@ final class CloudFields {
             uploadLevels(encoder,cmd,body,data.flip(),0,0,8,128,128);
             uploadLevels(encoder,cmd,curl,data.clear().put(vector).flip(),0,0,7,64,64);
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
-            ComputeKernels.check(vkEndCommandBuffer(cmd),"upload cloud fields");
+            VulkanChecks.check(vkEndCommandBuffer(cmd),"upload cloud fields");
             encoder.execute(cmd);
         } finally {
             MemoryUtil.memFree(data);

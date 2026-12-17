@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import dev.voxel.HybridRenderer;
+import static dev.voxel.KavoraVoxel.SHADERS;
 import net.minecraft.client.gui.render.GuiRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,7 +19,7 @@ abstract class HudFrameMixin {
             "Lnet/minecraft/client/gui/render/GuiRenderer;executeDrawRange(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;II)V"))
     private void voxel$drawHud(GuiRenderer gui, Supplier<String> label, RenderTarget target,
                                GpuBufferSlice transforms, int from, int to, Operation<Void> draw) {
-        var extra = HybridRenderer.INSTANCE.overlayTarget();
+        var extra = SHADERS.overlayTarget();
         if (extra != null) {
             RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(extra.getDepthTexture(),0.0);
             draw.call(gui,label,extra,transforms,from,to);

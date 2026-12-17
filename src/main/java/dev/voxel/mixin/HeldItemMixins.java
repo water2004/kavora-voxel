@@ -3,7 +3,7 @@ package dev.voxel.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.SceneCapture;
 import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
@@ -23,7 +23,7 @@ abstract class FirstPersonLightMixin {
             "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))
     private void voxel$item(ItemStackRenderState item, PoseStack pose, SubmitNodeCollector collector,
                             int light, int overlay, int outline, Operation<Void> submit) {
-        var lights = HybridRenderer.INSTANCE.held;
+        var lights = SceneCapture.INSTANCE.held;
         if (lights.probing(collector)) lights.sample(item, pose);
         else submit.call(item, pose, collector, light, overlay, outline);
     }
@@ -35,7 +35,7 @@ abstract class AvatarLightMixin {
             "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))
     private void voxel$pose(ArmedEntityRenderState state, ItemStackRenderState item, ItemStack stack,
                             HumanoidArm arm, PoseStack pose, SubmitNodeCollector collector, int light, CallbackInfo ci) {
-        if (state instanceof AvatarRenderState avatar && HybridRenderer.INSTANCE.active())
-            HybridRenderer.INSTANCE.held.avatar(avatar.id, arm, item, pose);
+        if (state instanceof AvatarRenderState avatar && SceneCapture.INSTANCE.active())
+            SceneCapture.INSTANCE.held.avatar(avatar.id, arm, item, pose);
     }
 }

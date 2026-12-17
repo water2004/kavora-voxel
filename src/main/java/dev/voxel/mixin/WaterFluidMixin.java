@@ -1,7 +1,7 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.SceneCapture;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.level.Level;
@@ -17,6 +17,6 @@ abstract class WaterFluidMixin {
             target = "Lnet/minecraft/world/level/Level;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
     private boolean voxel$sediment(Level level, ParticleOptions particle, double x, double y, double z,
                                     double vx, double vy, double vz) {
-        return particle != ParticleTypes.UNDERWATER || !HybridRenderer.INSTANCE.replacesSediment();
+        return particle != ParticleTypes.UNDERWATER || !SceneCapture.INSTANCE.replacesSediment();
     }
 }

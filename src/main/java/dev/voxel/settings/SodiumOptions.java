@@ -52,6 +52,11 @@ public final class SodiumOptions implements ConfigEntryPoint {
 
     private static <E extends Enum<E>> EnumSet<E> available(VideoOption option,Class<E> type) {
         var result = EnumSet.allOf(type);
+        var exports = KavoraVoxel.SHADERS.exports();
+        if (!(option == FRAME_GENERATION ? exports.interpolation() : exports.reconstruction())) {
+            result.removeIf(v -> v.ordinal()!=0);
+            return result;
+        }
         var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
         result.removeIf(v -> v.ordinal()!=0 && (profile == null || !profile.supports(v.ordinal(),option==FRAME_GENERATION)));
         return result;
@@ -95,7 +100,8 @@ public final class SodiumOptions implements ConfigEntryPoint {
                 .setName(SR_QUALITY.label()).setTooltip(SR_QUALITY.hint()));
         output.addOption(provider(builder,FRAME_GENERATION,Generator.class));
         output.addOption(control(builder,TAA).setName(TAA.label()).setTooltip(TAA.hint())
-                .setEnabledProvider(s -> s.readEnumOption(id(UPSCALER),Upscaler.class)==Upscaler.OFF,id(UPSCALER)));
+                .setEnabledProvider(s -> KavoraVoxel.SHADERS.exports().reconstruction()
+                        && s.readEnumOption(id(UPSCALER),Upscaler.class)==Upscaler.OFF,id(UPSCALER)));
         mod.addPage(builder.createOptionPage().setName(Component.translatable("kv.page.video")).addOptionGroup(world));
         mod.addPage(builder.createOptionPage().setName(Component.translatable("kv.page.reconstruction")).addOptionGroup(output));
         mod.addPage(builder.createExternalPage().setName(Component.translatable("kv.link")).setScreenConsumer(KavoraVoxel::openShaderOptions));

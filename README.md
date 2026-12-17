@@ -98,9 +98,9 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 | `kavora-voxel-fsr` | FSR | FSR Frame Generation |
 | `kavora-voxel-xess` | XeSS SR / Native AA | 此版 XeSS SDK 没有 Vulkan 插帧入口，可搭配 FSR 包 |
 
-- [FrameEffects](src/main/java/dev/voxel/vk/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/voxel/addon/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
-- [FramePipeline](src/main/java/dev/voxel/vk/FramePipeline.java) 采用 SDK 返回的渲染尺寸，世界阶段输出线性 HDR、反向深度、去抖动运动矢量和响应遮罩。各厂商重建替换内置 TAA，随后进行曝光、泛光和全分辨率色调映射。质量档由各 SDK 定义，内部尺寸可能不同。
-- 插帧使用无手部和 HUD 的世界画面，将已准备好的手部、屏幕特效和 HUD 绘制命令分别执行到真实帧与插帧上。上一张真实帧在下一帧场景计算过程中呈现，生成帧在游戏正常的呈现点输出。切镜、暂停、进入菜单和历史失效时跳过插帧。原版暗角和半透明界面分别与各自的背景混合。
+- [FrameEffects](src/main/java/dev/voxel/frame/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/voxel/addon/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
+- [FramePipeline](src/main/java/dev/voxel/frame/FramePipeline.java) 采用 SDK 返回的渲染尺寸，世界阶段输出线性 HDR、反向深度、去抖动运动矢量和响应遮罩。各厂商重建替换内置 TAA，随后进行曝光、泛光和全分辨率色调映射。质量档由各 SDK 定义，内部尺寸可能不同。
+- 插帧使用无手部和 HUD 的世界画面，将已准备好的手部、屏幕特效和 HUD 绘制命令分别执行到真实帧与插帧上。上一张真实帧在下一帧场景计算过程中呈现，生成帧在游戏正常的呈现点输出。切镜、暂停、进入菜单、启用额外游戏后处理链和历史失效时跳过插帧。原版暗角和半透明界面分别与各自的背景混合。
 - 插帧不提高游戏逻辑更新率，可能增加操作延迟。当前没有接入 Reflex、Anti-Lag 或多帧生成。日志中的 `FOUND` 只代表 SDK 查询成功，`Active SR` 记录实际启用的方案与尺寸。找不到可用 SDK 或初始化失败时可继续使用内置渲染。
 
 ### 单独构建附加包
@@ -134,7 +134,7 @@ python tools/addons.py --fetch dlss fsr xess
 python tools/profile.py run/voxel-gpu.csv
 ```
 
-插帧对照需要先在开发实例安装附加包并启用帧生成。加上 `-Dvoxel.interpolation=true`（叠加原版界面测试可同时加 `-Dvoxel.captureHud=true`） 会在正常截图旁写入 `middle_` 前缀的图像，表示前一张与当前真实帧之间的插帧。计时时请关闭连续截图。`inputs_ms` 记录输入转换，`temporal_ms` 是内置 TAA 或 SDK 超分，`frame_generation_ms` 和 `ui_compose_ms` 分别包含插帧、界面合成和相应的图像传输。`gpu_frame_ms` 用两次游戏帧边界的 Vulkan 时间戳度量每个游戏帧的 GPU 时间，不能直接换算为屏幕实际显示的帧率。
+插帧对照需要先在开发实例安装附加包并启用帧生成。加上 `-Dvoxel.interpolation=true`（叠加原版界面测试可同时加 `-Dvoxel.captureHud=true`）会在正常截图旁写入 `middle_` 前缀的图像，表示前一张与当前真实帧之间的插帧。计时时请关闭连续截图。`inputs_ms` 记录输入转换，`temporal_ms` 是内置 TAA 或 SDK 超分，`frame_generation_ms`、`hud_ms` 和 `defer_present_ms` 分别记录插帧、界面绘制和真实帧暂存。`gpu_frame_ms` 用两次游戏帧边界的 Vulkan 时间戳度量每个游戏帧的 GPU 时间，不能直接换算为屏幕实际显示的帧率。
 
 用 Java 25 运行 `java tools/LabProbe.java` 可在开发实例的 `run/resourcepacks/` 生成可选的数值测试包。启用该包后，用 `pasture,boards,glaze,scopehouse,water` 机位和 12–15 号视图检查通道。包内高对比度色带用于验证材质编码，正常游玩时应停用。
 

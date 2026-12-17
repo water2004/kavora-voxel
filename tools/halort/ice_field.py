@@ -42,7 +42,7 @@ def overcast(samples, seed, root):
 
 
 def install():
-    renderer = VK.parent / "HybridRenderer.java"
+    renderer = VK.parent / "shader/builtin/HybridRenderer.java"
     replace(renderer, "double u = (eye.x-1.5*dx)/20000, v = (eye.z-1.5*dz)/20000;",
             "double u = (surveyX-.5*dx)/20000, v = (surveyZ-.5*dz)/20000;")
     replace(renderer,"Math.IEEEremainder(eye.x-dx, 3144000)","Math.IEEEremainder(surveyX, 3144000)")

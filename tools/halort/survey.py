@@ -63,7 +63,7 @@ def install(views):
     for v in views:
         key = v["name"].upper()
         entries.append(f"{key}(-402, {v['altitude']}, -366, {v['yaw']}, {v['pitch']}, {v['tick']}),")
-        params.append(f"case {key} -> dev.voxel.HybridRenderer.INSTANCE.survey("
+        params.append(f"case {key} -> dev.voxel.shader.builtin.HybridRenderer.INSTANCE.survey("
                       f"{v['seconds']}, {v['rain']}f, {v['x']}, {v['z']});")
     replace(test / "Scene.java", "enum Scene {", "enum Scene {\n    " + "\n    ".join(entries))
     capture = test / "Capture.java"
@@ -71,7 +71,7 @@ def install(views):
             "switch (scene) {\n                " + "\n                ".join(params) +
             "\n            }\n            target = new Vec3(scene.x,scene.y,scene.z);")
     replace(capture, "!reviewed ? 60 : 24", "!reviewed ? 60 : 6")
-    renderer = VK.parent / "HybridRenderer.java"
+    renderer = VK.parent / "shader/builtin/HybridRenderer.java"
     replace(renderer, "private float sunAngle, rain,", """private float surveyRain, surveyX, surveyZ;
     public void survey(float seconds, float precipitation, float x, float z) {
         captureOffset = seconds;

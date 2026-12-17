@@ -1,8 +1,9 @@
-package dev.voxel.vk;
+package dev.voxel.frame;
 
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import java.nio.ByteBuffer;
 
 /** Camera metadata shared by all providers. Jitter is the offset of the
@@ -26,7 +27,7 @@ final class FrameCamera {
         return sample-.5f;
     }
 
-    void capture(CameraRenderState camera, Matrix4f jittered, int w, int h, float dt, boolean valid) {
+    void capture(CameraRenderState camera, Matrix4fc jittered, int w, int h, float dt, boolean valid) {
         elapsed = dt*1000;
         far = camera.depthFar;
         reset = !valid;

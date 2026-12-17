@@ -4,7 +4,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanTransientMemory;
 import com.mojang.renderpearl.backend.vulkan.VulkanQueue;
-import dev.voxel.vk.FramePresenter;
+import dev.voxel.frame.FramePresenter;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

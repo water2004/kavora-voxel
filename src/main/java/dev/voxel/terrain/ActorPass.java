@@ -150,7 +150,7 @@ public final class ActorPass {
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
         if (recording != pass) return hands.apply(type, pass);
         if (!eligible(type.pipeline()) || type.scissorState().enabled()) return type;
-        var lab=dev.voxel.HybridRenderer.INSTANCE.terrain.actorMaterial(type);
+        var lab=SceneCapture.INSTANCE.terrain.actorMaterial(type);
         Variant pair;
         if (isSkin(type)) {
             pair = skinPipelines.computeIfAbsent(lab.mode(), k -> variants(type.pipeline(),lab,true));

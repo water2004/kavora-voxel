@@ -1,4 +1,4 @@
-package dev.voxel.vk;
+package dev.voxel.frame;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;

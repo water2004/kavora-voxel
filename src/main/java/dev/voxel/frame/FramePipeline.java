@@ -1,4 +1,4 @@
-package dev.voxel.vk;
+package dev.voxel.frame;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -7,11 +7,17 @@ import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.voxel.addon.NativeEffect;
-import dev.voxel.vk.FrameEffects.Plan;
+import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.shader.spi.PackAdapter.Exports;
+import dev.voxel.frame.FrameEffects.Plan;
+import dev.voxel.settings.VideoOption;
+import dev.voxel.settings.VideoSettings;
+import dev.voxel.vk.DeviceProfile;
+import dev.voxel.vk.StorageImage;
 import java.util.concurrent.CompletableFuture;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.slf4j.Logger;
@@ -20,15 +26,27 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
-import static dev.voxel.vk.ComputeKernels.check;
-import static dev.voxel.vk.HybridCompute.image;
+import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** Owns the transition from render resolution to presentation resolution.
  * All GPU work uses the game's queue. Retire the SDKs with the images they used. */
-public final class FramePipeline implements AutoCloseable {
+final class FramePipeline implements AutoCloseable, ShaderFrame {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
-    static final int BINDINGS = 114;
+    // One sample per eighth on both axes. Alternate the two half-pixels
+    // and centre the full cycle, including the wrap from frame 7 to 0.
+    private static final float[] JITTER_X = {1/16f, -5/16f, 5/16f, -3/16f, 3/16f, -7/16f, 7/16f, -1/16f};
+    private static final float[] JITTER_Y = {-3/16f, 5/16f, 1/16f, -5/16f, 7/16f, -1/16f, -7/16f, 3/16f};
+    private final Exports exports;
+    private final FramePresenter presenter;
+    private CameraRenderState state;
+    private Matrix4f projection;
+    private Jitter jitter;
+    private Temporal temporal;
+    private Size renderSize, displaySize;
+    private boolean resetHistory, rendered, previousRendered, acquired, reconstructed;
+    private int frame;
+    private Inputs views;
     private Plan plan, wanted;
     private CompletableFuture<FrameEffects> pending;
     private final DeviceProfile profile;
@@ -39,18 +57,31 @@ public final class FramePipeline implements AutoCloseable {
     private RenderTarget main;
     private TextureTarget reduced, middle, deferred;
     private boolean queued, due;
-    private StorageImage hdr, depth, motion, mask, resolved, display, clean, generated;
+    private StorageImage hdr, depth, motion, mask, resolved, clean, generated;
     private NativeEffect sr, fg;
     private GpuFence generationFence;
     private boolean initialized, inWorld, inputsReady, middleReady, consecutive, failed;
     private int width, height;
-    long bytes;
+    private long bytes;
 
-    FramePipeline(DeviceProfile profile, VulkanCommandEncoder encoder, FrameEffects prepared) {
+    FramePipeline(DeviceProfile profile, Exports exports, FramePresenter presenter) {
         this.profile = profile;
-        this.device = profile.backend;
-        this.encoder = encoder;
-        if (prepared != null) pending = CompletableFuture.completedFuture(prepared);
+        this.exports = exports;
+        this.presenter = presenter;
+        device = profile.backend();
+        encoder = device.createCommandEncoder();
+    }
+
+    void prewarm(RenderTarget target) {
+        if (pending == null && plan == null) schedule(Plan.current(target,exports));
+    }
+
+    boolean preparing() { return pending != null && !pending.isDone(); }
+
+    private void schedule(Plan request) {
+        if (!request.enabled()) return;
+        pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request),
+                task -> Thread.ofPlatform().daemon().name("Kavora Voxel SDK preparation").start(task));
     }
 
     private StorageImage allocate(int w, int h, int format) {
@@ -60,15 +91,18 @@ public final class FramePipeline implements AutoCloseable {
         return texture;
     }
 
-    public void startFrame() {
+    boolean interpolating() { return fg != null; }
+
+    void startFrame() {
         due = queued;
         queued = false;
-        inputsReady = middleReady = inWorld = false;
+        previousRendered = rendered;
+        rendered = inputsReady = middleReady = inWorld = false;
     }
 
-    public boolean begin(RenderTarget target) {
+    void begin(RenderTarget target, CameraRenderState state, Matrix4f matrix) {
         main = target;
-        var next = Plan.current(target);
+        var next = Plan.current(target,exports);
         boolean changed = !next.equals(plan) || failed;
         if (changed) {
             boolean disableSr = failed && sr == null && next.equals(plan);
@@ -109,25 +143,41 @@ public final class FramePipeline implements AutoCloseable {
         }
         // Live resize and settings changes coalesce into one pending job.
         // Keep rendering at native resolution until a matching job is ready.
-        if (pending == null && wanted != null && wanted.enabled()) {
-            Plan request = wanted;
-            pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request),
-                    task -> Thread.ofPlatform().daemon().name("Kavora Voxel SDK preparation").start(task));
-        }
+        if (pending == null && wanted != null) schedule(wanted);
         inWorld = true;
-        return changed;
+        this.state = state;
+        projection = matrix;
+        var mode = sr != null ? Temporal.LOADER :
+                exports.reconstruction() && VideoSettings.current().on(VideoOption.TAA) ? Temporal.PACK : Temporal.OFF;
+        resetHistory = changed || !previousRendered || mode != temporal;
+        acquired = reconstructed = false;
+        temporal = mode;
+        renderSize = new Size(width,height);
+        displaySize = new Size(plan.width(),plan.height());
+        jitterProjection();
     }
 
-    public RenderTarget target(RenderTarget original) {
+    void skipWorld() {
+        rendered = consecutive = false;
+    }
+
+    RenderTarget target(RenderTarget original) {
         return inWorld && reduced != null && original == main ? reduced : original;
     }
 
-    public boolean reconstructing() { return sr != null; }
-    boolean active() { return sr != null || fg != null; }
-    int outputWidth() { return plan.width(); }
-    int outputHeight() { return plan.height(); }
+    @Override public Matrix4fc projection() { return projection; }
+    @Override public Size renderSize() { return renderSize; }
+    @Override public Size displaySize() { return displaySize; }
+    @Override public Jitter jitter() { return jitter; }
+    @Override public Temporal temporal() { return temporal; }
+    @Override public boolean resetHistory() { return resetHistory; }
+    @Override public boolean needsInputs() { return sr != null || fg != null; }
+    @Override public long allocatedBytes() { return bytes; }
 
-    public Matrix4f jitter(Matrix4f projection, int frame, float tx, float ty) {
+    private void jitterProjection() {
+        int sample = frame & 7;
+        float tx = temporal == Temporal.PACK ? JITTER_X[sample] : 0;
+        float ty = temporal == Temporal.PACK ? JITTER_Y[sample] : 0;
         camera.previousX = camera.x;
         camera.previousY = camera.y;
         if (sr != null) {
@@ -138,23 +188,25 @@ public final class FramePipeline implements AutoCloseable {
         }
         camera.x = tx;
         camera.y = ty;
-        return projection.m20(projection.m20()+2*tx/width).m21(projection.m21()+2*ty/height);
+        jitter = new Jitter(tx,ty,camera.previousX,camera.previousY);
+        projection.m20(projection.m20()+2*tx/width).m21(projection.m21()+2*ty/height);
+        frame++;
     }
 
-    public void camera(ByteBuffer uniforms, CameraRenderState state, Matrix4f projection, float dt, boolean valid) {
-        uniforms.putFloat(camera.x).putFloat(camera.y).putFloat(camera.previousX).putFloat(camera.previousY);
-        if (active()) camera.capture(state,projection,width,height,dt,valid);
-    }
-
-    void bind(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet.Buffer sets, long linear, StorageImage low) {
-        if (active() && !initialized) {
-            hdr = allocate(width,height,VK_FORMAT_R16G16B16A16_SFLOAT);
+    @Override public Inputs acquire(VkCommandBuffer cmd, MemoryStack s, boolean historyValid, float deltaSeconds) {
+        if (!inWorld || acquired) throw new IllegalStateException("Expected a new world render");
+        acquired = true;
+        if (!needsInputs()) return null;
+        camera.capture(state,projection,width,height,deltaSeconds,historyValid && !resetHistory);
+        if (!initialized) {
             depth = allocate(width,height,VK_FORMAT_R32_SFLOAT);
             motion = allocate(width,height,VK_FORMAT_R16G16_SFLOAT);
-            mask = allocate(width,height,VK_FORMAT_R8_UNORM);
+            if (exports.reconstruction()) {
+                hdr = allocate(width,height,VK_FORMAT_R16G16B16A16_SFLOAT);
+                mask = allocate(width,height,VK_FORMAT_R8_UNORM);
+            }
             if (sr != null) {
                 resolved = allocate(plan.width(),plan.height(),VK_FORMAT_R16G16B16A16_SFLOAT);
-                display = allocate(plan.width(),plan.height(),VK_FORMAT_R32_UINT);
             }
             if (fg != null) {
                 // FFX writes float3. Its Vulkan storage image needs three channels.
@@ -165,19 +217,19 @@ public final class FramePipeline implements AutoCloseable {
                 middle = new TextureTarget("Interpolated frame",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
             }
             for (var img : images) img.initialize(cmd,s,false);
+            views = new Inputs(depth.view(),motion.view(),view(hdr),view(mask),view(resolved));
             initialized = true;
         }
-        if (active()) {
-            image(s,sets.get(109),hdr.view(),0);
-            image(s,sets.get(110),depth.view(),0);
-            image(s,sets.get(111),motion.view(),0);
-            image(s,sets.get(112),mask.view(),0);
-        }
-        if (sr != null) image(s,sets.get(35),resolved.view(),linear);
-        image(s,sets.get(113),display != null ? display.view() : low.view(),0);
+        return views;
     }
 
+    private static long view(StorageImage image) { return image == null ? 0 : image.view(); }
+
     private static void resource(ByteBuffer b, StorageImage image) {
+        if (image == null) {
+            b.putLong(0).putLong(0);
+            return;
+        }
         b.putLong(image.image()).putLong(image.view());
     }
 
@@ -204,7 +256,9 @@ public final class FramePipeline implements AutoCloseable {
         }
     }
 
-    void reconstruct(VkCommandBuffer cmd, MemoryStack s) {
+    @Override public void reconstruct(VkCommandBuffer cmd, MemoryStack s) {
+        if (!acquired || sr == null || reconstructed) throw new IllegalStateException("Unexpected reconstruction");
+        reconstructed = true;
         if (!record(sr,cmd,s,hdr,resolved,camera.reset)) {
             sr = null;
             blit(cmd,s,hdr.image(),resolved.image(),width,height,false);
@@ -224,22 +278,29 @@ public final class FramePipeline implements AutoCloseable {
                 z || w == plan.width() && h == plan.height() ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
     }
 
-    private void copy(VkCommandBuffer cmd, MemoryStack s, StorageImage image, RenderTarget destination) {
+    private void copy(VkCommandBuffer cmd, MemoryStack s, long image, RenderTarget destination) {
         var copy = VkImageCopy.calloc(1,s);
         copy.extent().set(plan.width(),plan.height(),1);
         copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         long dst = ((VulkanGpuTexture)destination.getColorTexture()).vkImage();
-        vkCmdCopyImage(cmd,image.image(),VK_IMAGE_LAYOUT_GENERAL,dst,VK_IMAGE_LAYOUT_GENERAL,copy);
+        vkCmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,dst,VK_IMAGE_LAYOUT_GENERAL,copy);
     }
 
-    void output(VkCommandBuffer cmd, MemoryStack s, StorageImage low) {
-        copy(cmd,s,display != null ? display : low,main);
+    @Override public void finish(VkCommandBuffer cmd, MemoryStack s, long displayImage) {
+        if (!inWorld || (needsInputs() && !acquired) || (temporal == Temporal.LOADER && !reconstructed))
+            throw new IllegalStateException("Incomplete world render");
+        if (displayImage == 0 && reduced != null)
+            throw new IllegalArgumentException("A reduced world needs display-size output");
+        VulkanCommandEncoder.memoryBarrier(cmd,s);
+        if (displayImage != 0) copy(cmd,s,displayImage,main);
         if (reduced != null) {
             long from = ((VulkanGpuTexture)reduced.getDepthTexture()).vkImage();
             long to = ((VulkanGpuTexture)main.getDepthTexture()).vkImage();
             blit(cmd,s,from,to,width,height,true);
         }
+        VulkanCommandEncoder.memoryBarrier(cmd,s);
+        rendered = true;
         inputsReady = !failed && fg != null;
         inWorld = false;
     }
@@ -247,21 +308,25 @@ public final class FramePipeline implements AutoCloseable {
     // In steady state the sequence is middle(n-1,n), real(n),
     // middle(n,n+1). The next world's lighting runs between the two
     // presents without a CPU sleep or an extra game tick.
-    VkCommandBuffer presentPrevious(VkCommandBuffer cmd, MemoryStack s) {
+    @Override public VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack s) {
         if (!due || camera.reset || fg == null) return cmd;
         due = false;
         VulkanCommandEncoder.memoryBarrier(cmd,s);
         check(vkEndCommandBuffer(cmd),"early world");
         encoder.execute(cmd);
-        ((FramePresenter)Minecraft.getInstance()).voxel$presentReal(encoder,deferred.getColorTextureView());
+        presenter.voxel$presentReal(encoder,deferred.getColorTextureView());
         var next = encoder.allocateAndBeginTransientCommandBuffer();
         VulkanCommandEncoder.memoryBarrier(next,s);
         return next;
     }
 
-    void generate() {
-        var client = Minecraft.getInstance();
-        if (!inputsReady || client.isPaused() || client.gui.screen()!=null || client.gui.overlay()!=null) {
+    void generate(boolean allowed) {
+        // A short pack may have no useful mid-frame checkpoint.
+        if (due && inputsReady && !camera.reset) {
+            due = false;
+            presenter.voxel$presentReal(encoder,deferred.getColorTextureView());
+        }
+        if (!inputsReady || !allowed) {
             consecutive = false;
             return;
         }
@@ -297,7 +362,7 @@ public final class FramePipeline implements AutoCloseable {
         }
     }
 
-    public RenderTarget overlayTarget() { return middleReady ? middle : null; }
+    RenderTarget overlayTarget() { return middleReady ? middle : null; }
 
     GpuTextureView compose(GpuTextureView original) {
         if (!middleReady) return original;
@@ -330,7 +395,9 @@ public final class FramePipeline implements AutoCloseable {
         images.clear();
         sr = fg = null;
         reduced = middle = deferred = null;
-        display = null;
+        hdr = depth = motion = mask = resolved = clean = generated = null;
+        views = null;
+        rendered = false;
         initialized = consecutive = failed = inWorld = inputsReady = middleReady = false;
         plan = null;
         bytes = 0;

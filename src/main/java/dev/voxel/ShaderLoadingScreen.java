@@ -1,6 +1,6 @@
 package dev.voxel;
 
-import dev.voxel.vk.PipelineJob;
+import dev.voxel.shader.spi.PackAdapter.Compilation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import dev.voxel.settings.ShaderMenuButton;
@@ -10,13 +10,13 @@ import net.minecraft.network.chat.Component;
 
 /** Delay the join itself, including its network handshake. UI events keep running. */
 public final class ShaderLoadingScreen extends Screen {
-    private final PipelineJob job;
+    private final Compilation job;
     private final Screen parent;
     private final Runnable proceed, cancel;
     private boolean left, notified;
     private ShaderMenuButton back;
 
-    private ShaderLoadingScreen(Screen parent, Runnable proceed, Runnable cancel, PipelineJob job) {
+    private ShaderLoadingScreen(Screen parent, Runnable proceed, Runnable cancel, Compilation job) {
         super(Component.translatable("kv.prepare"));
         this.parent = parent;
         this.proceed = proceed;
@@ -25,7 +25,7 @@ public final class ShaderLoadingScreen extends Screen {
     }
 
     public static void before(Screen parent, Runnable proceed, Runnable cancel) {
-        var job = HybridRenderer.INSTANCE.preparePipelines();
+        var job = KavoraVoxel.SHADERS.prepare();
         if (job == null || (job.done() && !job.failed())) {
             proceed.run();
             return;
@@ -63,7 +63,7 @@ public final class ShaderLoadingScreen extends Screen {
 
     @Override public void onClose() { leave(false); }
 
-    private Component status(PipelineJob.Progress p) {
+    private Component status(Compilation.Progress p) {
         return Component.translatable("kv.progress", p.finished(), p.total(), p.stage().isEmpty()
                 ? Component.empty() : Component.translatableWithFallback("kv.stage."+p.stage(), p.stage()));
     }

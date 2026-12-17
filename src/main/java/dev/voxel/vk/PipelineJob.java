@@ -1,17 +1,16 @@
 package dev.voxel.vk;
 
 import java.util.concurrent.CancellationException;
-import net.minecraft.client.Minecraft;
+import dev.voxel.shader.spi.PackAdapter.Compilation;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import static dev.voxel.KavoraVoxel.LOG;
 
 /** Device-only construction. Worker tasks never submit or access the game command pool. */
-public final class PipelineJob implements AutoCloseable {
-    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, CloudPipelines clouds, FrameEffects effects) {
+public final class PipelineJob implements AutoCloseable, Compilation {
+    record Ready(ComputeKernels kernels, SurfaceRaster terrain, SurfaceRaster lab, CloudPipelines clouds) {
         void destroy() {
-            if (effects != null) effects.discard();
             if (clouds != null) clouds.destroy();
             if (lab != null) lab.destroy();
             if (terrain != null) terrain.destroy();
@@ -19,7 +18,6 @@ public final class PipelineJob implements AutoCloseable {
         }
     }
 
-    public record Progress(int finished, int total, String stage) {}
     private final int total;
     private final long started = System.nanoTime();
     private volatile Progress progress;
@@ -31,13 +29,12 @@ public final class PipelineJob implements AutoCloseable {
 
     public PipelineJob(DeviceProfile profile, boolean terrain) {
         this.profile = profile;
-        var plan = FrameEffects.Plan.current(Minecraft.getInstance().gameRenderer.mainRenderTarget());
         boolean matrices = profile.clouds();
         int count=0;
         for(Pass pass:Pass.ORDER) if(pass.shouldCompile(matrices, profile.rays(), profile.reconstruction())) count++;
-        total = count + (plan.enabled() ? 1 : 0) + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
+        total = count + (terrain ? 2 : 0) + (matrices ? CloudPipelines.COUNT : 0);
         progress = new Progress(0, total, "");
-        result = CompletableFuture.supplyAsync(() -> build(terrain,plan),
+        result = CompletableFuture.supplyAsync(() -> build(terrain),
                 task -> Thread.ofPlatform().daemon().name("Kavora Voxel pipeline compiler").start(task));
     }
 
@@ -47,12 +44,11 @@ public final class PipelineJob implements AutoCloseable {
         progress = new Progress(finished, total, stage);
     }
 
-    private Ready build(boolean terrain, FrameEffects.Plan plan) {
+    private Ready build(boolean terrain) {
         var device = profile.backend.vkDevice();
         ComputeKernels kernels = null;
         CloudPipelines clouds = null;
         SurfaceRaster plain = null, lab = null;
-        FrameEffects effects = null;
         try {
             clouds = CloudPipelines.prepare(profile,this::advance);
             kernels = new ComputeKernels(profile, null, null, clouds != null, this::advance);
@@ -62,15 +58,10 @@ public final class PipelineJob implements AutoCloseable {
                 advance("terrain_labpbr");
                 lab = new SurfaceRaster(device, true);
             }
-            if (plan.enabled()) {
-                advance("reconstruction");
-                effects = FrameEffects.prepare(profile,plan);
-            }
             progress = new Progress(total, total, "");
             LOG.info("Prepared {} Vulkan pipelines in {} ms", total, (System.nanoTime()-started)/1_000_000);
-            return new Ready(kernels, plain, lab, clouds, effects);
+            return new Ready(kernels, plain, lab, clouds);
         } catch (Throwable error) {
-            if (effects != null) effects.discard();
             if (clouds != null) clouds.destroy();
             if (lab != null) lab.destroy();
             if (plain != null) plain.destroy();

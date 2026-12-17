@@ -9,8 +9,11 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.terrain.ActorPass;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
-import dev.voxel.HybridRenderer;
+import static dev.voxel.KavoraVoxel.SHADERS;
+import dev.voxel.terrain.SceneCapture;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.DebugCrosshairRenderer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.fog.FogData;
 import org.joml.Matrix4f;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -29,19 +32,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class GameRendererMixin {
     @ModifyReturnValue(method = "mainRenderTarget", at = @At("RETURN"))
     private RenderTarget voxel$world(RenderTarget original) {
-        return HybridRenderer.INSTANCE.worldTarget(original);
+        return SHADERS.worldTarget(original);
     }
 
     // Capture the mutable local before Sodium copies it. Minecraft subsequently appends bob and hurt.
     @ModifyExpressionValue(method = "renderLevel", at = @At(value = "NEW", target = "org/joml/Matrix4f"))
     private Matrix4f voxel$projection(Matrix4f matrix) {
-        return HybridRenderer.INSTANCE.prepare((GameRenderer)(Object)this, matrix);
+        return SHADERS.beginWorld((GameRenderer)(Object)this, matrix);
     }
 
     @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/fog/FogRenderer;updateBuffer(Lnet/minecraft/client/renderer/fog/FogData;)V"))
     private FogData voxel$deferFog(FogData original) {
-        if (!HybridRenderer.INSTANCE.active()) return original;
+        if (!SceneCapture.INSTANCE.active()) return original;
         var fog = new FogData();
         fog.color.set(original.color);
         fog.environmentalStart = fog.renderDistanceStart = 100000;
@@ -51,14 +54,13 @@ abstract class GameRendererMixin {
 
     @Inject(method = {"lightmap", "levelLightmap"}, at = @At("HEAD"), cancellable = true)
     private void voxel$material(CallbackInfoReturnable<GpuTextureView> cir) {
-        if (HybridRenderer.INSTANCE.active()) cir.setReturnValue(HybridRenderer.INSTANCE.lightmap());
+        if (SceneCapture.INSTANCE.active()) cir.setReturnValue(SceneCapture.INSTANCE.lightmap());
     }
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
     private void voxel$shade(CallbackInfo ci) {
-        HybridRenderer.INSTANCE.shade((GameRenderer)(Object)this);
-        HybridRenderer.INSTANCE.generate();
+        SHADERS.endWorld((GameRenderer)(Object)this);
     }
 
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target =
@@ -81,7 +83,7 @@ abstract class GameRendererMixin {
 
     @Unique
     private static void voxel$extraLayer(FeatureRenderDispatcher.PreparedFrame frame, boolean hand) {
-        var target = HybridRenderer.INSTANCE.overlayTarget();
+        var target = SHADERS.overlayTarget();
         if (target == null) return;
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Interpolated overlay",target.getColorTextureView(),Optional.empty(),
@@ -92,8 +94,17 @@ abstract class GameRendererMixin {
         }
     }
 
+    @WrapOperation(method = "render3dHud", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/renderer/DebugCrosshairRenderer;render(Lnet/minecraft/client/renderer/state/level/CameraRenderState;ILcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
+    private void voxel$debugCrosshair(DebugCrosshairRenderer renderer, CameraRenderState camera, int scale,
+                                      GpuTextureView color, GpuTextureView depth, Operation<Void> draw) {
+        var extra = SHADERS.overlayTarget();
+        if (extra != null) draw.call(renderer,camera,scale,extra.getColorTextureView(),extra.getDepthTextureView());
+        draw.call(renderer,camera,scale,color,depth);
+    }
+
     @Inject(method = "close", at = @At("HEAD"))
     private void voxel$close(CallbackInfo ci) {
-        HybridRenderer.INSTANCE.close();
+        SHADERS.close();
     }
 }

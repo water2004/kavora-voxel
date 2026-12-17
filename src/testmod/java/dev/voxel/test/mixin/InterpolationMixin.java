@@ -3,14 +3,13 @@ package dev.voxel.test.mixin;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.test.Capture;
-import dev.voxel.vk.FramePipeline;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(FramePipeline.class)
+@Mixin(targets = "dev.voxel.frame.FramePipeline")
 abstract class InterpolationMixin {
     @Shadow private TextureTarget middle;
 

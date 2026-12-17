@@ -1,8 +1,10 @@
-package dev.voxel.vk;
+package dev.voxel.frame;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import dev.voxel.addon.NativeEffect;
+import dev.voxel.shader.spi.PackAdapter.Exports;
+import dev.voxel.vk.DeviceProfile;
 import dev.voxel.settings.VideoSettings;
 import java.io.IOException;
 import org.lwjgl.system.MemoryStack;
@@ -11,7 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import static dev.voxel.settings.VideoOption.*;
-import static dev.voxel.vk.ComputeKernels.check;
+import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** Prepared on a worker with its own command pools. Only the render thread
@@ -20,10 +22,11 @@ record FrameEffects(Plan plan, Entry sr, Entry fg) {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
 
     record Plan(int width, int height, int reconstruction, int quality, int interpolation) {
-        static Plan current(RenderTarget target) {
+        static Plan current(RenderTarget target, Exports exports) {
             var options = VideoSettings.current();
-            int sr = options.get(UPSCALER);
-            return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),options.get(FRAME_GENERATION));
+            int sr = exports.reconstruction() ? options.get(UPSCALER) : 0;
+            int fg = exports.interpolation() ? options.get(FRAME_GENERATION) : 0;
+            return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),fg);
         }
         boolean enabled() { return reconstruction != 0 || interpolation != 0; }
     }
@@ -68,13 +71,13 @@ record FrameEffects(Plan plan, Entry sr, Entry fg) {
             LOG.warn("Unavailable provider {} for {} on this device",id,interpolation ? "FG" : "SR");
             return null;
         }
-        VkDevice device = profile.backend.vkDevice();
+        VkDevice device = profile.backend().vkDevice();
         NativeEffect effect = null;
         long pool = 0;
         try (var stack = MemoryStack.stackPush()) {
             var poolInfo = VkCommandPoolCreateInfo.calloc(stack).sType$Default()
                     .flags(VK_COMMAND_POOL_CREATE_TRANSIENT_BIT)
-                    .queueFamilyIndex(profile.backend.graphicsQueue().queueFamilyIndex());
+                    .queueFamilyIndex(profile.backend().graphicsQueue().queueFamilyIndex());
             var handle = stack.mallocLong(1);
             check(vkCreateCommandPool(device,poolInfo,null,handle),"SDK initialization pool");
             pool = handle.get(0);

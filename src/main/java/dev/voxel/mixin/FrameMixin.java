@@ -1,7 +1,7 @@
 package dev.voxel.mixin;
 
-import dev.voxel.HybridRenderer;
-import dev.voxel.vk.FramePresenter;
+import static dev.voxel.KavoraVoxel.SHADERS;
+import dev.voxel.frame.FramePresenter;
 import com.mojang.renderpearl.api.device.GpuSurface;
 import com.mojang.renderpearl.api.device.SurfaceException;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -25,7 +25,7 @@ abstract class FrameMixin implements FramePresenter {
     @ModifyArg(method = "renderFrame", index = 1, at = @At(value = "INVOKE",
             target = "Lcom/mojang/renderpearl/api/device/GpuSurface;blitFromTexture(Lcom/mojang/renderpearl/api/commands/CommandEncoder;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
     private GpuTextureView voxel$first(GpuTextureView original) {
-        return windowSurface.isSuboptimal() ? original : HybridRenderer.INSTANCE.present(original);
+        return windowSurface.isSuboptimal() ? original : SHADERS.present(original);
     }
 
     @Override public void voxel$presentReal(VulkanCommandEncoder encoder, GpuTextureView frame) {
@@ -48,12 +48,12 @@ abstract class FrameMixin implements FramePresenter {
     @Inject(method = "renderFrame", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/systems/RenderSystem;executePendingTasks()V"))
     private void voxel$begin(CallbackInfo ci) {
-        HybridRenderer.INSTANCE.beginFrame();
+        SHADERS.beginFrame();
     }
 
     @Inject(method = "renderFrame", at = @At(value = "INVOKE",
             target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V"))
     private void voxel$end(CallbackInfo ci) {
-        HybridRenderer.INSTANCE.endFrame();
+        SHADERS.endFrame();
     }
 }

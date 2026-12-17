@@ -10,7 +10,7 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import static dev.voxel.vk.ComputeKernels.check;
+import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.VK12.*;

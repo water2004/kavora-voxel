@@ -2,7 +2,7 @@ package dev.voxel;
 
 /** The sky follows the actual orbits. Cast shadows from the centre of the visible part of the sun. */
 public record Daylight(float x, float y, float lightX, float lightY, boolean moon, float weight) {
-    static final float RADIUS = .0265f;
+    public static final float RADIUS = .0265f;
 
     public static Daylight at(float angle) {
         float x = (float)-Math.sin(angle), y = (float)Math.cos(angle);

@@ -9,7 +9,8 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import dev.voxel.HybridRenderer;
+import static dev.voxel.KavoraVoxel.SHADERS;
+import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.ActorPass;
 import dev.voxel.terrain.ActorMotion;
 import java.util.Optional;
@@ -39,7 +40,7 @@ abstract class LevelRendererMixin {
             GpuTextureView colour,
             GpuTextureView depth,
             Operation<Void> draw) {
-        var extra = HybridRenderer.INSTANCE.overlayTarget();
+        var extra = SHADERS.overlayTarget();
         if (extra != null) draw.call(outline,extra.getColorTextureView(),extra.getDepthTextureView());
         draw.call(outline,colour,depth);
     }
@@ -54,15 +55,15 @@ abstract class LevelRendererMixin {
             target = "Lcom/mojang/blaze3d/platform/Lighting;setupFor(Lcom/mojang/blaze3d/platform/Lighting$Entry;)V"))
     private void voxel$solid(GpuBufferSlice fog, boolean oit, ChunkSectionsToRender chunks,
                              PreparedFrame features, boolean gizmos, boolean depth, CallbackInfo ci) {
-        if (!HybridRenderer.INSTANCE.active() || oit) return;
-        HybridRenderer.INSTANCE.terrain.draw(gameRenderer.mainRenderTarget(), chunks, chunkLayerSampler,
+        if (!SceneCapture.INSTANCE.active() || oit) return;
+        SceneCapture.INSTANCE.terrain.draw(gameRenderer.mainRenderTarget(), chunks, chunkLayerSampler,
                 textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.OPAQUE);
     }
 
     @WrapOperation(method = "executeSolid", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private void voxel$solidFeatures(PreparedFrame features, RenderPass pass, Operation<Void> original) {
-        var renderer = HybridRenderer.INSTANCE;
+        var renderer = SceneCapture.INSTANCE;
         if (renderer.active() && renderer.terrain.captured())
             ActorPass.INSTANCE.record(pass, () -> original.call(features, pass));
         else original.call(features, pass);
@@ -72,19 +73,19 @@ abstract class LevelRendererMixin {
             target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Z)V"))
     private boolean voxel$originalTerrain(ChunkSectionsToRender chunks, ChunkSectionLayerGroup group, RenderPass pass,
                                           GpuSampler sampler, GpuTextureView atlas, boolean wireframe) {
-        return !HybridRenderer.INSTANCE.terrain.captured();
+        return !SceneCapture.INSTANCE.terrain.captured();
     }
 
     @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private boolean voxel$originalFeatures(PreparedFrame features, RenderPass pass) {
-        return !HybridRenderer.INSTANCE.terrain.captured();
+        return !SceneCapture.INSTANCE.terrain.captured();
     }
 
     @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private boolean voxel$originalWeather(WeatherEffectRenderer renderer, WeatherRenderState state, RenderPass pass) {
-        return !HybridRenderer.INSTANCE.replacedWeather();
+        return !SceneCapture.INSTANCE.replacedWeather();
     }
 
     // The vanilla main pass combines opaque and translucent draws. Defer only the latter
@@ -92,16 +93,16 @@ abstract class LevelRendererMixin {
     @Redirect(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/LevelRenderer;executeClassicTransparency(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private void voxel$defer(LevelRenderer instance, ChunkSectionsToRender chunks, PreparedFrame features, RenderPass pass) {
-        if (!HybridRenderer.INSTANCE.active()) executeClassicTransparency(chunks, features, pass);
+        if (!SceneCapture.INSTANCE.active()) executeClassicTransparency(chunks, features, pass);
     }
 
     @Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/LevelRenderer;executeOutline(Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"))
     private void voxel$translucent(GpuBufferSlice fog, boolean oit, ChunkSectionsToRender chunks,
                                    PreparedFrame features, boolean gizmos, boolean depth, CallbackInfo ci) {
-        if (!HybridRenderer.INSTANCE.active() || oit) return;
+        if (!SceneCapture.INSTANCE.active() || oit) return;
         var target = gameRenderer.mainRenderTarget();
-        var renderer = HybridRenderer.INSTANCE;
+        var renderer = SceneCapture.INSTANCE;
         try {
             if (renderer.terrain.captured()) {
                 var state = gameRenderer.gameRenderState().levelRenderState;
@@ -123,7 +124,7 @@ abstract class LevelRendererMixin {
                     textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(), ChunkSectionLayerGroup.TRANSLUCENT);
             // Keep weather, late particles, world border and outlines out of the
             // material buffers. All geometry passes have closed at this point.
-            renderer.shade(gameRenderer);
+            SHADERS.shade(gameRenderer);
             target = gameRenderer.mainRenderTarget();
         }
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(

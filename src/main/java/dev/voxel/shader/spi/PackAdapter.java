@@ -1,0 +1,48 @@
+package dev.voxel.shader.spi;
+
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.GameRenderer;
+
+/**
+ * Internal boundary between a pack runtime and Minecraft. The shader-facing
+ * interface lives in GLSL. Pack authors do not implement this Java interface.
+ * Calls are on the render thread. Compilation may continue on a worker.
+ */
+public interface PackAdapter extends AutoCloseable {
+    enum Exports {
+        /** A finished scene with its own AA. The loader must not jitter it. */
+        COLOR,
+        /** Also exports unjittered motion and depth for frame interpolation. */
+        MOTION_DEPTH,
+        /** Also supplies a pre-tonemap HDR boundary and a reactive mask. */
+        TEMPORAL_HDR;
+
+        public boolean interpolation() { return this != COLOR; }
+        public boolean reconstruction() { return this == TEMPORAL_HDR; }
+    }
+
+    default Exports exports() { return Exports.COLOR; }
+    void openOptions(Screen parent);
+    default Compilation preparePipelines() { return null; }
+
+    interface Compilation {
+        record Progress(int finished, int total, String stage) {}
+        Progress progress();
+        double elapsedSeconds();
+        boolean done();
+        boolean failed();
+    }
+
+    /** Called even when disabled so the adapter can release scene overrides. */
+    default void beginFrame(boolean enabled) {}
+    /** Return false to leave this world render entirely to Minecraft. */
+    boolean beginWorld(GameRenderer renderer);
+    /** Called after translucent geometry and before the hand and HUD. */
+    void shade(GameRenderer renderer, ShaderFrame frame);
+    default void endFrame() {}
+    @Override void close();
+
+    /** Optional GPU timestamp boundaries, including the overlay replay. */
+    enum Boundary { BEFORE_INTERPOLATION, AFTER_INTERPOLATION, BEFORE_PRESENT, AFTER_PRESENT }
+    default void mark(Boundary boundary) {}
+}

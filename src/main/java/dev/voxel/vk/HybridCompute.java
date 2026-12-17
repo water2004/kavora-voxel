@@ -1,7 +1,7 @@
 package dev.voxel.vk;
 
-import dev.voxel.shader.builtin.ShaderSettings;
-import dev.voxel.shader.builtin.ShaderOption;
+import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.terrain.Terrain;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -23,7 +23,7 @@ import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
-import static dev.voxel.vk.ComputeKernels.check;
+import static dev.voxel.vk.VulkanChecks.check;
 import static dev.voxel.vk.WorldLayout.FIELD_BYTES;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;
@@ -34,11 +34,14 @@ import static org.lwjgl.vulkan.VK12.*;
  * combined graphics/compute queue. Images use RenderPearl's GENERAL convention.
  */
 public final class HybridCompute implements AutoCloseable {
+    /** Pack choices that affect dispatch, resource sizes or cache validity. */
+    public record Options(int shadowTexels, boolean fullClouds, boolean predictClouds, int glassTint, int absorption) {}
+
     private record Upload(int offset, int size, GpuBufferSlice source) {}
 
     private record Target(StorageImage image, int binding, VulkanGpuSampler sampler) {}
     private final ArrayList<Target> targets = new ArrayList<>();
-    public final FramePipeline frames;
+    private static final int BINDINGS = 114;
     private final DeviceProfile capabilities;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
@@ -62,7 +65,8 @@ public final class HybridCompute implements AutoCloseable {
     private static final int HELD_BINDING = 108;
     private long heldBuffer, heldAllocation, heldCapacity;
     private int width, height, historyIndex;
-    private StorageImage display;
+    private StorageImage presented;
+    private ShaderFrame.Size outputSize;
     private GpuProfile profile;
     private RayScene rayScene;
     private boolean closed, atmosphereDirty, distantDirty, orbitDirty;
@@ -86,7 +90,6 @@ public final class HybridCompute implements AutoCloseable {
         surfaceOffset = layout.surfaceOffset();
         worldBytes = layout.worldBytes();
         var ready = preparation.take();
-        frames = new FramePipeline(capabilities,encoder,ready.effects());
         kernels = ready.kernels();
         cloudPipelines = ready.clouds();
         cloudView = new CloudWorkspace(cloudPipelines,device,encoder,false);
@@ -145,21 +148,11 @@ public final class HybridCompute implements AutoCloseable {
             filter, filter, 1, OptionalDouble.of(0));
     }
 
-    public void generate() {
-        if (profile != null) profile.late(0);
-        frames.generate();
-        if (profile != null) profile.late(1);
-    }
-
-    public GpuTextureView present(GpuTextureView original) {
-        if (profile != null) profile.late(2);
-        var first = frames.compose(original);
-        if (profile != null) profile.late(3);
-        return first;
+    public void mark(PackAdapter.Boundary boundary) {
+        if (profile != null) profile.late(boundary.ordinal());
     }
 
     public void beginFrame() {
-        frames.startFrame();
         // A world can close without another lighting dispatch.
         if (rayScene != null && (!RayMeshes.enabled() || rayScene.expired())) {
             rayScene.close();
@@ -281,7 +274,8 @@ public final class HybridCompute implements AutoCloseable {
         return cloudView.available() && cloudMap.available();
     }
 
-    public boolean render(RenderTarget target, ByteBuffer uniforms, ByteBuffer mobile, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
+    public boolean render(ShaderFrame frame, Options options, boolean historyValid, float deltaSeconds,
+                          RenderTarget target, ByteBuffer uniforms, ByteBuffer mobile, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           Terrain terrain, GpuTextureView blockAtlas, GpuTextureView actorSun,
                           Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, float sunY, int particleRadius, int instances) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
@@ -297,20 +291,22 @@ public final class HybridCompute implements AutoCloseable {
             if (profile != null) profile.mark(cmd, 1);
             // Wait for color/depth attachment stores, previous history and world reads.
             VulkanCommandEncoder.memoryBarrier(cmd, stack);
+            var inputs = frame.acquire(cmd,stack,historyValid,deltaSeconds);
+            boolean reconstruct = frame.temporal()==ShaderFrame.Temporal.LOADER;
             boolean lab = terrain.labIndex()!=null;
-            int resolution = ShaderSettings.saved().get(ShaderOption.SHADOW_TEXELS);
-            ShaderSettings settings = ShaderSettings.live();
-            int step=settings.on(ShaderOption.FULL_CLOUDS) ? 1 : 2;
+            int resolution = options.shadowTexels();
+            int step=options.fullClouds() ? 1 : 2;
             int cw=Math.ceilDiv(target.width,step), ch=Math.ceilDiv(target.height,step);
             if (width!=target.width || height!=target.height || mapped!=lab || shadowTexels!=resolution ||
-                    cloudWidth!=cw || cloudHeight!=ch || (history[0]==null)!=frames.reconstructing()) {
+                    cloudWidth!=cw || cloudHeight!=ch || (history[0]==null)!=reconstruct || !frame.displaySize().equals(outputSize)) {
                 cloudWidth=cw;
                 cloudHeight=ch;
                 shadowTexels=resolution;
                 mapped = lab;
-                resize(cmd,stack,target.width,target.height);
+                outputSize = frame.displaySize();
+                resize(cmd,stack,target.width,target.height,reconstruct);
             }
-            boolean detail=daylight && settings.on(ShaderOption.CLOUDS) && settings.on(ShaderOption.CLOUD_RENDERING);
+            boolean detail=daylight && options.predictClouds();
             if(!detail) {
                 cloudView.release();
                 cloudMap.release();
@@ -325,8 +321,7 @@ public final class HybridCompute implements AutoCloseable {
             int bytes = copyWorld(cmd, stack);
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
-            var sets = bindings(stack, target, opaqueDepth, opaqueColor, terrain, blockAtlas, actorSun, params, uniforms.remaining());
-            frames.bind(cmd,stack,sets,linear.vkSampler(),display);
+            var sets = bindings(stack, inputs, target, opaqueDepth, opaqueColor, terrain, blockAtlas, actorSun, params, uniforms.remaining());
             bytes += mobile.remaining();
             uploadHeld(cmd, stack, sets.get(HELD_BINDING), mobile);
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
@@ -342,14 +337,14 @@ public final class HybridCompute implements AutoCloseable {
             if (profile != null) profile.mark(cmd, 2);
             edge.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
             boolean rayActive = false;
-            for (Pass pass : Pass.WORLD) {
+            for (Pass pass : Pass.ORDER) {
                 if (pass.ordinal() > 0) {
                     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                             0, edge, null, null);
                     if (profile != null) profile.mark(cmd, 2 + pass.ordinal());
                 }
                 if (pass == (predicted ? Pass.SURFACES : Pass.LIGHTING))
-                    cmd = frames.presentPrevious(cmd,stack);
+                    cmd = frame.checkpoint(cmd,stack);
                 switch (pass) {
                     case GEODESIC -> {
                         if (skybox == Skybox.END && orbitDirty) {
@@ -425,7 +420,7 @@ public final class HybridCompute implements AutoCloseable {
                             pageAngle = Float.NaN;
                             break;
                         }
-                        int glass = settings.get(ShaderOption.GLASS_TINT), water = settings.get(ShaderOption.ABSORPTION);
+                        int glass = options.glassTint(), water = options.absorption();
                         // Page keys are world anchored. Camera motion just requests
                         // new tiles. Geometry or light changes invalidate old depths.
                         if (atmosphereDirty || distantDirty || lightAngle != pageAngle || glass != pageGlass || water != pageWater)
@@ -495,26 +490,22 @@ public final class HybridCompute implements AutoCloseable {
                             kernels.run(cmd, pass, sets, cloudWidth, cloudHeight);
                     }
                     case INPUTS -> {
-                        if (frames.active()) kernels.run(cmd,pass,sets,width,height);
+                        if (inputs != null) kernels.run(cmd,pass,sets,width,height);
                     }
                     case TEMPORAL -> {
-                        if (frames.reconstructing()) frames.reconstruct(cmd,stack);
+                        if (reconstruct) frame.reconstruct(cmd,stack);
                         else kernels.run(cmd,pass,sets,width,height);
                     }
-                    case RESOLVE -> kernels.run(cmd,pass,sets,frames.outputWidth(),frames.outputHeight());
+                    case RESOLVE -> kernels.run(cmd,pass,sets,outputSize.width(),outputSize.height());
                     case GLOSS -> kernels.run(cmd, pass, sets, (width + 1) / 2, (height + 1) / 2);
                     default -> kernels.run(cmd, pass, sets, width, height);
                 }
             }
-            edge.dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                0, edge, null, null);
-            if (profile != null) profile.mark(cmd, Pass.WORLD.length + 2);
-            frames.output(cmd,stack,display);
-            VulkanCommandEncoder.memoryBarrier(cmd, stack);
+            if (profile != null) profile.mark(cmd, Pass.ORDER.length + 2);
+            frame.finish(cmd,stack,presented.image());
             if (profile != null) {
-                profile.mark(cmd, Pass.WORLD.length + 3);
-                profile.record(width, height, bytes, allocatedBytes+frames.bytes+cloudView.allocatedBytes+cloudMap.allocatedBytes
+                profile.mark(cmd, Pass.ORDER.length + 3);
+                profile.record(width, height, bytes, allocatedBytes+frame.allocatedBytes()+cloudView.allocatedBytes+cloudMap.allocatedBytes
                         +(rayScene == null ? 0 : rayScene.bytes()));
             }
             check(vkEndCommandBuffer(cmd), "hybrid commands");
@@ -525,10 +516,10 @@ public final class HybridCompute implements AutoCloseable {
         }
     }
 
-    private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
+    private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, ShaderFrame.Inputs inputs, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s,FramePipeline.BINDINGS);
+        var sets = kernels.descriptors(s,BINDINGS);
         var solidData = terrain.solidData();
         var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
@@ -549,7 +540,18 @@ public final class HybridCompute implements AutoCloseable {
         image(s,sets.get(89),mapped ? ((VulkanGpuTextureView)terrain.translucentLab()).vkImageView() : color,point);
         sets.get(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1, s)
             .buffer(((VulkanGpuBuffer) params.buffer()).vkBuffer()).offset(params.offset()).range(uniformBytes));
-        if (!frames.reconstructing()) {
+        // The built-in shader owns all descriptor numbers. The loader only
+        // exposes semantic views. Other packs may use unrelated layouts.
+        if (inputs != null) {
+            image(s,sets.get(109),inputs.hdr(),0);
+            image(s,sets.get(110),inputs.depth(),0);
+            image(s,sets.get(111),inputs.motion(),0);
+            image(s,sets.get(112),inputs.reactive(),0);
+        }
+        image(s,sets.get(113),presented.view(),0);
+        if (inputs != null && inputs.resolved()!=0) {
+            image(s,sets.get(35),inputs.resolved(),smooth);
+        } else {
             image(s, sets.get(4), history[historyIndex].view(), smooth);
             image(s, sets.get(5), history[historyIndex ^ 1].view(), VK_NULL_HANDLE);
             image(s, sets.get(35), history[historyIndex ^ 1].view(), smooth);
@@ -584,7 +586,7 @@ public final class HybridCompute implements AutoCloseable {
             .imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL).sampler(sampler));
     }
 
-    private void resize(VkCommandBuffer cmd, MemoryStack s, int w, int h) {
+    private void resize(VkCommandBuffer cmd, MemoryStack s, int w, int h, boolean reconstruct) {
         releaseImages();
         int hdr = VK_FORMAT_R16G16B16A16_SFLOAT;
         var raster = mapped ? mappedSurfaces : surfaces;
@@ -593,7 +595,9 @@ public final class HybridCompute implements AutoCloseable {
         // Each target binds its storage image at i and an optional sampled view at i+1.
         // R32_UINT permits deterministic atomic rain coverage before RESOLVE
         // packs RGBA8 for the size-compatible copy into the game target.
-        display = create(cmd, s, 6, w, h, VK_FORMAT_R32_UINT, null);
+        var display = create(cmd, s, 6, w, h, VK_FORMAT_R32_UINT, null);
+        presented = outputSize.width()==w && outputSize.height()==h ? display :
+                create(cmd,s,-1,outputSize.width(),outputSize.height(),VK_FORMAT_R32_UINT,null);
         create(cmd, s, 7, cloudWidth, cloudHeight, hdr, linear);     // volume
         create(cmd, s, 10, w, h, hdr, linear);                        // HDR composite
         create(cmd, s, 16, w, h, hdr, linear);                        // opaque radiance
@@ -635,7 +639,7 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 80, 1024, 129, hdr, linear);                   // End ray orbits
         atmosphereDirty = orbitDirty = true;
         mapFrames=0;
-        if (!frames.reconstructing()) {
+        if (!reconstruct) {
             history[0] = create(cmd, s, -1, w, h, hdr, null);
             history[1] = create(cmd, s, -1, w, h, hdr, null);
         }
@@ -672,7 +676,7 @@ public final class HybridCompute implements AutoCloseable {
             encoder.queueForDestroy(() -> t.image.destroy(device));
         }
         targets.clear();
-        display = history[0] = history[1] = null;
+        presented = history[0] = history[1] = null;
         width = height = 0;
     }
 
@@ -680,7 +684,6 @@ public final class HybridCompute implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
-        frames.close();
         if (rayScene != null) rayScene.close();
         if (profile != null) profile.close();
         cloudView.release();

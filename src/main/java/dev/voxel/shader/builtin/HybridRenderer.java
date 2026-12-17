@@ -1,19 +1,19 @@
-package dev.voxel;
+package dev.voxel.shader.builtin;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.pipeline.TextureTarget;
+import dev.voxel.Daylight;
+import dev.voxel.terrain.SceneCapture;
+
+import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.shader.spi.PackAdapter;
+import net.minecraft.client.gui.screens.Screen;
+
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.vk.HybridCompute;
 import dev.voxel.vk.DeviceProfile;
 import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import dev.voxel.terrain.ActorPass;
-import dev.voxel.terrain.ActorMotion;
-import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
-import dev.voxel.world.HeldLights;
 import dev.voxel.world.DistantTerrain;
 import dev.voxel.world.DistantWindow;
 import java.io.IOException;
@@ -35,45 +35,32 @@ import net.minecraft.world.level.dimension.DimensionType.Skybox;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
 
 import dev.voxel.vk.PipelineJob;
-import dev.voxel.shader.builtin.ShaderSettings;
-import dev.voxel.settings.VideoOption;
-import dev.voxel.settings.VideoSettings;
 import static dev.voxel.shader.builtin.ShaderOption.*;
 import static dev.voxel.KavoraVoxel.LOG;
 
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
-public final class HybridRenderer {
+public final class HybridRenderer implements PackAdapter {
     public static final HybridRenderer INSTANCE = new HybridRenderer();
-    // One sample per eighth on both axes. Alternate the two half-pixels
-    // and centre the full cycle, including the wrap from frame 7 to 0.
-    private static final float[] JITTER_X = {1/16f, -5/16f, 5/16f, -3/16f, 3/16f, -7/16f, 7/16f, -1/16f};
-    private static final float[] JITTER_Y = {-3/16f, 5/16f, 1/16f, -5/16f, 7/16f, -1/16f, -7/16f, 3/16f};
     private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32 + 32 + ShaderSettings.UNIFORM_BYTES).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
-    public final Terrain terrain = new Terrain();
-    public final HeldLights held = new HeldLights();
+    private final SceneCapture scene = SceneCapture.INSTANCE;
     private HybridCompute compute;
-    private TextureTarget opaque, neutral;
     private ClientLevel level;
     private Skybox skybox;
-    private VoxelWorld world;
     private DistantTerrain distant;
     private DistantWindow horizon;
     private boolean archiveWarning;
     private CompletableFuture<Void> archiveDrain = CompletableFuture.completedFuture(null);
     private Vec3 prevEye = Vec3.ZERO;
-    private Matrix4f projection;
-    private boolean replacedWeather;
-    private boolean active, copied, history, disabled;
+    private boolean history, disabled;
     private PipelineJob preparing;
     private int frame, width, height;
     private boolean wasImmersed;
     private int steadySky;
     private ShaderSettings frameSettings;
-    private int appliedShadow;
+    private HybridCompute.Options options;
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime;
     private double wetTime = Double.NaN;
@@ -87,30 +74,19 @@ public final class HybridRenderer {
 
     private HybridRenderer() {}
 
-    public boolean active() { return active; }
-    public VoxelWorld localWorld() { return world; }
+    @Override public Exports exports() { return Exports.TEMPORAL_HDR; }
+    @Override public void openOptions(Screen parent) { SettingsScreen.open(parent); }
+
     public boolean cloudInferenceAvailable() {
         if (compute != null) return compute.cloudInferenceAvailable();
         var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
         return profile != null && profile.clouds();
     }
-    public boolean replacesSediment() { return history && !disabled; }
-    public boolean hasKeyLight() { return skybox != Skybox.NONE; }
-    public float sunAngle() { return sunAngle; }
-    public boolean replacedWeather() { return replacedWeather; }
     public boolean horizonReady() {
+        var world = scene.localWorld();
         return (world == null || world.bricksReady()) && (horizon == null || distant.caughtUp());
     }
     public boolean capturePhaseReady() { return !history || (frame & 7) == 0; }
-    public GpuTextureView lightmap() { return neutral.getColorTextureView(); }
-
-    public GpuTextureView particleLightmap(GpuTextureView bound) {
-        // Particle groups snapshot the lightmap during feature preparation.
-        if (!active && neutral != null && bound == neutral.getColorTextureView()) {
-            return Minecraft.getInstance().gameRenderer.lightmap();
-        }
-        return bound;
-    }
 
     /** Used only by the opt-in capture client, on the render thread. */
     public void reloadShaders(Path directory, int view) throws IOException {
@@ -123,8 +99,8 @@ public final class HybridRenderer {
     /** Exact animation sample for fixed-clock reference sequences. */
     public void setCaptureOffset(float seconds) { captureOffset = seconds; }
 
-    public PipelineJob preparePipelines() {
-        if (disabled || compute != null || !VideoSettings.current().on(VideoOption.ENABLED)) return null;
+    @Override public PipelineJob preparePipelines() {
+        if (disabled || compute != null) return null;
         if (preparing == null) {
             var profile = DeviceProfile.of(RenderSystem.getDevice());
             if (profile == null) return null;
@@ -133,25 +109,29 @@ public final class HybridRenderer {
         return preparing;
     }
 
-    public void beginFrame() {
+    @Override public void beginFrame(boolean enabled) {
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
         if (levelChanged) {
             closeDistant();
-            held.begin(null);
+            scene.held.begin(null);
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
-            world = null;
+            scene.observe(null);
             level = client.level;
             wetTime = Double.NaN;
             moisture = 0;
             skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
+        if (!enabled) {
+            scene.begin(null,Vec3.ZERO,false,0);
+            history = false;
+        }
         if (disabled) return;
         // Changing the applied mode requests the meshes already resident
         // in Sodium once. No retained CPU mirror in the soft-shadow mode.
         boolean capture = skybox == Skybox.OVERWORLD && DeviceProfile.raysAvailable()
-                && VideoSettings.current().on(VideoOption.ENABLED) && ShaderSettings.saved().on(SHADOW_MODE);
+                && enabled && ShaderSettings.saved().on(SHADOW_MODE);
         if (levelChanged || capture != capturingMeshes) {
             capturingMeshes = capture;
             history = false;
@@ -163,18 +143,14 @@ public final class HybridRenderer {
         }
         ShaderSettings next = ShaderSettings.live();
         int shadow = ShaderSettings.saved().get(SHADOW_TEXELS);
-        if (next != frameSettings || appliedShadow != shadow) {
-            if (appliedShadow != shadow || next.invalidatesHistory(frameSettings)) history = false;
-            appliedShadow = shadow;
+        if (next != frameSettings || options == null || options.shadowTexels() != shadow) {
+            if (options == null || options.shadowTexels() != shadow || next.invalidatesHistory(frameSettings)) history = false;
+            options = new HybridCompute.Options(shadow,next.on(FULL_CLOUDS),next.on(CLOUDS) && next.on(CLOUD_RENDERING),
+                    next.get(GLASS_TINT),next.get(ABSORPTION));
             frameSettings = next;
         }
-        if (compute == null && level != null && VideoSettings.current().on(VideoOption.ENABLED)) {
+        if (enabled && compute == null && level != null) {
             var device = RenderSystem.getDevice();
-            if (DeviceProfile.of(device) == null) {
-                LOG.warn("Hybrid lighting needs Vulkan. Keeping the current renderer.");
-                disabled = true;
-                return;
-            }
             // Alternate entry paths and toggling the renderer in a world
             // must not turn pipeline creation into a blocking first frame.
             var job = preparePipelines();
@@ -183,8 +159,6 @@ public final class HybridRenderer {
             try {
                 compute = new HybridCompute(VoxelWorld.BYTES, DistantWindow.ENABLED, job);
                 preparing = null;
-                neutral = new TextureTarget("Neutral lightmap", 16, 16, GpuFormat.RGBA8_UNORM, null);
-                device.createCommandEncoder().clearColorTexture(neutral.getColorTexture(), new Vector4f(1));
                 LOG.info("Hybrid Vulkan lighting initialized on {}", device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {
                 LOG.error("Could not initialize hybrid lighting, keeping base rendering", e);
@@ -196,43 +170,27 @@ public final class HybridRenderer {
         if (compute != null) compute.beginFrame();
     }
 
-    public void endFrame() {
+    @Override public void endFrame() {
         if (compute != null) compute.endFrame();
     }
 
-    public RenderTarget worldTarget(RenderTarget target) {
-        return compute == null ? target : compute.frames.target(target);
+    @Override public void mark(Boundary boundary) {
+        if (compute != null) compute.mark(boundary);
     }
 
-    public RenderTarget overlayTarget() {
-        return compute == null ? null : compute.frames.overlayTarget();
-    }
-
-    public void generate() {
-        if (compute != null) compute.generate();
-    }
-
-    public com.mojang.renderpearl.api.textures.GpuTextureView present(com.mojang.renderpearl.api.textures.GpuTextureView color) {
-        return compute == null ? color : compute.present(color);
-    }
-
-    public Matrix4f prepare(GameRenderer renderer, Matrix4f matrix) {
+    @Override public boolean beginWorld(GameRenderer renderer) {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
         var target = renderer.mainRenderTarget();
-        active = compute != null && level != null && VideoSettings.current().on(VideoOption.ENABLED) && !renderer.useImprovedTransparency()
+        boolean active = compute != null && level != null && !renderer.useImprovedTransparency()
                 && (camera.fogType == FogType.NONE || camera.fogType == FogType.WATER) && !camera.isPanoramicMode
                 && !state.renderWireframeTerrain && target.hasDepth()
                 && (skybox == Skybox.OVERWORLD || (skybox == Skybox.NONE && level.dimension() == Level.NETHER)
                         || (skybox == Skybox.END && level.dimension() == Level.END));
-        copied = replacedWeather = false;
-        terrain.reset();
-        held.begin(active ? level : null);
-        ActorPass.INSTANCE.begin();
-        ActorMotion.INSTANCE.begin(active ? level : null, camera.pos);
         if (!active) {
+            scene.begin(null,camera.pos,false,0);
             history = false;
-            return matrix;
+            return false;
         }
         // Sodium suppresses the sky pass underwater. When the player
         // joins submerged, no SkyRenderer may have been created yet.
@@ -252,22 +210,8 @@ public final class HybridRenderer {
             rain = level.getRainLevel(partial);
         }
         state.cloudColor = 0;
-        int sample = frame & 7;
-        projection = matrix;
-        if (compute.frames.begin(target)) history = false;
-        boolean taa = VideoSettings.current().on(VideoOption.TAA);
-        return compute.frames.jitter(matrix,frame,taa ? JITTER_X[sample] : 0,taa ? JITTER_Y[sample] : 0);
-    }
-
-    public void copyOpaque(RenderTarget target) {
-        if (opaque == null) {
-            opaque = new TextureTarget("Opaque world", target.width, target.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-        } else if (target.width != opaque.width || target.height != opaque.height) {
-            opaque.resize(target.width, target.height);
-        }
-        opaque.copyDepthFrom(target);
-        opaque.copyColorFrom(target);
-        copied = true;
+        scene.begin(level,camera.pos,skybox != Skybox.NONE,sunAngle);
+        return true;
     }
 
     private double sunTravel(float angle) {
@@ -290,9 +234,11 @@ public final class HybridRenderer {
         return 4;
     }
 
-    public void shade(GameRenderer renderer) {
-        if (!active) return;
-        active = false;
+    @Override public void shade(GameRenderer renderer, ShaderFrame output) {
+        scene.end();
+        var world = scene.localWorld();
+        var terrain = scene.terrain;
+        var held = scene.held;
         var target = renderer.mainRenderTarget();
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
@@ -312,6 +258,7 @@ public final class HybridRenderer {
                 archiveWarning = false;
             }
             world = new VoxelWorld(distant);
+            scene.observe(world);
             history = false;
         }
         // Surface water evaporates over game time. Rain streaks, sky
@@ -322,7 +269,8 @@ public final class HybridRenderer {
         wetTime = nowSeconds;
         world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0, compute::upload);
 
-        current.set(projection).mul(camera.viewRotationMatrix);
+        if (output.resetHistory()) history = false;
+        current.set(output.projection()).mul(camera.viewRotationMatrix);
         // Use the game's effective geometry radius, independent of fog mods.
         int terrainRadius = SectionPos.sectionToBlockCoord(renderer.gameRenderState().optionsRenderState.renderDistance);
         int surfaceInstances = 0;
@@ -392,7 +340,7 @@ public final class HybridRenderer {
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
                 | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0)
                 | (surfaceInstances>0 ? 1 << 13 : 0) | (terrain.labIndex()!=null ? 1 << 14 : 0);
-        if (compute.frames.reconstructing()) flags |= 1 << 16;
+        if (output.temporal() == ShaderFrame.Temporal.LOADER) flags |= 1 << 16;
         if (mobile.hasRemaining()) flags |= 1 << 15;
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
@@ -403,7 +351,8 @@ public final class HybridRenderer {
         uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
                 .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(ActorPass.INSTANCE.sun.phaseCode());
         prevTime = seconds;
-        compute.frames.camera(uniforms,camera,projection,elapsed,valid);
+        var jitter = output.jitter();
+        uniforms.putFloat(jitter.x()).putFloat(jitter.y()).putFloat(jitter.previousX()).putFloat(jitter.previousY());
         int mask = uniforms.position();
         for (int i = 0; i < 22; i++) uniforms.putLong(0);
         if (radius > 0) {
@@ -442,19 +391,19 @@ public final class HybridRenderer {
                 .putFloat((float)Math.IEEEremainder(-.737368878*u-.675490294*v, 1))
                 .putFloat((float)Math.IEEEremainder(.675490294*u-.737368878*v, 1));
         world.writeEditMask(uniforms);
-        frameSettings.write(uniforms,compute.frames.reconstructing() || VideoSettings.current().on(VideoOption.TAA));
+        frameSettings.write(uniforms,output.temporal() != ShaderFrame.Temporal.OFF);
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;
-        history = compute.render(target, uniforms, mobile, copied ? opaque.getDepthTextureView() : null,
-                copied ? opaque.getColorTextureView() : null, terrain,
+        history = compute.render(output, options, valid, elapsed, target, uniforms, mobile, scene.opaqueDepth(),
+                scene.opaqueColor(), terrain,
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
                 ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride,
                 (float)Math.atan2(light.lightX(), light.lightY()), light.y(), particleRadius, surfaceInstances);
         if (history) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
         if (history && immersed) state.playerRenderState.waterOverlay = null;
-        replacedWeather = history && replace;
-        if (!history) world = null;
+        scene.replaceParticles(history && replace, history);
+        if (!history) scene.observe(null);
         previous.set(current);
         prevEye = eye;
         prevSun = a;
@@ -489,21 +438,14 @@ public final class HybridRenderer {
         }
     }
 
-    public void close() {
+    @Override public void close() {
         if (preparing != null) preparing.close();
         preparing = null;
         closeDistant();
         if (compute != null) compute.close();
-        ActorMotion.INSTANCE.begin(null, Vec3.ZERO);
-        held.begin(null);
-        ActorPass.INSTANCE.reset();
-        terrain.close();
-        if (opaque != null) opaque.destroyBuffers();
-        if (neutral != null) neutral.destroyBuffers();
+        scene.close();
         compute = null;
-        opaque = neutral = null;
-        replacedWeather = active = history = false;
-        world = null;
+        history = false;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
         level = null;
         if (!archiveDrain.isDone()) {

@@ -2,7 +2,7 @@ package dev.voxel.mixin;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanTransientMemory;
-import dev.voxel.vk.FramePresenter;
+import dev.voxel.frame.FramePresenter;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.spongepowered.asm.mixin.Mixin;

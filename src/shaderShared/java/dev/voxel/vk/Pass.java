@@ -14,7 +14,6 @@ enum Pass {
 
     static final int DISK_TILE = 64;
     static final Pass[] ORDER = values();
-    static final Pass[] WORLD = java.util.Arrays.copyOf(ORDER,RESOLVE.ordinal()+1);
     final String name = name().toLowerCase(Locale.ROOT);
 
     boolean rayPass() {

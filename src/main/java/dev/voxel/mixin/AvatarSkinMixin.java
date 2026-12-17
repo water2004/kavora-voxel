@@ -1,7 +1,7 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.ActorPass;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -19,7 +19,7 @@ abstract class AvatarSkinMixin {
     private RenderType voxel$skin(RenderType type, LivingEntityRenderState state, boolean visible,
                                   boolean forced, boolean glowing) {
         if (visible && !forced && state instanceof AvatarRenderState avatar && type != null
-                && type.pipeline() == RenderPipelines.ENTITY_TRANSLUCENT && HybridRenderer.INSTANCE.active())
+                && type.pipeline() == RenderPipelines.ENTITY_TRANSLUCENT && SceneCapture.INSTANCE.active())
             return ActorPass.INSTANCE.skin(avatar.skin.body().texturePath());
         return type;
     }

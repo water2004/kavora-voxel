@@ -36,6 +36,7 @@ public final class DeviceProfile {
                     new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery")));
 
     final VulkanDevice backend;
+    public VulkanDevice backend() { return backend; }
     record RayLimits(int scratchAlignment, long instances, long primitives) {}
     final long storageRange, storageAlignment, allocationLimit;
     final RayLimits rayLimits;

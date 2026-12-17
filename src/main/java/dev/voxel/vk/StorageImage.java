@@ -6,13 +6,13 @@ import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
-import static dev.voxel.vk.ComputeKernels.check;
+import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** RenderPearl has no storage image usage, so use its VMA allocator directly. */
-record StorageImage(long image, long view, long allocation, long allocatedBytes) {
-    static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
+public record StorageImage(long image, long view, long allocation, long allocatedBytes) {
+    public static StorageImage create(VulkanDevice device, int width, int height, int depth, int format) {
         return create(device,width,height,depth,format,VK_IMAGE_USAGE_STORAGE_BIT |
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,1,1);
     }
@@ -55,7 +55,7 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
         }
     }
 
-    void initialize(VkCommandBuffer cmd, MemoryStack s, boolean clear) {
+    public void initialize(VkCommandBuffer cmd, MemoryStack s, boolean clear) {
         initialize(cmd,s,clear,VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
@@ -72,7 +72,7 @@ record StorageImage(long image, long view, long allocation, long allocatedBytes)
         }
     }
 
-    void destroy(VulkanDevice device) {
+    public void destroy(VulkanDevice device) {
         vkDestroyImageView(device.vkDevice(), view, null);
         vmaDestroyImage(device.vma(), image, allocation);
     }

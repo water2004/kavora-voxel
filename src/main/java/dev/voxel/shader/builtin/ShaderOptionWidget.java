@@ -42,7 +42,7 @@ final class ShaderOptionWidget extends AbstractWidget {
     void refresh(ShaderSettings draft) {
         active = option.available(draft);
         number = draft.get(option);
-        if ((option==ShaderOption.CLOUD_RENDERING && !dev.voxel.HybridRenderer.INSTANCE.cloudInferenceAvailable()) ||
+        if ((option==ShaderOption.CLOUD_RENDERING && !HybridRenderer.INSTANCE.cloudInferenceAvailable()) ||
                 (option==ShaderOption.SHADOW_MODE && !dev.voxel.vk.DeviceProfile.raysAvailable())) {
             active=false;
             number=0;

@@ -1,6 +1,6 @@
 package dev.voxel.mixin;
 
-import dev.voxel.HybridRenderer;
+import dev.voxel.terrain.SceneCapture;
 import dev.voxel.vk.RayMeshes;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -27,7 +27,7 @@ abstract class SectionUploadMixin {
     @Inject(method = "uploadResults(Ljava/util/Collection;Lnet/caffeinemc/mods/sodium/client/render/chunk/UniformBufferManager;)V",
             at = @At("HEAD"))
     private void voxel$upload(Collection<BuilderTaskOutput> results, UniformBufferManager uniforms, CallbackInfo ci) {
-        var world = HybridRenderer.INSTANCE.localWorld();
+        var world = SceneCapture.INSTANCE.localWorld();
         for (var result : results) {
             if (!(result instanceof ChunkBuildOutput mesh)) continue;
             var section = mesh.section;
@@ -46,7 +46,7 @@ abstract class SectionMeshMixin {
     // edit with a pending mesh when its previous geometry can still draw.
     @Inject(method = "finalizeRenderLists", at = @At("RETURN"))
     private void voxel$visibility(Camera camera, Viewport viewport, FogParameters fog, boolean immediate, CallbackInfo ci) {
-        var world = HybridRenderer.INSTANCE.localWorld();
+        var world = SceneCapture.INSTANCE.localWorld();
         if (world == null || !world.awaitingMeshes()) return;
         world.releaseHidden(pos -> {
             var section = getRenderSection(pos.x(), pos.y(), pos.z());
