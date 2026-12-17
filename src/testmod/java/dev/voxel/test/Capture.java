@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.voxel.settings.CloudComparison;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.core.Direction;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.GameType;
@@ -347,7 +348,7 @@ public final class Capture {
         int duration = switch (scene) {
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
-            case DIVE, PASSAGE, SWITCH -> 180;
+            case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
             case DAWN_SCAN, DUSK_SCAN -> 240;
             case STARCLOCK -> 120;
             case TRANSIT -> 480;
@@ -376,7 +377,17 @@ public final class Capture {
                 var move = scene.sweep;
                 mc.player.snapTo(scene.x + move.dx()*t, scene.y + move.dy()*t, scene.z + move.dz()*t,
                         scene.yaw + move.yaw()*t, scene.pitch + move.pitch()*t);
+            } else if (scene == Scene.TORCH_BREAK) {
+                // Exercise client prediction as well as SWITCH's server packets.
+                if (motion == 35 || motion == 105) Scene.animateTorches(mc.level);
+                if (motion == 40 || motion == 110) {
+                    var pos = Scene.torch(motion == 110);
+                    if (mc.level.getBlockState(pos).isAir() || !mc.gameMode.startDestroyBlock(pos, Direction.NORTH)
+                            || !mc.level.getBlockState(pos).isAir()) throw new IllegalStateException("Failed to break " + pos);
+                    LOG.info("Predicted torch break at {} before frame {}", pos, motion);
+                }
             } else if (scene == Scene.SWITCH) {
+                if (motion == 95) Scene.animateTorches(mc.level);
                 if (motion == 20 || motion == 100) {
                     var server = mc.getSingleplayerServer();
                     boolean light = motion == 20;

@@ -77,6 +77,7 @@ enum Scene {
     EDIT(18000),
     PASSAGE(-334, 74.6, -456, 0, 6, 2100),
     SWITCH(18000),
+    TORCH_BREAK(-331.5, 74, -462.5, 0, 0, 18000),
     UNDERWATER(6, 56, -76, -78, -9, 6000),
     NETHER(0, 65, 0, 30, 5, 6000),
     END(52, 87, 22, 111, 6, 6000),
@@ -386,10 +387,11 @@ enum Scene {
         server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
-        player.setGameMode(GameType.SPECTATOR);
+        player.setGameMode(this == TORCH_BREAK ? GameType.CREATIVE : GameType.SPECTATOR);
         player.teleportTo(server.getLevel(dimension()), target.x, target.y, target.z, Set.of(), yaw, pitch, true);
         switch (this) {
-            case WINDOW, DARK, TORCH, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, this == TORCH);
+            case WINDOW, DARK, REMOVED, EDIT, PASSAGE, SWITCH -> lodge(level, false);
+            case TORCH, TORCH_BREAK -> lodge(level, true);
             case CAVE -> {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
@@ -473,9 +475,23 @@ enum Scene {
     }
 
     // Broad windows, a single-block dividing wall and two colored light sources.
+    private static final BlockPos LODGE = new BlockPos(-332, 73, -466);
+
+    static BlockPos torch(boolean soul) {
+        return LODGE.offset(soul ? 3 : -3, 2, 7);
+    }
+
+    // Force the normal torch animation just before removal so a test run
+    // cannot pass by chance when no live flame was randomly selected.
+    static void animateTorches(Level level) {
+        for (var pos : new BlockPos[]{torch(false), torch(true)}) {
+            var state = level.getBlockState(pos);
+            state.getBlock().animateTick(state, level, pos, level.getRandom());
+        }
+    }
+
     // The room remains identical between DARK, TORCH and REMOVED.
     static void lodge(ServerLevel level, boolean light) {
-        var corner = new BlockPos(-332, 73, -466);
         for (int z = 0; z <= 11; z++) {
             for (int x = -6; x <= 6; x++) {
                 for (int y = -3; y <= 6; y++) {
@@ -495,7 +511,7 @@ enum Scene {
                     else if (ax == 3 && z == 7 && y == 1) b = POLISHED_ANDESITE;
                     else if (x == -4 && z == 7 && y <= 4) b = STONE_BRICKS;
                     else if (ax == 3 && z == 7 && y == 2 && light) b = x < 0 ? Blocks.TORCH : SOUL_TORCH;
-                    set(level, corner.offset(x, y, z), b);
+                    set(level, LODGE.offset(x, y, z), b);
                 }
             }
         }
