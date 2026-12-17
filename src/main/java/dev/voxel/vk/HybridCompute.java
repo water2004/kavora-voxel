@@ -43,7 +43,7 @@ public final class HybridCompute implements AutoCloseable {
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     // Directional transmission, three pairs of diffuse hemispheres and an unfiltered working copy.
-    private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 6 * 8);
+    private static final long FIELD_BYTES = 64 * 40 * 64 * (8 + 7 * 8);
     // Directional sweep. The 128 × 64 m cross-section projects to at most 144 m.
     private int shadowTexels, cloudWidth, cloudHeight;
     private CloudFields cloudFields;
@@ -61,6 +61,8 @@ public final class HybridCompute implements AutoCloseable {
     private VulkanGpuSampler nearest, linear, periodic, mipmapped, longitude;
     private TextureAsset galaxy, stars, shadowNoise;
     private long worldBuffer, worldAllocation, allocatedBytes;
+    private static final int HELD_BINDING = 108;
+    private long heldBuffer, heldAllocation, heldCapacity;
     private int width, height, historyIndex;
     private StorageImage display;
     private GpuProfile profile;
@@ -244,6 +246,41 @@ public final class HybridCompute implements AutoCloseable {
         return bytes;
     }
 
+    // TransientMemory supports transfer sources but not storage descriptors.
+    // Grow only on demand and retire replaced buffers on the device timeline.
+    private void releaseHeld() {
+        long buffer = heldBuffer, allocation = heldAllocation;
+        if (buffer != 0) encoder.queueForDestroy(() -> vmaDestroyBuffer(device.vma(), buffer, allocation));
+        allocatedBytes -= heldCapacity;
+        heldBuffer = heldAllocation = heldCapacity = 0;
+    }
+
+    private void uploadHeld(VkCommandBuffer cmd, MemoryStack s, VkWriteDescriptorSet set, ByteBuffer data) {
+        int bytes = data.remaining();
+        if (bytes > heldCapacity) {
+            long size = Math.max(bytes, heldCapacity * 2);
+            releaseHeld();
+            var info = VkBufferCreateInfo.calloc(s).sType$Default().size(size)
+                    .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            var alloc = VmaAllocationCreateInfo.calloc(s).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+            var id = s.mallocLong(1);
+            var allocation = s.mallocPointer(1);
+            check(vmaCreateBuffer(device.vma(), info, alloc, id, allocation, null), "held lights");
+            heldBuffer = id.get(0);
+            heldAllocation = allocation.get(0);
+            heldCapacity = size;
+            allocatedBytes += heldCapacity;
+        }
+        if (bytes > 0) {
+            var src = encoder.transientMemory().uploadStaging(data, 4, GpuBuffer.USAGE_COPY_SRC);
+            var copy = VkBufferCopy.calloc(1, s).srcOffset(src.offset()).size(bytes);
+            vkCmdCopyBuffer(cmd, ((VulkanGpuBuffer)src.buffer()).vkBuffer(), heldBuffer, copy);
+        }
+        // No reads in empty frames. Supply a valid descriptor without an allocation.
+        set.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(VkDescriptorBufferInfo.calloc(1,s)
+                .buffer(bytes > 0 ? heldBuffer : worldBuffer).range(bytes > 0 ? bytes : 4));
+    }
+
     public boolean cloudInferenceAvailable() {
         return cloudView.available() && cloudMap.available();
     }
@@ -253,7 +290,7 @@ public final class HybridCompute implements AutoCloseable {
                 vk.vkDevice().getCapabilities().VK_KHR_cooperative_matrix;
     }
 
-    public boolean render(RenderTarget target, ByteBuffer uniforms, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
+    public boolean render(RenderTarget target, ByteBuffer uniforms, ByteBuffer mobile, GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                           Terrain terrain, GpuTextureView blockAtlas, GpuTextureView actorSun,
                           Skybox skybox, boolean bricksChanged, int skyStride, float lightAngle, float sunY, int particleRadius, int instances) {
         if (closed || target.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
@@ -298,6 +335,8 @@ public final class HybridCompute implements AutoCloseable {
             long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
             var params = encoder.transientMemory().uploadStaging(uniforms, alignment, GpuBuffer.USAGE_UNIFORM);
             var sets = bindings(stack, target, opaqueDepth, opaqueColor, terrain, blockAtlas, actorSun, params, uniforms.remaining());
+            bytes += mobile.remaining();
+            uploadHeld(cmd, stack, sets.get(HELD_BINDING), mobile);
             var edge = VkMemoryBarrier.calloc(1, stack).sType$Default();
             if (predicted) {
                 cloudView.clearVisibility(cmd);
@@ -492,7 +531,7 @@ public final class HybridCompute implements AutoCloseable {
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s, RenderTarget target, GpuTextureView opaqueDepth,
                       GpuTextureView opaqueColor, Terrain terrain,
                       GpuTextureView blockAtlas, GpuTextureView actorSun, GpuBufferSlice params, int uniformBytes) {
-        var sets = kernels.descriptors(s,Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING) + 1);
+        var sets = kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);
         var solidData = terrain.solidData();
         var translucentData = terrain.translucentData();
         long point = nearest.vkSampler();
@@ -658,6 +697,7 @@ public final class HybridCompute implements AutoCloseable {
         encoder.queueForDestroy(kernels::destroy);
         if (surfaces!=null) encoder.queueForDestroy(surfaces::destroy);
         if (mappedSurfaces!=null) encoder.queueForDestroy(mappedSurfaces::destroy);
+        releaseHeld();
         if (worldBuffer != 0) encoder.queueForDestroy(() -> vmaDestroyBuffer(device.vma(), worldBuffer, worldAllocation));
     }
 }

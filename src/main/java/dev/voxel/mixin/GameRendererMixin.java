@@ -1,7 +1,12 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.voxel.terrain.ActorPass;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import dev.voxel.HybridRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.fog.FogData;
@@ -41,6 +46,12 @@ abstract class GameRendererMixin {
             target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
     private void voxel$shade(CallbackInfo ci) {
         HybridRenderer.INSTANCE.shade((GameRenderer)(Object)this);
+    }
+
+    @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;renderAllFeatures(Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"))
+    private void voxel$hands(RenderPass pass, FeatureRenderDispatcher.PreparedFrame frame, Operation<Void> draw) {
+        ActorPass.INSTANCE.hands.draw(pass, () -> draw.call(pass, frame));
     }
 
     @Inject(method = "close", at = @At("HEAD"))

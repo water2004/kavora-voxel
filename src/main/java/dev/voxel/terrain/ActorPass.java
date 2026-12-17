@@ -32,7 +32,7 @@ import net.minecraft.resources.Identifier;
 /** Render thread only. Scope to the level's solid feature pass after terrain capture. */
 public final class ActorPass {
     public static final ActorPass INSTANCE = new ActorPass();
-    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("kavora-voxel", "actor");
+    static final Identifier SOURCE = Identifier.fromNamespaceAndPath("kavora-voxel", "actor");
     private static final VertexFormat VELOCITY = VertexFormat.builder(0).addAttribute("ObjectDelta", GpuFormat.RGBA16_FLOAT).build();
     private record Variant(RenderPipeline color, RenderPipeline data, RenderPipeline movingData) {}
     private record Replay(PreparedRenderType type, ExecuteInfo info, GpuBufferSlice stream) {}
@@ -42,6 +42,7 @@ public final class ActorPass {
     private final Set<GpuTextureView> skins = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private final ArrayList<Replay> layers = new ArrayList<>();
     private final ArrayList<Replay> replay = new ArrayList<>();
+    public final HandPass hands = new HandPass();
     public final ActorSun sun = new ActorSun();
     private RenderPass recording;
 
@@ -49,6 +50,7 @@ public final class ActorPass {
 
     public void begin() {
         skins.clear();
+        hands.begin();
         sun.begin();
     }
 
@@ -146,7 +148,8 @@ public final class ActorPass {
     }
 
     public PreparedRenderType capture(PreparedRenderType type, ExecuteInfo info, RenderPass pass) {
-        if (recording != pass || !eligible(type.pipeline()) || type.scissorState().enabled()) return type;
+        if (recording != pass) return hands.apply(type, pass);
+        if (!eligible(type.pipeline()) || type.scissorState().enabled()) return type;
         var lab=dev.voxel.HybridRenderer.INSTANCE.terrain.actorMaterial(type);
         Variant pair;
         if (isSkin(type)) {
@@ -192,6 +195,7 @@ public final class ActorPass {
         layerPipelines.clear();
         skins.clear();
         layers.clear();
+        hands.reset();
         sun.close();
     }
 }

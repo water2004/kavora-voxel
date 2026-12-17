@@ -8,6 +8,9 @@ layout(std430,binding=13) buffer LightGrid {
     // bytes of X+, X- and Y+ to the current frame's local shadow masks.
     uvec2 lobes[491520];
     uvec2 draft[491520];
+    // Primary lighting evaluates mobile emitters exactly, even in crowded
+    // tiles. Retain the stationary estimate for that path only.
+    uvec2 stationaryCells[163840];
 };
 const ivec3 gridSize = ivec3(64,40,64);
 ivec3 gridBase() { return ivec3(floor(eye))-gridSize/2; }
@@ -23,10 +26,12 @@ bool inGrid(ivec3 q) { return all(lessThan(uvec3(q),uvec3(gridSize))); }
 
 // All stages touching the world-indexed draft must agree on the
 // update phase, including edits and newly exposed cells on a scroll.
+#include "mobile.glsl"
 bool refreshProbe(ivec3 cell) {
     ivec3 old = cell-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
     int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
-    return eyeHistory.w<=0. || !inGrid(old) || phase==(originFrame.w&3);
+    return eyeHistory.w<=0. || !inGrid(old) || phase==(originFrame.w&3)
+        || movingChange(vec3(cell)+.5)>.5;
 }
 
 // One byte per class covers the first eight exact, area-lit emitters.
@@ -92,11 +97,11 @@ vec3 lampMoment(uvec2 probe) {
 // The grid stores the mean over 4 pi. Reconstruct the cosine response
 // as a blend between isotropic illumination and one dominant direction.
 // This preserves unit mean over all normals, including opposed emitters.
-vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n) {
+vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n,bool stationary) {
     ivec3 q = cell-gridBase();
     vec3 distant = spreadLamps(data);
     if (!inGrid(q)) return distant;
-    uvec2 entry = directCells[gridIndex(q)];
+    uvec2 entry = stationary && hasMovingLights ? stationaryCells[gridIndex(q)] : directCells[gridIndex(q)];
     vec3 moment = lampMoment(entry);
     float w = length(moment);
     float gain = 1.-min(w,1.)+4.*max(0.,dot(moment,n))/max(1.,w);

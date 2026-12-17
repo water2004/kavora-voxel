@@ -1,0 +1,7 @@
+{
+  "minecraft:lava_bucket": { "color": "#ff4208", "level": 15, "radius": 0.13 },
+  "minecraft:glow_berries": { "color": "#ff9f35", "level": 8 },
+  "minecraft:blaze_rod": { "color": "#ff870e", "level": 10 },
+  "minecraft:glowstone_dust": { "color": "#ffad57", "level": 8 },
+  "minecraft:glow_ink_sac": { "color": "#32debd", "level": 8 }
+}

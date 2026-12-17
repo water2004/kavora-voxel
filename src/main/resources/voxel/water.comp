@@ -212,7 +212,13 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     float ratio = below ? dist/(dist+distanceInWater) : airRatio;
     parallax = (below!=inside ? 1. : 0.)+.99*ratio;
     if (geometry.y<.92) parallax = 2.;
-    return airSide+bed;
+    vec3 glint=vec3(0.),unused=vec3(0.);
+    if (hasMovingLights && local>0.) {
+        float width=max(.001,sigma*sigma);
+        Highlight h=Highlight(n,-ray,vec3(.0204),width*width);
+        movingLight(q+.012*face,face,false,h,glint,unused);
+    }
+    return airSide+bed+local*lightingScale.z*glint;
 }
 
 // For a flat source up to one near-plane span from the eye, the

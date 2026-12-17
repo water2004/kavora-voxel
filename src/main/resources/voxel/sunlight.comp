@@ -37,5 +37,12 @@ void main() {
             }
         }
     }
+    if (hasMovingLights) {
+        stationaryCells[gridIndex(q)] = packDirect(trans,local,first);
+        if (kind(data)!=0u && kind(data)!=2u) {
+            vec3 unused=vec3(0.);
+            local+=movingLight(vec3(cell)+.5,vec3(0.),true,diffuseOnly(),unused,first);
+        }
+    }
     directCells[gridIndex(q)] = packDirect(trans,local,first);
 }

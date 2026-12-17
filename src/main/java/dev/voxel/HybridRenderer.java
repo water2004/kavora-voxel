@@ -12,6 +12,7 @@ import dev.voxel.terrain.ActorPass;
 import dev.voxel.terrain.ActorMotion;
 import dev.voxel.terrain.Terrain;
 import dev.voxel.world.VoxelWorld;
+import dev.voxel.world.HeldLights;
 import dev.voxel.world.DistantTerrain;
 import dev.voxel.world.DistantWindow;
 import java.io.IOException;
@@ -50,6 +51,7 @@ public final class HybridRenderer {
     private final ByteBuffer uniforms = ByteBuffer.allocateDirect(336 + 176 + 16 + 32 + 32 + Settings.UNIFORM_BYTES).order(ByteOrder.nativeOrder());
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
     public final Terrain terrain = new Terrain();
+    public final HeldLights held = new HeldLights();
     private HybridCompute compute;
     private TextureTarget opaque, neutral;
     private ClientLevel level;
@@ -131,6 +133,7 @@ public final class HybridRenderer {
         boolean levelChanged = level != client.level;
         if (levelChanged) {
             closeDistant();
+            held.begin(null);
             if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);
             world = null;
             level = client.level;
@@ -202,6 +205,7 @@ public final class HybridRenderer {
                         || (skybox == Skybox.END && level.dimension() == Level.END));
         copied = replacedWeather = false;
         terrain.reset();
+        held.begin(active ? level : null);
         ActorPass.INSTANCE.begin();
         ActorMotion.INSTANCE.begin(active ? level : null, camera.pos);
         if (!active) {
@@ -314,6 +318,7 @@ public final class HybridRenderer {
             }
         }
 
+        var mobile = world.collectLights(held, renderer);
         world.uploadPalette(compute::upload);
         compute.endWorldUpdate(distant == null ? 0 : distant.pendingChunks());
 
@@ -365,6 +370,7 @@ public final class HybridRenderer {
         int flags = (terrain.captured() ? 1 : 0) | (skyStride << 1) | (radius << 4) | (splashes << 8)
                 | (immersed ? 1 << 10 : 0) | (skybox == Skybox.NONE ? 1 << 11 : 0) | (skybox == Skybox.END ? 1 << 12 : 0)
                 | (surfaceInstances>0 ? 1 << 13 : 0) | (terrain.labIndex()!=null ? 1 << 14 : 0);
+        if (mobile.hasRemaining()) flags |= 1 << 15;
         uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
         long now = System.nanoTime();
         float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
@@ -420,11 +426,12 @@ public final class HybridRenderer {
         uniforms.flip();
         // Rain and suspended sediment share a screen-space particle buffer.
         int particleRadius = immersed && splashes > 0 ? Math.max(8, radius) : radius;
-        history = compute.render(target, uniforms, copied ? opaque.getDepthTextureView() : null,
+        history = compute.render(target, uniforms, mobile, copied ? opaque.getDepthTextureView() : null,
                 copied ? opaque.getColorTextureView() : null, terrain,
                 Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(),
                 ActorPass.INSTANCE.sun.depth(), skybox, world.bricksChanged(), skyStride,
                 (float)Math.atan2(light.lightX(), light.lightY()), light.y(), particleRadius, surfaceInstances);
+        if (history) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
         if (history && immersed) state.playerRenderState.waterOverlay = null;
         replacedWeather = history && replace;
         if (!history) world = null;
@@ -468,6 +475,7 @@ public final class HybridRenderer {
         closeDistant();
         if (compute != null) compute.close();
         ActorMotion.INSTANCE.begin(null, Vec3.ZERO);
+        held.begin(null);
         ActorPass.INSTANCE.reset();
         terrain.close();
         if (opaque != null) opaque.destroyBuffers();

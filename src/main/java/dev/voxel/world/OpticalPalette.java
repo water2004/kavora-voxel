@@ -66,6 +66,10 @@ final class OpticalPalette {
         uploaded = count;
     }
 
+    int color(int material) {
+        return data.getInt((material & 0x7fff) * STRIDE) & 0xffffff;
+    }
+
     int emission(int material, BlockState state) {
         int slot = material & 0x7fff;
         return slot==0 ? state.getLightEmission() : data.getInt(slot*STRIDE+8)>>>28;

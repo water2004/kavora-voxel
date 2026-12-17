@@ -14,7 +14,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
     if (!hasSpec(lab) && (hit.data.x&0x8000u)!=0u) return transmission(hit)*molten(albedo*albedo);
     vec3 bounce;
     float ao;
-    vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao);
+    vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao,false);
     Highlight h=Highlight(lab.normal,-dir,vec3(0.),0.);
     Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao*lab.ao,1.,
             !hasSpec(lab) && (thin || kind(hit.data)==4u),labScatter(lab),true,h);

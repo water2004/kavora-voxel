@@ -35,7 +35,8 @@ vec4 sampleSun(ivec2 pixel,vec3 p,vec3 L,out float variance) {
         float radius=SUN_RADIUS*sqrt(fract(shift.y+float(i)/float(pairs)));
         vec3 d=(cos(angle)*lateral+vec3(0.,0.,sin(angle)))*radius;
         for (int side=0;side<2;side++) {
-            vec4 ray=traceDiskRay(p,normalize(L+(side==0 ? d : -d)));
+            vec4 ray=traceShadowSegment(p,normalize(L+(side==0 ? d : -d)),
+                    length(p+vec3(originFrame.xyz-rays.anchor.xyz))+rays.extent.x);
             sum+=ray.rgb;
             square+=ray.rgb*ray.rgb;
             float w=1.-luminance(ray.rgb);

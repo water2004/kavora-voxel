@@ -1,5 +1,6 @@
 #include "emission.glsl"
 #include "finish.glsl"
+#include "mobile_light.glsl"
 // Resolve isolated emitters against the surface, moderate groups in
 // the shared grid, and unbounded aggregates through LocalLight.
 float crowdCoverage(int tile,vec3 p,int budget) {

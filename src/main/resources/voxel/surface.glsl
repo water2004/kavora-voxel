@@ -8,7 +8,7 @@
 // Resolve irradiance on the receiving side of the surface. Cells touching
 // the receiver have a finite footprint. Missing solid-angle support at a
 // corner contributes local occlusion independently of the normalized light.
-vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
+vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao,bool stationary) {
     bounce = vec3(0.);
     vec3 f = fract(p-.5);
     ivec3 base = ivec3(floor(p-.5));
@@ -21,7 +21,7 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
         if (k<.0005) continue;
         uvec2 c = voxel(base+delta);
         if (kind(c)==2u || kind(c)==0u) continue;
-        light += vec4(lampIrradiance(base+delta,c,n),skyAccess(c))*k;
+        light += vec4(lampIrradiance(base+delta,c,n,stationary),skyAccess(c))*k;
         sum += k;
         bounce += irradianceAt(base+delta,n,skyAccess(c))*k;
     }

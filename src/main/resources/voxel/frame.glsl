@@ -71,6 +71,7 @@ layout(binding=27) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
+#define hasMovingLights ((sizeFlags.z & 32768) != 0)
 #define hasMaterials ((sizeFlags.z & 1) != 0)
 #define weatherRadius ((sizeFlags.z >> 4)&15)
 #define splashLevel ((sizeFlags.z >> 8)&3)

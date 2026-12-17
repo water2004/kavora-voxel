@@ -41,8 +41,9 @@ enum Pass {
     }
 
     String load(Path directory) throws IOException {
-        StringBuilder out = new StringBuilder(header(this==RAY_VISIBILITY));
-        if(this==RAY_VISIBILITY) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n");
+        boolean query = this == RAY_VISIBILITY || this == RAY_LIGHTING;
+        StringBuilder out = new StringBuilder(header(query));
+        if(query) out.append("#extension GL_EXT_ray_query : require\n#extension GL_EXT_buffer_reference2 : require\n");
         if(this==RAY_LIGHTING) out.append("#define RAY_SHADOWS\n");
         if(this==CLOUD_COMPOSE || this==MAP_COMPOSE) out.append("#define CLOUD_PREDICTION\n");
         if(this==MAP_FEATURES || this==MAP_COMPOSE) out.append("#define CLOUD_MAP\n");

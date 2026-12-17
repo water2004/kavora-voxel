@@ -32,6 +32,7 @@ vec3 historyCubic(vec2 uv) {
 }
 
 #include "edited.glsl"
+#include "mobile.glsl"
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -122,6 +123,8 @@ void main() {
             if ((!sky && editedSection(receiver)) || (!wasSky && editedSection(prior))) keep=0.;
             localEdit=(!sky && inLocalVolume(receiver)) || (!wasSky && inLocalVolume(prior));
         }
+        float response=sky ? 0. : movingChange(eye+pos);
+        keep*=1.-response;
         if (actor!=wasActor) keep = 0.;
         else if (actor) keep *= (tracked ? .94 : .24)*(1.-smoothstep(.025,.12,depthError));
 
@@ -132,6 +135,7 @@ void main() {
         bool geometry = !actor && !wasActor && !liquid && (!pureSky || !wasSky);
         if (localEdit) geometry=false;
         float support = geometry ? (1.-separated)/(1.+.5*velocity) : 0.;
+        support*=1.-response;
         bounded = mix(bounded,prev,support);
         float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
         keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);

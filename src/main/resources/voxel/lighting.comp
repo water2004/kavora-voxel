@@ -45,7 +45,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     float ao = vertexAo;
     if (proximity>0.) {
         float contacts;
-        vec4 light = sampleLight(p+n*.499,n,indirect,contacts);
+        vec4 light = sampleLight(p+n*.499,n,indirect,contacts,true);
         incident = vec4(light.rgb,mix(fallback.a,light.a,proximity));
         ao = mix(vertexAo,contacts*mix(1.,vertexAo,.42),proximity);
     }
@@ -64,6 +64,8 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec3 localSpec = vec3(0.);
     if (proximity>0.) {
         vec3 fine = localRadiance(p,n,incident.rgb,h,localSpec);
+        vec3 unused=vec3(0.);
+        fine+=movingLight(p+.026*n,n,false,h,localSpec,unused);
         incident.rgb = mix(fallback.rgb,fine,proximity);
         localSpec *= proximity;
     }

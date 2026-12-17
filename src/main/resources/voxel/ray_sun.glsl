@@ -54,11 +54,11 @@ vec2 shadowUV(uint raw) {
 // RGB is direct transmittance, W is the blocker range in metres.
 // Traversal order is unspecified. Take the closest committed opaque hit
 // or, on a transmitted path, the first attenuating layer along the ray.
-vec4 traceDiskRay(vec3 p, vec3 L) {
+vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
     vec3 origin=p+vec3(originFrame.xyz-rays.anchor.xyz);
     rayQueryEXT query;
     rayQueryInitializeEXT(query,casters,gl_RayFlagsNoneEXT,255u,
-                          origin,0.,L,length(origin)+rays.extent.x);
+                          origin,0.,L,distanceLimit);
     vec3 tr=vec3(1.);
     float layer=1e30;
     while (rayQueryProceedEXT(query)) {

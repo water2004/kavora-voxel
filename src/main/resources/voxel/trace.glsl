@@ -89,14 +89,14 @@ int flatLayers(ivec3 p) { return brickInfo(p)&~8; }
 
 // Retain the integer cell on request. Near a grazing edge the rounded
 // intersection point can already belong to the subsequent cell.
-Hit traceTo(vec3 origin,vec3 d,int limit,bool visibility,ivec3 target,out ivec3 hitCell) {
+Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec3 hitCell) {
     hitCell = ivec3(-1);
     Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,vec3(0.),0.);
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
     ivec3 edge = max(s,ivec3(0));
-    for (int i=0;i<limit*2+3;i++) {
+    for (int i=0;i<int(ceil(limit))*2+3;i++) {
         if (h.t>=float(limit)) break;
         precise vec3 tMax = (vec3(p+edge)-origin)*inv;
         if (target.x>=0 && all(equal(p,target))) break;

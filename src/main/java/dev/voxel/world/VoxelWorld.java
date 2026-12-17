@@ -104,6 +104,10 @@ public final class VoxelWorld {
         return optics.palette.models == Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     }
 
+    public ByteBuffer collectLights(HeldLights lights, net.minecraft.client.renderer.GameRenderer renderer) {
+        return lights.collect(renderer, this, optics);
+    }
+
     BlockOptics distantOptics() { return optics; }
 
     /** Both resident voxels and observed terrain can append model entries. */
