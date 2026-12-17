@@ -1,5 +1,6 @@
 {
-  "api": 3,
+  "api": 4,
+  "sections": {"x":6,"y":5,"z":6},
   "id": "lamplight",
   "name": "Lamplight",
   "blockMaterials": "materials.json",

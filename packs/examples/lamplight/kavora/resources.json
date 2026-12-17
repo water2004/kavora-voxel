@@ -1,5 +1,12 @@
 {
-  "inputs":{"color":0,"depth":1,"camera":2,"voxels":3,"blockModels":4,"voxelIndex":5},
+  "imports": {
+    "color": {"source":"view.color","binding":0},
+    "depth": {"source":"view.depth","binding":1},
+    "camera": {"source":"frame.camera","binding":2},
+    "cells": {"source":"world.cells","binding":3},
+    "models": {"source":"world.models","binding":4},
+    "index": {"source":"world.bricks","binding":5}
+  },
   "images":[{"binding":6,"format":"r32ui"}],
   "output":6
 }

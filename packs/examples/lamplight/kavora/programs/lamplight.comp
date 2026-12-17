@@ -58,7 +58,7 @@ void main() {
         vec2 clip = 2.*(vec2(p)+.5)/vec2(imageSize(result))-1.;
         vec4 eye = inverseVP*vec4(clip,z,1.);
         vec3 r = eye.xyz/eye.w;
-        vec3 at = eyeHistory.xyz+r-.015*normalize(r);
+        vec3 at = viewEye+r-.015*normalize(r);
         if (worldContains(ivec3(floor(at)))) {
             vec3 light = lamps(at);
             color = sqrt(1.-exp(-color*color*(.55+7.*light)-.12*light));
