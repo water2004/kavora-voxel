@@ -4,20 +4,30 @@
 
 // Integer coordinates relative to the section-aligned window viewOrigin.xyz.
 // World axes, no view transform or jitter. Unknown cells are not loaded air.
-const ivec3 worldExtent = ivec3(128,64,128);
 const uint KV_UNKNOWN = 0u, KV_AIR = 1u, KV_SOLID = 2u, KV_WATER = 3u,
            KV_LEAVES = 4u, KV_GLASS = 5u, KV_PARTIAL = 6u, KV_THIN = 7u;
 
+#ifdef KV_SECTIONS
+const ivec3 worldExtent = KV_SECTIONS*16;
 bool worldContains(ivec3 p) { return all(lessThan(uvec3(p),uvec3(worldExtent))); }
-ivec3 worldSlot(ivec3 p) { return (p+viewOrigin.xyz)&(worldExtent-1); }
-int worldPage(ivec3 p) {
-    ivec3 q = worldSlot(p)>>4;
-    return q.x+8*q.z+64*q.y;
+// Unsigned remainders keep negative world coordinates portable across GLSL compilers.
+ivec3 worldWrap(ivec3 q) {
+    if (all(equal(worldExtent&(worldExtent-1),ivec3(0)))) return q&(worldExtent-1);
+    uvec3 mag=uvec3(q^(q>>31))%uvec3(worldExtent);
+    return mix(ivec3(mag),worldExtent-1-ivec3(mag),lessThan(q,ivec3(0)));
 }
+ivec3 worldSlot(ivec3 p) { return worldWrap(p+viewOrigin.xyz); }
+int worldPageIndex(ivec3 q) { return q.x+KV_SECTIONS.x*(q.z+KV_SECTIONS.z*q.y); }
+ivec3 worldPagePosition(int index) {
+    return ivec3(index%KV_SECTIONS.x,index/(KV_SECTIONS.x*KV_SECTIONS.z),
+                 (index/KV_SECTIONS.x)%KV_SECTIONS.z);
+}
+int worldPage(ivec3 p) { return worldPageIndex(worldSlot(p)>>4); }
 int worldBrick(ivec3 p) {
     return (worldPage(p)<<6) | ((p.x>>2)&3) | (p.z&12) | ((p.y&12)<<2);
 }
-#ifdef KV_BIND_VOXELS
+#endif
+#ifdef KV_INPUT_WORLD_CELLS
 uvec2 worldLoad(ivec3 p) {
     if (!worldContains(p)) return uvec2(0);
     return cells[(worldPage(p)<<12) | (p.x&15) | ((p.z&15)<<4) | ((p.y&15)<<8)];
@@ -29,9 +39,7 @@ uint worldSectionRevision(ivec3 p) {
 // pages and removals. Dispatch against changedSections in graph expressions.
 uint worldChangeCount() { return changedSectionCount; }
 ivec3 worldChangedSection(uint i) {
-    uint page = changedSectionSlots[i];
-    ivec3 slotPos = ivec3(page&7u,page>>6,(page>>3)&7u);
-    return (slotPos*16-viewOrigin.xyz)&(worldExtent-1);
+    return worldWrap(worldPagePosition(int(changedSectionSlots[i]))*16-viewOrigin.xyz);
 }
 bool worldSectionResident(ivec3 p) { return (worldLoad(p).x>>24)!=KV_UNKNOWN; }
 bool worldSectionChanged(ivec3 p,uint previous) { return worldSectionRevision(p)!=previous; }
@@ -51,7 +59,7 @@ bool worldLoaded(uvec2 v) { return worldKind(v)!=KV_UNKNOWN; }
 uint worldModel(uvec2 v) { return v.x&32767u; }
 float worldSkyLight(uvec2 v) { return float(v.y>>28)/15.; }
 float worldEmission(uvec2 v) { return float((v.y>>24)&15u)/15.; }
-#ifdef KV_BIND_BLOCK_MODELS
+#ifdef KV_INPUT_WORLD_MODELS
 uint modelBoxCount(uint id) { return palette[id].info.z&15u; }
 void modelBox(uint id,uint i,out vec3 lo,out vec3 hi) {
     uint bounds = palette[id].boxes[i>>2u][i&3u];
@@ -109,36 +117,37 @@ int worldTakeBit(inout uvec2 mask) {
     return k;
 }
 ivec3 worldOffset4(int k) { return ivec3(k&3,k>>4,(k>>2)&3); }
-#ifdef KV_BIND_PRECIPITATION
+#ifdef KV_INPUT_WORLD_PRECIPITATION
 // First open cell and precipitation class. Keep columns outside the window dry.
 ivec2 worldPrecipitation(ivec2 cell) {
     if (any(greaterThanEqual(uvec2(cell),uvec2(worldExtent.xz)))) return ivec2(0);
-    ivec2 p = (cell+viewOrigin.xz)&(worldExtent.xz-1);
-    int page = (p.x>>4)+8*(p.y>>4);
+    ivec2 p = worldSlot(ivec3(cell.x,0,cell.y)).xz;
+    int page = (p.x>>4)+KV_SECTIONS.x*(p.y>>4);
     int i = (page<<8)+(p.x&15)+((p.y&15)<<4);
     uint word = precipitation[i>>1] >> uint((i&1)*16);
     return ivec2(bitfieldExtract(int(word),0,14)-viewOrigin.y,(word>>14u)&3u);
 }
 #endif
-#ifdef KV_BIND_AREA_SOURCES
+#ifdef KV_INPUT_WORLD_EMISSIVE_FACES
 // Rectangles overlap several receiver sections. Select the receiver's list.
 struct WorldArea { ivec3 origin; ivec2 size; uint face; };
 int worldAreaList(ivec3 cell) {
     if (!worldContains(cell)) return -1;
     ivec3 section = cell>>4;
-    return (patches.length()/256)*(section.x+8*section.z+64*section.y);
+    return (patches.length()/KV_PAGE_COUNT)*worldPageIndex(section);
 }
 int worldAreaCount(int list) { return list<0 ? 0 : int(patches[list]); }
 WorldArea worldArea(int list,int i) {
     uint word = patches[list+1+i];
-    return WorldArea(ivec3((uvec3(word)>>uvec3(0,14,7))&uvec3(127,63,127)),
-            ivec2((uvec2(word)>>uvec2(20,24))&15u)+1,word>>28u);
+    ivec3 base=worldPagePosition(list/(patches.length()/KV_PAGE_COUNT))*16;
+    return WorldArea(base-32+ivec3((uvec3(word)>>uvec3(0,14,7))&127u),
+                     ivec2((uvec2(word)>>uvec2(21,25))&15u)+1,word>>29u);
 }
 #endif
-#ifdef KV_BIND_EMITTER_BRICKS
+#ifdef KV_INPUT_WORLD_EMITTERS
 // Four-block coordinates relative to viewOrigin. Each XZY bit in a page
 // identifies one nonempty source group, independent of its medium data.
-const ivec3 worldBrickMin = ivec3(-48,-24,-48);
+const ivec3 worldBrickMin = (KV_SECTIONS/2-ivec3(16,8,16))*4;
 const ivec3 worldBrickEnd = worldBrickMin+ivec3(128,64,128);
 int worldEmitterPage(ivec3 section) {
     ivec3 p = section+(viewOrigin.xyz>>4);
@@ -177,7 +186,7 @@ vec3 brickPosition(uint word,bool volcanic) {
     return vec3((uvec3(word)>>uvec3(15,19,17))&3u)+.5;
 }
 #endif
-#ifdef KV_BIND_VOXEL_INDEX
+#ifdef KV_INPUT_WORLD_BRICKS
 // 0..4 flat water layers or -1 if this brick needs per-cell traversal.
 int worldFlatLayers(ivec3 p,bool includeSheets) {
     if (!worldContains(p)) return -1;

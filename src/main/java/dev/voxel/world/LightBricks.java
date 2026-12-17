@@ -79,7 +79,7 @@ final class LightBricks {
     // Match the fine window's hysteresis. Retire departing tags immediately,
     // even if the replacing section cannot be reduced until a later frame.
     void move(int x, int y, int z) {
-        int a = (x>>4)-12, b = (y>>4)-6, c = (z>>4)-12;
+        int a = x-16, b = y-8, c = z-16;
         if (!first && minX == a && minY == b && minZ == c) return;
         for (int cz=c; cz<c+32; cz++) {
             for (int cx=a; cx<a+32; cx++) {
@@ -171,6 +171,7 @@ final class LightBricks {
 
     // Reuse the exact state and biome reads of the near capture.
     void local(int x, int y, int z, int[] climate, boolean volcanic) {
+        if (!contains(x,z) || (y-minY & ~15) != 0) return;
         int p = slot(x,y,z);
         pending.clear(p);
         edits.clear(p);

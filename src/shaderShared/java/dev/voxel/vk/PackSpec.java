@@ -127,6 +127,7 @@ public final class PackSpec {
     public String id, name, exports = "COLOR";
     public boolean replaceSky, replaceWater, replaceWeather;
     public String scene;
+    public WorldGrid sections;
     public transient SceneSpec capture;
     public String graph, resources, options, frame, prelude, blockMaterials;
     public transient BlockRule[] rules = {};
@@ -215,6 +216,9 @@ public final class PackSpec {
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
             add(value.binding,input.port());
         }
+        if (sections==null && (reads(Input.voxels) || reads(Input.voxelIndex) || reads(Input.areaSources)
+                || reads(Input.precipitation) || reads(Input.emitterBricks) || reads(Input.lights)))
+            throw new IOException("Declare sections for a camera-relative world window");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
             throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
         var names=new HashSet<String>();

@@ -23,13 +23,26 @@ final class ShaderSources {
     ShaderSources(PackSpec spec, Path override) throws IOException {
         this.spec=spec;
         var header=new StringBuilder("#define KV_API ").append(spec.api).append('\n');
+        if (spec.sections!=null) {
+            var size=spec.sections;
+            header.append("#define KV_SECTIONS ivec3(").append(size.x()).append(',')
+                    .append(size.y()).append(',').append(size.z()).append(")\n");
+            header.append("#define KV_PAGE_COUNT ").append(size.pages()).append('\n');
+        }
         if ("TEMPORAL_HDR".equals(spec.exports)) header.append("#define KV_TEMPORAL_HDR\n");
-        spec.data.imports.forEach((input,binding)-> {
-            String key=input.replaceAll("([A-Z])","_$1").toUpperCase(java.util.Locale.ROOT);
-            header.append("#define KV_BIND_").append(key).append(' ').append(binding.binding()).append('\n');
+        // Pack aliases and the shared headers live in distinct namespaces.
+        // Headers resolve by semantic path, even if a pack chooses a different alias.
+        spec.data.imports.forEach((alias,binding) -> define(header,"KV_BIND_",alias,binding.binding()));
+        spec.imports.forEach((input,binding) -> {
+            if (Input.standard(input)) define(header,"KV_INPUT_",input.path().replace('.','_'),binding);
         });
         bindings=header.toString();
         directory = override!=null ? override : spec.file("programs");
+    }
+
+    private static void define(StringBuilder header,String prefix,String name,int binding) {
+        String key=name.replaceAll("([A-Z])","_$1").toUpperCase(java.util.Locale.ROOT);
+        header.append("#define ").append(prefix).append(key).append(' ').append(binding).append('\n');
     }
 
     String compute(Pass pass) throws IOException {

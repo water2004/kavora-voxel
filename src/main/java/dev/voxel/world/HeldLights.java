@@ -1,5 +1,6 @@
 package dev.voxel.world;
 
+import dev.voxel.vk.WorldGrid;
 import com.mojang.blaze3d.vertex.PoseStack;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -25,7 +26,8 @@ public final class HeldLights {
     private record Lamp(Vec3 position, ItemLights.Source source) {}
     private final Long2ObjectOpenHashMap<Vec3> poses = new Long2ObjectOpenHashMap<>();
     private Long2ObjectOpenHashMap<Lamp> previous = new Long2ObjectOpenHashMap<>(), current = new Long2ObjectOpenHashMap<>();
-    private final IntArrayList[] tiles = new IntArrayList[16 * 8 * 16];
+    private WorldGrid grid;
+    private IntArrayList[] tiles;
     private ByteBuffer data = ByteBuffer.allocateDirect(0);
     private ClientLevel level;
     private ItemLights items;
@@ -134,6 +136,10 @@ public final class HeldLights {
             if (a != null) place(player, arm, origin, eye, local, main, a, tick);
             if (b != null) place(player, arm.getOpposite(), origin, eye, local, off, b, tick);
         }
+        if (!world.grid.equals(grid)) {
+            grid = world.grid;
+            tiles = new IntArrayList[grid.pages()*8];
+        }
         var bytes = encode(new Vec3(world.minX(), world.minY(), world.minZ()));
         var reuse = previous;
         previous = current;
@@ -174,8 +180,7 @@ public final class HeldLights {
         return origin.add(delta.normalize().scale(distance));
     }
 
-    // The first 2049 words index variable-length lists in the same 8 m
-    // tiles as fixed emitters. A removed lamp survives only as a TAA mask.
+    // One prefix per 8 m tile, plus an end sentinel. Removed lamps survive only as a TAA mask.
     private ByteBuffer encode(Vec3 base) {
         if (current.isEmpty() && previous.isEmpty()) return data.clear().limit(0);
         int header = (tiles.length + 1) * 4;
@@ -227,11 +232,11 @@ public final class HeldLights {
 
     private boolean bin(Vec3 p, int offset) {
         // Maximum support of lampIntensity in emission.glsl.
-        int x0 = Math.max(0, (int)Math.floor((p.x-14)/8)), x1 = Math.min(15, (int)Math.floor((p.x+14)/8));
-        int y0 = Math.max(0, (int)Math.floor((p.y-14)/8)), y1 = Math.min(7, (int)Math.floor((p.y+14)/8));
-        int z0 = Math.max(0, (int)Math.floor((p.z-14)/8)), z1 = Math.min(15, (int)Math.floor((p.z+14)/8));
+        int x0 = Math.max(0, (int)Math.floor((p.x-14)/8)), x1 = Math.min(2*grid.x()-1, (int)Math.floor((p.x+14)/8));
+        int y0 = Math.max(0, (int)Math.floor((p.y-14)/8)), y1 = Math.min(2*grid.y()-1, (int)Math.floor((p.y+14)/8));
+        int z0 = Math.max(0, (int)Math.floor((p.z-14)/8)), z1 = Math.min(2*grid.z()-1, (int)Math.floor((p.z+14)/8));
         for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
-            int tile = x + 16 * (z + 16 * y);
+            int tile = x + 2*grid.x() * (z + 2*grid.z() * y);
             if (tiles[tile] == null) tiles[tile] = new IntArrayList();
             var list = tiles[tile];
             if (list.isEmpty() || list.getInt(list.size()-1) != offset) list.add(offset);

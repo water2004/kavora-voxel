@@ -1,5 +1,6 @@
 package dev.voxel.world;
 
+import dev.voxel.vk.WorldGrid;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -7,6 +8,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.BitSet;
 import java.util.function.BiConsumer;
 
 /**
@@ -15,27 +17,34 @@ import java.util.function.BiConsumer;
  * of metres above the eye can still shelter a floor in the local volume.
  */
 final class RainColumns {
-    static final int BYTES = 64 * 256 * 2;
-    private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
-    private final LevelChunk[] owners = new LevelChunk[64];
-    private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
-    private long dirty = -1L, pending = -1L;
+    static int bytes(WorldGrid grid) { return grid.columns()*256*2; }
 
-    private static int index(int x, int z) { return (x & 7) + ((z & 7) << 3); }
+    private final WorldGrid grid;
+    private final ByteBuffer data;
+    private final LevelChunk[] owners;
+    private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
+    private final BitSet dirty = new BitSet(), pending = new BitSet();
+
+    RainColumns(WorldGrid grid) {
+        this.grid = grid;
+        data = ByteBuffer.allocateDirect(bytes(grid)).order(ByteOrder.nativeOrder());
+        owners = new LevelChunk[grid.columns()];
+        dirty.set(0,grid.columns());
+        pending.set(0,grid.columns());
+    }
 
     void invalidate(int x, int z) {
-        dirty |= 1L << index(x, z);
+        dirty.set(grid.slot(x,0,z));
     }
 
     void update(ClientLevel level, int cx, int cz, LevelChunk chunk, boolean raining) {
-        int page = index(cx, cz);
-        long bit = 1L << page;
+        int page = grid.slot(cx,0,cz);
         if (owners[page] != chunk) {
             owners[page] = chunk;
-            dirty |= bit;
+            dirty.set(page);
         }
-        if (!raining || (dirty & bit) == 0) return;
-        dirty &= ~bit;
+        if (!raining || !dirty.get(page)) return;
+        dirty.clear(page);
         int start = page << 9;
         boolean changed = false;
         for (int i = 0; i < 256; i++) {
@@ -56,15 +65,15 @@ final class RainColumns {
                 changed = true;
             }
         }
-        if (changed) pending |= bit;
+        if (changed) pending.set(page);
     }
 
     void flush(BiConsumer<Integer, ByteBuffer> upload) {
-        while (pending != 0) {
-            int first = Long.numberOfTrailingZeros(pending);
-            int count = Long.numberOfTrailingZeros(~(pending >>> first));
-            upload.accept(first * 512, data.slice(first * 512, count * 512));
-            pending &= ~((-1L >>> (64 - count)) << first);
+        for (int first=pending.nextSetBit(0); first>=0;) {
+            int end=pending.nextClearBit(first);
+            upload.accept(first*512, data.slice(first*512,(end-first)*512));
+            first=pending.nextSetBit(end);
         }
+        pending.clear();
     }
 }

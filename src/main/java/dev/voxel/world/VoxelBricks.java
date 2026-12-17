@@ -1,5 +1,6 @@
 package dev.voxel.world;
 
+import dev.voxel.vk.WorldGrid;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
@@ -8,17 +9,19 @@ import java.util.function.BiConsumer;
 /** Geometry acceleration only. One 4³ occupancy summary and one lossless
  * point-emitter bitset per brick, in the same XZY order as the cells. */
 final class VoxelBricks {
-    private static final int COUNT = 256 * 64;
-    static final int BYTES = COUNT * 12;
+    static int bytes(WorldGrid grid) { return grid.pages()*64*12; }
 
-    private final ByteBuffer data = ByteBuffer.allocateDirect(BYTES).order(ByteOrder.nativeOrder());
+    private final int count;
+    private final ByteBuffer data;
     private final long[] water = new long[64], sources = new long[64];
     private final int[] summary = new int[64];
     private final int[] cells;
     private final BiConsumer<Integer,ByteBuffer> upload;
     private boolean initial = true;
 
-    VoxelBricks(int[] cells, BiConsumer<Integer,ByteBuffer> upload) {
+    VoxelBricks(WorldGrid grid, int[] cells, BiConsumer<Integer,ByteBuffer> upload) {
+        count = grid.pages()*64;
+        data = ByteBuffer.allocateDirect(bytes(grid)).order(ByteOrder.nativeOrder());
         this.cells = cells;
         this.upload = upload;
     }
@@ -45,7 +48,7 @@ final class VoxelBricks {
             }
         }
         boolean geometryChanged = false, sourcesChanged = false;
-        int base = page * 64 * 4, mask = COUNT * 4 + page * 64 * 8;
+        int base = page * 64 * 4, mask = count * 4 + page * 64 * 8;
         for (int i = 0; i < 64; i++) {
             int value = summary[i];
             if (value == 0 && water[i] != 0) {

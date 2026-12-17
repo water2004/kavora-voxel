@@ -1,5 +1,6 @@
 package dev.voxel.world;
 
+import dev.voxel.vk.WorldGrid;
 import dev.voxel.vk.PackSpec;
 import dev.voxel.vk.Input;
 
@@ -13,17 +14,19 @@ public final class WorldInputs {
     public record Range(int offset,int bytes) {}
     private final HashMap<Input,Range> ranges = new HashMap<>();
     private int bytes;
+    final WorldGrid grid;
     final PackSpec.BlockRule[] rules;
     public final boolean captureCells;
     public final boolean active;
 
     public WorldInputs(PackSpec spec) {
         rules = spec.rules;
-        add(spec,Input.voxels,VoxelWorld.STREAM_BYTES);
+        grid = spec.sections!=null ? spec.sections : new WorldGrid(1,1,1);
+        add(spec,Input.voxels,VoxelWorld.bytes(grid));
         add(spec,Input.blockModels,OpticalPalette.BYTES);
-        add(spec,Input.voxelIndex,VoxelBricks.BYTES);
-        add(spec,Input.precipitation,RainColumns.BYTES);
-        add(spec,Input.areaSources,LavaSurfaces.BYTES);
+        add(spec,Input.voxelIndex,VoxelBricks.bytes(grid));
+        add(spec,Input.precipitation,RainColumns.bytes(grid));
+        add(spec,Input.areaSources,LavaSurfaces.bytes(grid));
         add(spec,Input.emitterBricks,LightBricks.BYTES);
         captureCells = has(Input.voxels) || has(Input.voxelIndex) || has(Input.areaSources);
         active = bytes!=0 || spec.distant() || spec.reads(Input.lights);
@@ -32,7 +35,8 @@ public final class WorldInputs {
     private void add(PackSpec spec,Input input,int length) {
         if (!spec.reads(input)) return;
         ranges.put(input,new Range(bytes,length));
-        bytes += length;
+        // 256 is the largest permitted Vulkan minStorageBufferOffsetAlignment.
+        bytes = Math.addExact(bytes,Math.addExact(length,255)&~255);
     }
 
     // A lights-only pack still needs a valid descriptor with no visible emitters.

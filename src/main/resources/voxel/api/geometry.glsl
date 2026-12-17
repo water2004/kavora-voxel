@@ -5,8 +5,8 @@ struct RaySlot {
     ivec4 section;
     ShadowFaces faces;
 };
-layout(binding=KV_BIND_ACCELERATION) uniform accelerationStructureEXT casters;
-layout(std430,binding=KV_BIND_GEOMETRY) readonly buffer RayInstances {
+layout(binding=KV_INPUT_RAY_SCENE) uniform accelerationStructureEXT casters;
+layout(std430,binding=KV_INPUT_RAY_SECTIONS) readonly buffer RayInstances {
     ivec4 anchor;
     vec4 extent;
     RaySlot slots[];

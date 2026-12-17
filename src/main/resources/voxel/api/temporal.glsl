@@ -1,11 +1,11 @@
 #ifndef KV_TEMPORAL_GLSL
 #define KV_TEMPORAL_GLSL
 
-layout(binding=KV_BIND_FRAME_DEPTH,r32f) uniform writeonly image2D kvDepth;
-layout(binding=KV_BIND_MOTION,rg16f) uniform writeonly image2D kvMotion;
+layout(binding=KV_INPUT_PRESENT_DEPTH,r32f) uniform writeonly image2D kvDepth;
+layout(binding=KV_INPUT_PRESENT_MOTION,rg16f) uniform writeonly image2D kvMotion;
 #ifdef KV_TEMPORAL_HDR
-layout(binding=KV_BIND_HDR,rgba16f) uniform writeonly image2D kvColor;
-layout(binding=KV_BIND_REACTIVE,r8) uniform writeonly image2D kvReactive;
+layout(binding=KV_INPUT_PRESENT_HDR,rgba16f) uniform writeonly image2D kvColor;
+layout(binding=KV_INPUT_PRESENT_REACTIVE,r8) uniform writeonly image2D kvReactive;
 #endif
 
 // Pack coordinates use a bottom-left origin. Depth is reversed, sky = 0.

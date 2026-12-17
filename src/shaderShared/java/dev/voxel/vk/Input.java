@@ -46,6 +46,8 @@ public record Input(String path,Port port) {
     public static final Input weather=define("frame.precipitation",Port.uniform);
     public static final Input parameters=define("pack.parameters",Port.uniform);
 
+    static boolean standard(Input input) { return fixed.containsKey(input.path); }
+
     static Input resolve(String path,SceneSpec scene) throws IOException {
         var input=fixed.get(path);
         if (input!=null) return input;
