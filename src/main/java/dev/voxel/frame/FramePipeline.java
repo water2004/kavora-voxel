@@ -167,6 +167,10 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         return inWorld && reduced != null && original == main ? reduced : original;
     }
 
+    RenderTarget persistentTarget(RenderTarget current) {
+        return reduced != null && current == reduced ? main : current;
+    }
+
     @Override public Matrix4fc projection() { return projection; }
     @Override public Size renderSize() { return renderSize; }
     @Override public Size displaySize() { return displaySize; }

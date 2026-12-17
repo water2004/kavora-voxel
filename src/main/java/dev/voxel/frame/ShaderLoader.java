@@ -91,6 +91,10 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         return frames == null ? original : frames.target(original);
     }
 
+    public RenderTarget persistentTarget(RenderTarget current) {
+        return frames == null ? current : frames.persistentTarget(current);
+    }
+
     public void shade(GameRenderer renderer) {
         if (!rendering) return;
         rendering = false;
