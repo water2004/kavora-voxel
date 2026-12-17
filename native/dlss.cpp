@@ -194,8 +194,9 @@ public:
             constants.cameraAspectRatio = float(cfg.width) / cfg.height;
             constants.jitterOffset[0] = f.jitterX;
             constants.jitterOffset[1] = f.jitterY;
-            constants.mvecScale[0] = 1.0f / cfg.renderWidth;
-            constants.mvecScale[1] = 1.0f / cfg.renderHeight;
+            // Direct NGX DLSS-G uses the same render-pixel vectors as SR.
+            // Normalizing them again suppresses camera motion during turns.
+            constants.mvecScale[0] = constants.mvecScale[1] = 1.0f;
             constants.cameraMotionIncluded = constants.depthInverted = true;
             constants.motionVectorsInvalidValue = std::numeric_limits<float>::max();
             constants.reset = f.reset != 0;
