@@ -1,7 +1,7 @@
 #version 460 core
 uniform sampler2D Sampler0;
 #ifdef LAB_TARGET
-layout(location=2) out vec4 details;
+layout(location=3) out vec4 details;
 #endif
 #ifdef LAB_PBR
 #define LAB_ATLAS Sampler0
@@ -27,6 +27,8 @@ layout(location=5) in vec4 overlay;
 layout(location=0) out vec4 result;
 #ifdef ACTOR_DATA
 layout(location=1) out vec4 motion;
+layout(location=7) flat in uint drawRef;
+layout(location=2) out uint reference;
 #endif
 #ifdef MOTION_READ
 layout(location=6) in vec4 displacement;
@@ -77,6 +79,7 @@ void main() {
 #endif
 #endif
     motion = vec4(0.);
+    reference = drawRef;
 #ifdef MOTION_READ
     if (displacement.w>.999) motion = packMotion(displacement.xyz);
 #endif
@@ -88,7 +91,7 @@ void main() {
     // Blended actor layers keep the sprite coverage so they composite over the base.
     result = vec4(shaded, texel.a * tint.a);
 #else
-    result = vec4(shaded, 242. / 255.);
+    result = vec4(shaded, 1.);
 #endif
 #endif
 }

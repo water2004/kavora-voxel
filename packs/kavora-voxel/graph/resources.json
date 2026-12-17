@@ -27,6 +27,10 @@
     "acceleration": {"source":"ray.scene","binding":98},
     "geometry": {"source":"ray.sections","binding":99},
     "actors": {"source":"scene.actors","binding":133},
+    "actorRef": {"source":"attachment.actorRef","binding":136},
+    "handColor": {"source":"hand.color","binding":137},
+    "handDepth": {"source":"hand.depth","binding":138},
+    "handLight": {"source":"attachment.handLight","binding":139},
     "lights": {"source":"scene.lights","binding":108},
     "hdr": {"source":"present.hdr","binding":109},
     "frameDepth": {"source":"present.depth","binding":110},
@@ -38,6 +42,7 @@
     "actorMotion": {"source":"attachment.motion","binding":122}
   },
   "output": 113,
+  "foreground": 140,
   "images": [
     {"binding": 5, "format": "rgba16f", "previous": 4, "publish": "temporal", "samplePrevious": true, "sampled": 35, "resolved": true},
     {"binding": 6, "format": "r32ui"},
@@ -74,7 +79,8 @@
     {"binding": 102, "format": "rgba16f", "when": "trace", "previous": 104, "publish": "ray_stabilize"},
     {"binding": 103, "format": "rgba16f", "when": "trace", "previous": 105, "publish": "ray_visibility"},
     {"binding": 106, "format": "rgba16f", "when": "trace"},
-    {"binding": 113, "format": "r32ui", "size": ["outW", "outH"]}
+    {"binding": 113, "format": "r32ui", "size": ["outW", "outH"]},
+    {"binding": 140, "format": "r32ui", "size": ["outW", "outH"]}
   ],
   "textures": [
     {"binding": 82, "file": "sky/galaxy.rg8", "format": "rg8", "size": [8192, 1024], "levels": 6, "sampler": "longitude"},

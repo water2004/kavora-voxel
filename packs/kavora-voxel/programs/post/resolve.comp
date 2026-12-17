@@ -11,6 +11,28 @@ vec3 film(vec3 color) {
 }
 
 layout(binding=113,r32ui) uniform writeonly uimage2D presented;
+layout(binding=140,r32ui) uniform writeonly uimage2D foreground;
+layout(binding=KV_BIND_HAND_COLOR) uniform sampler2D handColor;
+layout(binding=KV_BIND_HAND_DEPTH) uniform sampler2D handDepth;
+layout(binding=KV_BIND_HAND_LIGHT) uniform sampler2D handLight;
+
+// The view model stays at display resolution, outside world motion and
+// exposure metering. Apply only the change in response of its opaque base,
+// preserving the game's composited glint and other unclassified layers.
+vec4 viewModel(ivec2 p) {
+    vec4 layer=texelFetch(handColor,p,0);
+    if (layer.a>0. && texelFetch(handDepth,p,0).x>0.) {
+        vec4 light=texelFetch(handLight,p,0);
+        if (light.a>0.) {
+            float ev=imageScale.x+.25*imageScale.y*imageLoad(meter,ivec2(0)).x;
+            vec3 x=light.rgb;
+            vec3 exposed=x*exp2(ev+vec3(.4,0.,-.4)*gradeScale.z);
+            vec3 delta=sqrt(exposed/(1.+exposed))-sqrt(x/(1.+x));
+            layer.rgb+=layer.a*delta;
+        }
+    }
+    return layer;
+}
 
 void present(ivec2 p,vec3 color) {
     imageStore(presented,p,uvec4(packUnorm4x8(vec4(color,1.))));
@@ -20,6 +42,7 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(presented);
     if (any(greaterThanEqual(p,size))) return;
+    imageStore(foreground,p,uvec4(packUnorm4x8(viewModel(p))));
     vec2 uv = (vec2(p)+.5)/vec2(size);
     ivec2 src = ivec2(uv*vec2(screen));
     vec4 current = texelFetch(lightTex,src,0);

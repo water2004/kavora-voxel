@@ -20,6 +20,10 @@ uniform sampler2D Sampler1;
 layout(location=6) in vec4 ObjectDelta;
 layout(location=6) out vec4 displacement;
 #endif
+#ifdef ACTOR_DATA
+layout(location=7) in uint ObjectRef;
+layout(location=7) flat out uint drawRef;
+#endif
 invariant gl_Position;
 layout(location=0) out vec3 cameraRelative;
 layout(location=1) out vec4 tint;
@@ -29,6 +33,9 @@ layout(location=4) out vec3 normal;
 layout(location=5) out vec4 overlay;
 
 void main() {
+#ifdef ACTOR_DATA
+    drawRef = ObjectRef;
+#endif
 #ifdef MOTION_READ
     displacement = ObjectDelta;
 #endif

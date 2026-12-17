@@ -5,16 +5,19 @@
     "surface":       {"format":"rgba8"},
     "glass":         {"format":"rgba8"},
     "motion":        {"format":"rgba8"},
+    "actorRef":      {"format":"r32ui"},
+    "handLight":     {"format":"rgba16f"},
     "mappedSurface": {"format":"rgba16","lab":true},
     "mappedGlass":   {"format":"rgba16","lab":true}
   },
   "opaque": ["surface","mappedSurface"],
   "translucent": ["glass","mappedGlass"],
-  "actor": ["surface","motion","mappedSurface"],
+  "actor": ["surface","motion","actorRef","mappedSurface"],
+  "hand": ["handLight"],
   "programs": {
     "opaque": {"vertex": "scene/terrain.vsh", "fragment": "scene/terrain.fsh"},
     "translucent": {"vertex": "scene/terrain.vsh", "fragment": "scene/terrain.fsh"},
-    "actor": {"vertex": "scene/actor.vsh", "fragment": "scene/actor.fsh"},
+    "actor": {"vertex": "scene/actor.vsh", "fragment": "scene/actor.fsh", "attributes":["ObjectRef"]},
     "shadow": {"vertex": "scene/actor_sun.vsh", "fragment": "scene/actor_sun.fsh"},
     "hand": {"vertex": "scene/actor.vsh", "fragment": "scene/hand.fsh"}
   }
