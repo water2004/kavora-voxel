@@ -50,8 +50,8 @@ vec2 responseAt(ivec2 p,int layer,ivec2 size) {
 vec2 predictedSource(int layer) {
 #ifdef CLOUD_MAP
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
-    int stride=(sizeFlags.z>>1)&7;
-    p.y=p.y*stride+(originFrame.w&(stride-1));
+    int stride=(packFlags>>1)&7;
+    p.y=p.y*stride+(frameNumber&(stride-1));
     return responseAt(p,layer,imageSize(environmentImage));
 #else
     ivec2 size=imageSize(volumeImage);

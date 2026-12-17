@@ -60,7 +60,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
 #endif
         vec3 trans=surfaceShadow(p+face*(secondaryRay ? .034 : .015),face,air,proximity,secondaryRay);
         trans = mix(vec3(1.),trans,materialScale.x);
-        if (air.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),air,secondsNow,weather);
+        if (air.y>.04 && open>.01) trans *= cloudLight(worldPosition.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
         float shading = max(0.,dot(h.normal,air));
         if (!leaves && h.alpha2>0.) cosine = min(shading,cosine*2.);
@@ -74,7 +74,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         vec3 exitPoint = p-n*(leaves ? .04 : 1.025);
         vec3 tr=surfaceShadow(exitPoint,-n,air,proximity,secondaryRay);
         tr = mix(vec3(1.),tr,materialScale.x);
-        if (air.y>.04) tr*=cloudLight(positionTime.xyz+p-eye,air,secondsNow,weather);
+        if (air.y>.04) tr*=cloudLight(worldPosition.xyz+p-eye,air,secondsNow,weather);
         float forward = pow(saturate(dot(air,-h.view)),4.);
         direct += directLight()*tr*transmission*(.36+.52*forward)*(1.-wet);
     }
@@ -87,7 +87,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
             vec3 entry = r+bent*path;
             vec3 at = entry+.012*air;
             vec3 vis = secondaryRay ? terrainBeam(at,air) : terrainShadow(at,vec3(0.,1.,0.),air);
-            if (air.y>.04) vis *= cloudLight(positionTime.xyz+entry-eye,air,secondsNow,weather);
+            if (air.y>.04) vis *= cloudLight(worldPosition.xyz+entry-eye,air,secondsNow,weather);
             tr = vis*waterBeamThrough(air,bent,path);
             sky = exteriorSky(n,1.)*exp(-WATER_EXTINCTION*(1.24*depth));
         }

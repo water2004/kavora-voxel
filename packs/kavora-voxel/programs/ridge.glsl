@@ -83,12 +83,12 @@ float islandLight(vec2 xz,float h,float slope,float skipX,float highest) {
 #endif
 
 float ridgeLight(vec3 p, vec3 L, float skipX) {
-    float h = p.y+float(originFrame.y);
+    float h = p.y+float(viewOrigin.y);
     float highest = float(terrain.ring.w);
     if (terrain.ring.z==0 || h>=highest) return 1.;
     float signX = L.x<0. ? -1. : 1.;
     float k = ridgeSlope(L);
-    vec2 xz = p.xz-vec2(terrain.ring.xy*16-originFrame.xz);
+    vec2 xz = p.xz-vec2(terrain.ring.xy*16-viewOrigin.xz);
 #ifndef SKY_BACKGROUND
     if (inEnd) return islandLight(xz,h,k,skipX,highest);
 #endif

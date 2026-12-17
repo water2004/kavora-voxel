@@ -3,8 +3,8 @@
 layout(binding=KV_BIND_ACTOR_DEPTH) uniform sampler2D actorSun;
 float actorVisibility(vec3 p, vec3 n, vec3 L) {
     vec3 d = p-eye;
-    if (timing.w < .5 || dot(d,d) >= 14.*14.) return 1.;
-    uint code = uint(timing.w)-1u;
+    if (actorShadowPhase < .5 || dot(d,d) >= 14.*14.) return 1.;
+    uint code = uint(actorShadowPhase)-1u;
     vec2 phase = vec2(code & 1023u, code>>10u)/1024.;
     vec2 lateral = vec2(L.y,-L.x);
     vec2 xy = vec2(dot(d.xy,lateral),d.z)*16. + phase + 255.5;

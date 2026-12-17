@@ -16,25 +16,25 @@ SunColumn openColumn() {
 // virtual column). The orbit is in XY, so the Z coordinate is invariant.
 SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
     SunColumn result=openColumn();
-    int z=int(floor(p.z))+originFrame.z;
+    int z=int(floor(p.z))+viewOrigin.z;
     if ((z>>4)<terrain.known.y || (z>>4)>=terrain.known.w) return result;
-    float top=float(terrain.ring.w-originFrame.y);
+    float top=float(terrain.ring.w-viewOrigin.y);
     vec2 d=-L.xy;
     ivec2 stepDir=ivec2(d.x<0. ? -1 : 1,-1);
     ivec2 edge=max(stepDir,ivec2(0));
     vec2 inv=vec2(stepDir)/max(abs(d),vec2(1e-20));
     vec2 bounds=vec2(ivec2(max(terrain.known.x,terrain.ring.x-128),
-                          min(terrain.known.z,terrain.ring.x+128))*16-originFrame.x);
+                          min(terrain.known.z,terrain.ring.x+128))*16-viewOrigin.x);
     vec2 span=(bounds-p.x)*inv.x;
     float t=max(min(span.x,span.y),(top-p.y)*inv.y);
     // The archive uses a signed short for section bounds. This also
     // closes a vertical ray when its X slab has no finite exit.
-    end=min(end,min(max(span.x,span.y),(float(-32768-originFrame.y)-p.y)*inv.y));
+    end=min(end,min(max(span.x,span.y),(float(-32768-viewOrigin.y)-p.y)*inv.y));
     if (t>=end) return result;
 
-    ivec3 cell=ivec3(floor(p+vec3(t*d,0.)))+originFrame.xyz;
+    ivec3 cell=ivec3(floor(p+vec3(t*d,0.)))+viewOrigin.xyz;
     // Select the interior side at an exact negative boundary.
-    precise vec2 initial=(vec2(cell.xy+edge-originFrame.xy)-p.xy)*inv;
+    precise vec2 initial=(vec2(cell.xy+edge-viewOrigin.xy)-p.xy)*inv;
     cell.xy+=stepDir*ivec2(lessThanEqual(initial,vec2(t)));
     int page=-1, width=16;
     bool newChunk=true;
@@ -55,13 +55,13 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
         int side=inside ? 1<<(o.kind>=4 ? o.lod : o.level) : width;
         ivec2 corner=cell.xy & -side;
         if (!inside) corner.y=ceiling;
-        precise vec2 planes=(vec2(corner+edge*side-originFrame.xy)-p.xy)*inv;
+        precise vec2 planes=(vec2(corner+edge*side-viewOrigin.xy)-p.xy)*inv;
         float next=min(end,min(planes.x,planes.y));
         if (!(next>t)) break;
 
         if (o.kind>=2) {
             float hit=t,stop=next;
-            vec3 local=p-vec3(cell-originFrame.xyz);
+            vec3 local=p-vec3(cell-viewOrigin.xyz);
             uint id=o.paint>>16;
             bool shaped=o.kind>=5 && o.lod==0 && modelBoxCount(id)!=0u;
             vec3 normal=vec3(0.);
@@ -70,8 +70,8 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
             } else {
                 // Retain both ends of an occupied interval, including the
                 // underside of a span. A column top alone cannot do this.
-                hit=max(t,(o.high-float(originFrame.y)-p.y)*inv.y);
-                stop=min(next,(o.low-float(originFrame.y)-p.y)*inv.y);
+                hit=max(t,(o.high-float(viewOrigin.y)-p.y)*inv.y);
+                stop=min(next,(o.low-float(viewOrigin.y)-p.y)*inv.y);
             }
             if (hit<stop) {
                 if (o.kind==3) {
@@ -79,7 +79,7 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
                     result.first=min(result.first,hit);
                     result.last=stop;
                 } else if (o.kind==4) {
-                    vec2 near=(vec2(corner+(1-edge)*side-originFrame.xy)-p.xy)*inv;
+                    vec2 near=(vec2(corner+(1-edge)*side-viewOrigin.xy)-p.xy)*inv;
                     vec3 n=near.x>near.y ? vec3(-stepDir.x,0,0) : vec3(0,1,0);
                     float alpha=surfaceTexel(uvec2(id,0),local-hit*L,n,0.).a;
                     if (alpha>.1) {
@@ -99,13 +99,13 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
         }
         if (next>=end) break;
         int old=cell.x>>4;
-        ivec2 at=ivec2(floor(p.xy+next*d))+originFrame.xy;
+        ivec2 at=ivec2(floor(p.xy+next*d))+viewOrigin.xy;
         cell.xy=clamp(at,corner,corner+side-1);
         cell.xy+=stepDir*ivec2(lessThanEqual(planes,vec2(next)));
         newChunk=(cell.x>>4)!=old;
         if (!inside) {
             cell.y=planes.y<=next ? ceiling-1 : at.y;
-            if ((float(cell.y-originFrame.y)-p.y)*inv.y<=next) cell.y--;
+            if ((float(cell.y-viewOrigin.y)-p.y)*inv.y<=next) cell.y--;
         }
         t=next;
     }
@@ -115,7 +115,7 @@ SunColumn traceSunColumn(vec3 p,vec3 L,float end) {
 
 vec3 terrainBeam(vec3 p,vec3 L) {
     if (!terrestrial) return vec3(ridgeLight(p,L,0.));
-    if (terrain.ring.z==0 || p.y>=float(terrain.ring.w-originFrame.y)) return vec3(1.);
+    if (terrain.ring.z==0 || p.y>=float(terrain.ring.w-viewOrigin.y)) return vec3(1.);
     SunColumn col=traceSunColumn(p,L,0.);
     return col.solid<0. ? vec3(0.) : col.through;
 }

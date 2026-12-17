@@ -25,8 +25,8 @@ final class SurfaceRaster {
         this.device = device;
         long vert = 0, frag = 0;
         try (MemoryStack s = MemoryStack.stackPush()) {
-            vert = module(s,spec.data.raster.vertex());
-            frag = module(s,spec.data.raster.fragment());
+            vert = module(s,spec.data.raster.vertex(),lab);
+            frag = module(s,spec.data.raster.fragment(),lab);
             var handle = s.mallocLong(1);
             var bindings = VkDescriptorSetLayoutBinding.calloc(4,s);
             bindings.get(0).binding(spec.binding(Input.camera)).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
@@ -77,9 +77,9 @@ final class SurfaceRaster {
         }
     }
 
-    private long module(MemoryStack s, String name) throws IOException {
+    private long module(MemoryStack s, String name,boolean lab) throws IOException {
         try (var compiler = new ShaderCompiler()) {
-            var bytes=compiler.compile(name,new ShaderSources(spec,null).surface(name),
+            var bytes=compiler.compile(name,new ShaderSources(spec,null).surface(name,lab),
                     org.lwjgl.util.shaderc.Shaderc.shaderc_glsl_infer_from_source);
             var code = MemoryUtil.memAlloc(bytes.length).put(bytes).flip();
             try {

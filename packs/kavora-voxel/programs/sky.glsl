@@ -27,7 +27,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     if (skyScale.x<0. || skyScale.y==0.) return 1.;
     if (!terrestrial) return 1.;
     if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
-    vec3 local = worldPos-positionTime.xyz;
+    vec3 local = worldPos-worldPosition.xyz;
     vec2 uv = (local*cloudPlane(light))/(CLOUD_PITCH*vec2(textureSize(cloudShadowTex,0)));
     float weight = 1.-smoothstep(.425,.50,max(abs(uv.x),abs(uv.y)));
     vec4 t = textureLod(cloudShadowTex,.5+uv,0.);

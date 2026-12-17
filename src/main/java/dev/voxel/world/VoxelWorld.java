@@ -85,7 +85,7 @@ public final class VoxelWorld {
     private final BlockOptics optics;
     private final LightBricks bricks;
     private final BiConsumer<Integer,ByteBuffer> upload, modelsUpload, rainUpload, areaUpload, brickUpload;
-    private final ByteBuffer versions = ByteBuffer.allocateDirect(2*VERSION_BYTES+4).order(ByteOrder.nativeOrder());
+    private final ByteBuffer versions = ByteBuffer.allocateDirect(2*VERSION_BYTES+4+32).order(ByteOrder.nativeOrder());
     private int changedSections;
     public int changedSections() { return changedSections; }
     // Render thread only. Revisions remain distinct across dimensions, reloads
@@ -144,10 +144,6 @@ public final class VoxelWorld {
     public int minY() { return minY; }
     public int minZ() { return minZ; }
     public boolean edited() { return edited; }
-
-    public void writeEditMask(ByteBuffer target) {
-        for (int bits : editedPages) target.putInt(bits);
-    }
 
     private static int slot(int x, int y, int z) {
         return (x & 7) | (z & 7) << 3 | (y & 3) << 6;
@@ -272,6 +268,7 @@ public final class VoxelWorld {
             return;
         }
         var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
+        boolean clearEdits=edited;
         edited = false;
         Arrays.fill(editedPages, 0);
         for (int x = minX >> 4; x < (minX >> 4) + 8; x++) {
@@ -328,6 +325,11 @@ public final class VoxelWorld {
             p = dirty.nextSetBit(end);
         }
         dirty.clear();
+        if (upload!=null && (edited || clearEdits || previousRevision==0)) {
+            int at=2*VERSION_BYTES+4;
+            for (int i=0;i<editedPages.length;i++) versions.putInt(at+4*i,editedPages[i]);
+            upload.accept(CELL_BYTES+at,versions.slice(at,4*editedPages.length));
+        }
         if (upload != null && (hadChanges || changedSections!=0)) {
             versions.putInt(VERSION_BYTES,changedSections);
             if (changedSections!=0) upload.accept(CELL_BYTES,versions.slice(0,VERSION_BYTES+4+changedSections*4));

@@ -148,7 +148,7 @@ float convergence(vec2 entry) {
 
 float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
     if (path<=0.) return 1.;
-    vec2 at = positionTime.xz + ((p-eye)+path*below).xz;
+    vec2 at = worldPosition.xz + ((p-eye)+path*below).xz;
     vec2 slope = textureLod(swellTex,at/64.,0.).zw;
     // Integer periods in the 65536 m and 65536 s rebasing windows.
     const float cycles = 2427./65536.;
@@ -215,7 +215,7 @@ void main() {
     float a = fogRange(float(i)), b = fogRange(float(i+1));
     vec3 rel = ray*(.5*(a+b));
     vec3 p = eye+rel;
-    vec3 world = positionTime.xyz+rel;
+    vec3 world = worldPosition.xyz+rel;
     ivec3 cell = ivec3(floor(p));
     uvec2 v = worldLoad(cell);
     if (immersed) {

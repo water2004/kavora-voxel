@@ -8,8 +8,8 @@
 // transmittance so tiny, very bright sources are not blurred into the map.
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    int stride = (sizeFlags.z >> 1)&7;
-    p.y = p.y*stride + (originFrame.w & (stride-1));
+    int stride = (packFlags >> 1)&7;
+    p.y = p.y*stride + (frameNumber & (stride-1));
     vec2 res = imageSize(environmentImage);
     vec2 uv = (vec2(p)+vec2(-.5,.5))/(res-vec2(2.,0.));
     float phi = (uv.x-.5)*6.2831853;

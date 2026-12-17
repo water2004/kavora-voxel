@@ -47,7 +47,7 @@ vec3 terrainEmitter(uint materials,vec3 base) {
 // Lights below ceilings are still present. Restrict the local query to
 // intersecting chunks, then reject by distance to each emitting cube.
 vec3 distantLights(vec3 p,vec3 n) {
-    ivec2 start=(ivec2(floor(p.xz))+originFrame.xz-8)>>4;
+    ivec2 start=(ivec2(floor(p.xz))+viewOrigin.xz-8)>>4;
     vec3 sum=vec3(0.);
     for (int i=0;i<4;i++) {
         ivec2 chunk=start+ivec2(i&1,i>>1);
@@ -61,7 +61,7 @@ vec3 distantLights(vec3 p,vec3 n) {
             int key=int(terrain.words[at]);
             int side=1<<(key>>20);
             ivec3 cell=ivec3(chunk.x*16+(key&15),bitfieldExtract(key,8,12),chunk.y*16+((key>>4)&15));
-            vec3 c=vec3(cell-originFrame.xyz);
+            vec3 c=vec3(cell-viewOrigin.xyz);
             vec3 delta=clamp(p,c+.5,c+float(side)-.5)-p;
             float r2=dot(delta,delta);
             if (r2>=64.) continue;
@@ -69,11 +69,11 @@ vec3 distantLights(vec3 p,vec3 n) {
             float cosine=.53+.47*max(0.,(dot(n,delta)+.5)*inv);
             if (r2>2.) {
                 vec3 middle=p+.5*delta;
-                ivec3 point=ivec3(floor(middle))+originFrame.xyz;
+                ivec3 point=ivec3(floor(middle))+viewOrigin.xyz;
                 int other=terrainPage(point.xz>>4);
                 if (other>=0) {
                     Octant wall=octantAt(other,point,false);
-                    float y=middle.y+float(originFrame.y);
+                    float y=middle.y+float(viewOrigin.y);
                     if (wall.kind>1 && wall.kind!=7 && wall.kind!=3 && wall.low<=y && wall.high>y+.03)
                         cosine*=wall.kind==4 ? .56 : .16;
                 }
@@ -92,9 +92,9 @@ vec3 distantLights(vec3 p,vec3 n) {
 // directly outside the face for lateral samples, including at chunk seams.
 float columnAmbient(vec3 p,vec3 n) {
     vec3 v = p+n*.002;
-    ivec2 origin = ivec2(floor(v.xz))+originFrame.xz;
+    ivec2 origin = ivec2(floor(v.xz))+viewOrigin.xz;
     vec2 f = fract(v.xz);
-    float y = v.y+float(originFrame.y);
+    float y = v.y+float(viewOrigin.y);
     bool top = n.y>.5;
     float occlusion = 0.;
     for (int i=0;i<4;i++) {
@@ -134,7 +134,7 @@ vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path)
 vec3 distantFinish(Lab lab,vec3 paint,vec3 n,vec3 ray,vec3 L,vec3 ambient,vec3 sun,float open) {
     vec3 ns=visibleNormal(n,lab.normal,-ray);
     DryMaterial mat=labFinish(lab,paint,dryMaterial(1,paint));
-    float wet=terrestrial ? max(weather,endFlash.x)*open*max(0.,n.y) : 0.;
+    float wet=terrestrial ? max(weather,wetnessLevel)*open*max(0.,n.y) : 0.;
     vec3 albedo=paint*(1.-(.19+.43*mat.porosity)*wet*(1.-mat.metallic));
     float coat=wet*(.34-.24*mat.porosity);
     vec3 f0=filmFresnel(mat,coat);
@@ -197,7 +197,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     vec3 light = directLight();
     float visibility = mix(1.,ridgeLight(p+.026*n,L,0.),materialScale.x);
-    if (L.y>.04 && visibility>0.) visibility *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
+    if (L.y>.04 && visibility>0.) visibility *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
     float open = hit.overhead ? .60 : leaves ? .71 : 1.;
     vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
@@ -256,7 +256,7 @@ vec3 aerialTerrain(vec3 Lout,vec3 ray,float meters,float fromHeight,float fade) 
 // boundary for the raster cutoff, distant surfaces and reflected rays.
 float knownBeyond(vec2 localXZ,vec2 dir) {
     if (terrain.ring.z==0) return 0.;
-    vec2 q = (localXZ+dir*4.+vec2(originFrame.xz-terrain.ring.xy*16))/16.+127.5;
+    vec2 q = (localXZ+dir*4.+vec2(viewOrigin.xz-terrain.ring.xy*16))/16.+127.5;
     if (any(greaterThan(abs(q-127.5),vec2(127.5)))) return 0.;
     ivec2 c = min(ivec2(q),ivec2(254));
     vec2 f = q-vec2(c);
@@ -326,7 +326,7 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
     vec3 tr=glass.through*paneTint(glass.id)*(1.-f)*(1.-.83*frame)*dielectric;
     vec3 edge=paint*airDiffuse();
     vec3 front=(f*spec+.31*frame*edge*dielectric)*lab.ao+labEmission(lab,paint);
-    float h=origin.y+float(originFrame.y);
+    float h=origin.y+float(viewOrigin.y);
     vec3 lit=aerialTerrain(front,ray,glass.t,h,0.)
         +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h,0.));
     return mix(max(vec3(0.),lit),background,terrainFade(p,ray,glass.t));
@@ -349,7 +349,7 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
             surface = mix(surface,reflectedSky(reflect(d,far.n),.022+.022*weather),f);
         }
         float fade = terrainFade(p,d,far.t);
-        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(originFrame.y),fade);
+        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(viewOrigin.y),fade);
         return glaze(glass,origin,d,radiance);
     }
     source = vec3(.08,.22,.95);

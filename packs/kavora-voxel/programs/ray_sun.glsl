@@ -7,7 +7,7 @@ vec3 outsideBeam(vec3 p,vec3 L) {
     ivec2 stepDir=ivec2(L.x<0. ? -1 : 1,1);
     ivec2 edge=max(stepDir,ivec2(0));
     vec2 inv=vec2(stepDir)/max(abs(L.xy),vec2(1e-20));
-    ivec3 cell=(ivec3(floor(p))+originFrame.xyz)>>4;
+    ivec3 cell=(ivec3(floor(p))+viewOrigin.xyz)>>4;
     float t=0.;
     while (cell.y*16<terrain.ring.w && cell.x>=terrain.known.x && cell.x<terrain.known.z) {
         int page=terrainPage(cell.xz);
@@ -16,7 +16,7 @@ vec3 outsideBeam(vec3 p,vec3 L) {
             if (uint(layer)<terrain.words[page+1] && terrain.words[page+8+3*layer]!=0u && !meshPresent(cell))
                 return terrainBeam(p+L*t,L);
         }
-        precise vec2 planes=(vec2((cell.xy+edge)*16-originFrame.xy)-p.xy)*inv;
+        precise vec2 planes=(vec2((cell.xy+edge)*16-viewOrigin.xy)-p.xy)*inv;
         t=min(planes.x,planes.y);
         cell.xy+=stepDir*ivec2(lessThanEqual(planes,vec2(t)));
     }
@@ -31,7 +31,7 @@ vec2 shadowUV(uint raw) {
 // Traversal order is unspecified. Take the closest committed opaque hit
 // or, on a transmitted path, the first attenuating layer along the ray.
 vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
-    vec3 origin=p+vec3(originFrame.xyz-rays.anchor.xyz);
+    vec3 origin=p+vec3(viewOrigin.xyz-rays.anchor.xyz);
     rayQueryEXT query;
     rayQueryInitializeEXT(query,casters,gl_RayFlagsNoneEXT,255u,
                           origin,0.,L,distanceLimit);

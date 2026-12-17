@@ -14,7 +14,7 @@ Lab unpainted(vec3 n) { return Lab(n,1.,uvec4(0),0u); }
 bool hasSpec(Lab m) { return (m.maps&2u)!=0u; }
 
 Lab readLab(ivec2 p, vec3 ns, bool layer) {
-    if ((sizeFlags.z&16384)==0) return unpainted(ns);
+    if ((packFlags&16384)==0) return unpainted(ns);
     vec4 packed = layer ? texelFetch(translucentLab,p,0) : texelFetch(solidLab,p,0);
     uvec4 data = uvec4(round(packed*65535.));
     uint mask = data.z>>8;

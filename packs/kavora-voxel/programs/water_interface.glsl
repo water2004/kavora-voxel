@@ -18,7 +18,7 @@ vec4 filteredBand(sampler2D field,vec2 coord,vec2 axis,vec2 footprint,float peri
 }
 
 vec3 waveNormal(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float sigma) {
-    vec2 x = positionTime.xz+pos.xz;
+    vec2 x = worldPosition.xz+pos.xz;
     float minor = length(inverseVP[1].xyz)*2.*dist/float(screen.y);
     vec2 footprint = vec2(minor/max(.012,abs(dot(geometry,ray))),minor);
     vec2 axis = normalize(ray.xz+vec2(.000001));

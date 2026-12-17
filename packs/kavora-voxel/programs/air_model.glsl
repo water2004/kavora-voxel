@@ -14,7 +14,7 @@ const float WET_EXTRA = .045;
 const float ALBEDO = .18;
 
 float airHeight() {
-    return clamp((positionTime.y - 63.) * .001, .001, TOP-.01);
+    return clamp((worldPosition.y - 63.) * .001, .001, TOP-.01);
 }
 
 float tangentMu(float h) {

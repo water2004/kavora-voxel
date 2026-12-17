@@ -6,7 +6,7 @@
 // keep every corner registered, even millions of blocks from the origin.
 vec2 pavingUV(mat2 axis,vec2 local) {
     // The origin is aligned to 16 m, so its transformed phase is integral.
-    vec2 phase = axis*vec2(originFrame.xz & 4095);
+    vec2 phase = axis*vec2(viewOrigin.xz & 4095);
     return axis*local + vec2(ivec2(phase) & 511);
 }
 vec3 pavingHollows(vec2 q) {
@@ -45,9 +45,8 @@ float poolSupport(vec2 p,ivec2 cell,int height) {
 
 float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMaterial mat) {
     if (!terrestrial || id==0 || id==16 || id==15 || id==7 || n.y<-.01) return 0.;
-    // Outside the End, endFlash.x carries the decaying ground reservoir.
     // Without a reservoir, the existing weather ramp controls both terms.
-    float level = saturate(mistScale.z*max(weather,endFlash.x));
+    float level = saturate(mistScale.z*max(weather,wetnessLevel));
     if (level<=.001) return 0.;
     bool top = n.y>.65;
     ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));

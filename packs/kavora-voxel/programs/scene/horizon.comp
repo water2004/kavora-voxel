@@ -23,7 +23,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
     float sun = mix(1.,ridgeLight(p+.027*n,L,0.),materialScale.x);
-    if (sun>0. && L.y>.04) sun *= cloudLight(positionTime.xyz+p-eye,L,secondsNow,weather);
+    if (sun>0. && L.y>.04) sun *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);
     vec3 ambient = airDiffuse()*(plant ? .79 : .59+.33*ns.y);
     if (leaves) ambient *= .78;
     else if (!plant) ambient *= columnAmbient(p,n);
@@ -106,9 +106,9 @@ void main() {
     float transition = overlapWeight(pos);
     if (z>0. && transition<=0.) return;
     vec3 ray = normalize(pos-eyeDisplacement());
-    float start = max(24.,deltaFar.w-24.);
+    float start = max(24.,terrainDistance-24.);
     float finish = z>0. ? length(pos)+2. : 4096.;
-    bool shells = (sizeFlags.z&8192)!=0;
+    bool shells = (packFlags&8192)!=0;
     float depth = shells ? texelFetch(surfaceDepth,pixel,0).r : 0.;
     float meshT = depth>0. ? .05/(depth*dot(vec3(vp[0].w,vp[1].w,vp[2].w),ray)) : 1e9;
     Glazing glass;
@@ -152,11 +152,11 @@ void main() {
             surface = mix(surface,reflection,waterFresnel(saturate(dot(n,-ray))));
         }
         float fade = terrainFade(p,ray,hit.t);
-        vec3 lit = aerialTerrain(surface,ray,hit.t,positionTime.y,fade);
+        vec3 lit = aerialTerrain(surface,ray,hit.t,worldPosition.y,fade);
         // Overworld terrain ends below the lowest deck. A ray reaching it
         // from above crosses the whole intervening volume. A ray starting
         // below cannot touch either deck before the terrain endpoint.
-        if (positionTime.y>CLOUD_BASE) {
+        if (worldPosition.y>CLOUD_BASE) {
             float curve = cloudCurvature(ray.y);
             vec2 span = cloudLimits(cloudOrigin().y,ray.y,curve,CLOUD_EXTENT,hit.t);
             if (span.y>span.x) {

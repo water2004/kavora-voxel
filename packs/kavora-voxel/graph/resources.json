@@ -31,6 +31,9 @@
     "frameDepth": {"source":"present.depth","binding":110},
     "motion": {"source":"present.motion","binding":111},
     "reactive": {"source":"present.reactive","binding":112},
+    "environment": {"source":"frame.environment","binding":123},
+    "weather": {"source":"frame.precipitation","binding":124},
+    "parameters": {"source":"pack.parameters","binding":125},
     "actorMotion": {"source":"attachment.motion","binding":122}
   },
   "output": 113,

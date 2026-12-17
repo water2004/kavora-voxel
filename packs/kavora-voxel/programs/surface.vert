@@ -25,10 +25,10 @@ void main() {
     uint address = words[base]+3u*i;
     uvec3 data = uvec3(words[address],words[address+1],words[address+2]);
     // Unwrap signed chunk deltas before conversion to floating point.
-    ivec2 delta = ivec2(batch,batch>>12) - (originFrame.xz>>4);
-    ivec2 corner = ((delta<<20)>>20)*16 - (originFrame.xz&15);
+    ivec2 delta = ivec2(batch,batch>>12) - (viewOrigin.xz>>4);
+    ivec2 corner = ((delta<<20)>>20)*16 - (viewOrigin.xz&15);
     ivec2 xz = corner+ivec2(data.x&15u,(data.x>>4)&15u);
-    int y = bitfieldExtract(int(data.x),8,12)-originFrame.y;
+    int y = bitfieldExtract(int(data.x),8,12)-viewOrigin.y;
     vec2 offset = (vec2((data.x>>24)&15u,data.x>>28)-8.)/24.;
     vec3 block = vec3(vec2(xz)+offset,float(y)).xzy;
     int vertex = gl_VertexIndex^(gl_VertexIndex>>1);
@@ -37,10 +37,10 @@ void main() {
     uv = uintBitsToFloat(uvec2(words[a+3],words[a+4]));
     uint b = data.y+20;
     bounds = uintBitsToFloat(uvec4(words[b],words[b+1],words[b+2],words[b+3]));
-    material = uvec2(words[b+4] | (uint(sizeFlags.z&16384)<<17),
+    material = uvec2(words[b+4] | (uint(KV_MAPPED)<<31),
                      data.z | (((data.x>>20)&15u)*17u<<24));
-    vec3 r = block+local-eyeHistory.xyz;
-    relative = r/max(24.,deltaFar.w-24.);
+    vec3 r = block+local-viewEye;
+    relative = r/max(24.,terrainDistance-24.);
     // Same jitter, rotation and bob translation as Sodium. Infinite
     // reverse depth decouples this draw from the raster far plane.
     gl_Position = vp*vec4(r,1.);

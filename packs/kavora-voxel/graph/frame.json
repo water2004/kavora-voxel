@@ -3,7 +3,12 @@
   "trace": "daylight&&shadow_mode",
   "particles": "particles",
   "wetness": "max(rain,moisture-gameDelta/40)",
-  "flags": "captured+stride*2+radius*16+splashes*256+immersed*1024+nether*2048+end*4096+surface*8192+lab*16384+mobile*32768+reconstruct*65536",
+  "queries": {
+    "cameraMedium": "camera.medium",
+    "nightBoost": "player.nightVision",
+    "darkening": "player.darkness",
+    "blind": "player.blindness"
+  },
   "state": {
     "ridgeAngle": "0",
     "mapFrames": "0",
@@ -66,6 +71,14 @@
     "saturation*.01",
     "contrast*.01",
     "warmth*.01",
-    "temporal"
+    "temporal",
+    "captured+stride*2+radius*16+splashes*256+immersed*1024+nether*2048+end*4096+surface*8192+lab*16384+mobile*32768+reconstruct*65536",
+    "debugView",
+    "floor(seconds/256)%1024",
+    "seconds%256",
+    "cameraMedium",
+    "nightBoost",
+    "darkening",
+    "blind"
   ]
 }

@@ -51,7 +51,7 @@ void main() {
     Reprojection motion = reprojectPixel(p,uv,current.w);
     vec2 oldUV = motion.historyUV;
     float velocity = length(motion.pixels);
-    float translation = length(deltaFar.xyz);
+    float translation = length(viewDelta);
     // Camera metres alone cannot measure the footprint of a distant rod.
     // Translation only matters through projected velocity and parallax.
     float moving = smoothstep(.035,.82,velocity);
@@ -78,7 +78,7 @@ void main() {
         return;
     }
     vec3 color = mix(current.rgb,mean/weight,.93*moving);
-    if (eyeHistory.w!=0. && motion.inFront && all(lessThan(abs(oldUV-.5),vec2(.5)))) {
+    if (historyState!=0. && motion.inFront && all(lessThan(abs(oldUV-.5),vec2(.5)))) {
         vec3 prev = moving>.01 ? historyCubic(oldUV) : textureLod(history,oldUV,0.).rgb;
         // A rotation produces the same flow at different depths. A depth
         // discontinuity invalidates history only when parallax separates it.
@@ -98,7 +98,7 @@ void main() {
         // uncovers its background. Adjacent pages retain strict clipping
         // on the edit frame for changes in indirect and cast light.
         bool localEdit=false;
-        if (eyeHistory.w<0.) {
+        if (historyState<0.) {
             ivec3 receiver=ivec3(floor(eye+motion.position));
             ivec3 prior=ivec3(floor(eye+normalize(motion.position)*prevZ));
             if ((!motion.sky && editedSection(receiver)) || (!wasSky && editedSection(prior))) keep=0.;

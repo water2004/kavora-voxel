@@ -52,18 +52,18 @@ uvec3 skyProjection(int base,ivec2 column) {
 // Only extrapolate the observed water interval, never a cave below it.
 float observedWaterDepth(vec3 p) {
     if (!terrestrial || terrain.ring.z==0) return 0.;
-    ivec2 col = ivec2(floor(p.xz))+originFrame.xz;
+    ivec2 col = ivec2(floor(p.xz))+viewOrigin.xz;
     int slotId = terrainPage(col>>4);
     if (slotId<0) return 0.;
     uvec3 data = skyProjection(slotId,col);
-    float y = p.y+float(originFrame.y);
+    float y = p.y+float(viewOrigin.y);
     if (columnKind(data)!=3 || y<columnGround(data)-.06) return 0.;
     return max(0.,columnTop(data)-y);
 }
 
 float islandOverlap(vec3 pos) {
     float range=max(abs(pos.y),length(pos.xz));
-    return smoothstep(.865,1.020,range/max(48.,deltaFar.w));
+    return smoothstep(.865,1.020,range/max(48.,terrainDistance));
 }
 
 struct Octant {
@@ -114,7 +114,7 @@ Octant octantAt(int base,ivec3 p,bool mesh) {
 // Exact per-block material for raster hits beyond the local voxel cache.
 // Never borrow a coarser octant's representative for a single face.
 Octant residentCell(ivec3 local) {
-    ivec3 cell=local+originFrame.xyz;
+    ivec3 cell=local+viewOrigin.xyz;
     int page=terrainPage(cell.xz>>4);
     if (page>=0) {
         Octant o=octantAt(page,cell,false);
@@ -175,12 +175,12 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
     vec3 dir=mix(max(vec3(1e-7),d),min(vec3(-1e-7),d),lessThan(d,vec3(0.)));
     vec3 inv=1./dir;
     ivec3 stepDir=ivec3(sign(dir)), mask=max(stepDir,ivec3(0));
-    float y0=origin.y+float(originFrame.y);
+    float y0=origin.y+float(viewOrigin.y);
     float limit=(float(terrain.ring.w)+.01-y0)*inv.y;
     if (dir.y<0.) first=max(first,limit);
     else last=min(last,limit);
-    vec2 lo=vec2(max(terrain.known.xy,terrain.ring.xy-128)*16-originFrame.xz);
-    vec2 hi=vec2(min(terrain.known.zw,terrain.ring.xy+128)*16-originFrame.xz);
+    vec2 lo=vec2(max(terrain.known.xy,terrain.ring.xy-128)*16-viewOrigin.xz);
+    vec2 hi=vec2(min(terrain.known.zw,terrain.ring.xy+128)*16-viewOrigin.xz);
     vec2 a=(lo-origin.xz)*inv.xz,b=(hi-origin.xz)*inv.xz;
     vec2 enter=min(a,b),leave=max(a,b);
     float t=max(first,max(enter.x,enter.y));
@@ -193,7 +193,7 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
         precise vec3 nearT=(vec3(local+1-mask)-origin)*inv;
         precise vec3 farT=(vec3(local+mask)-origin)*inv;
         local+=stepDir*(ivec3(lessThanEqual(farT,vec3(t)))-ivec3(greaterThan(nearT,vec3(t))));
-        ivec3 cell=local+originFrame.xyz;
+        ivec3 cell=local+viewOrigin.xyz;
         ivec2 chunk=cell.xz>>4;
         int base;
         int width=terrainSpan(chunk,base);
@@ -221,7 +221,7 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
                 width=shaped ? 1 : 1<<o.level;
             }
         }
-        ivec3 corner=(cell& -width)-originFrame.xyz+mask*width;
+        ivec3 corner=(cell& -width)-viewOrigin.xyz+mask*width;
         precise vec3 exitT=(vec3(corner)-origin)*inv;
         if (!vertical) exitT.y=1e30;
         float next=min(exitT.x,min(exitT.y,exitT.z));

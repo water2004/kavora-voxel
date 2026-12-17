@@ -9,7 +9,7 @@ layout(binding=KV_BIND_LAB_INDEX) uniform sampler2D u_LabIndex;
 #undef LAB_ATLAS
 
 Lab faceLab(uint id, int face, vec3 local, vec3 n, vec3 ray, float span) {
-    if ((sizeFlags.z&16384)==0 || id==0u) return unpainted(n);
+    if ((packFlags&16384)==0 || id==0u) return unpainted(n);
     uvec2 region=modelFace(id,face);
     vec2 lo=unpackUnorm2x16(region.x), hi=unpackUnorm2x16(region.y);
     vec2 f=face<2 ? local.xz : face<4 ? local.xy : local.zy;

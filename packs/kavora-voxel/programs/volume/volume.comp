@@ -5,7 +5,7 @@
 // the same weather field along the light so the cloud banks cast broad
 // shadows without inventing geometry at the limit of exploration.
 vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
-    float h = positionTime.y-64.;
+    float h = worldPosition.y-64.;
     if (ray.y>=-.01 || h<=64. || clear<.002) return vec2(0.);
     float t = h/(-ray.y);
     float weight = smoothstep(64.,248.,h)*(1.-smoothstep(9600.,20000.,t))*clear;
@@ -22,7 +22,7 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     float covered = (1.-exp(-deckDepth-4.*weather*weather))*smoothstep(.05,.25,L.y);
     covered *= skyScale.x<0. ? 0. : skyScale.y;
     float beam = 1.-.81*covered;
-    vec2 drift = positionTime.xz-vec2(1.,.5)*secondsNow;
+    vec2 drift = worldPosition.xz-vec2(1.,.5)*secondsNow;
     float depth = 0.;
     for (int i=0;i<4;i++) {
         float y = (float(i)+.5)*34.;

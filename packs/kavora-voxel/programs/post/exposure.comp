@@ -36,10 +36,10 @@ void main() {
     // Keep adapting through local scene edits. Only discontinuous cameras
     // and render target changes invalidate the previous meter reading.
     float ev = aim;
-    if (timing.y>0.) {
+    if (float(viewContinuous)>0.) {
         float old = imageLoad(meter,ivec2(0)).x;
         float rate = aim>old ? 2.12 : 4.35;
-        ev = mix(aim,old,exp(-timing.x*rate));
+        ev = mix(aim,old,exp(-wallDelta*rate));
     }
-    imageStore(meter,ivec2(0),vec4(ev,average,aim,timing.x));
+    imageStore(meter,ivec2(0),vec4(ev,average,aim,wallDelta));
 }

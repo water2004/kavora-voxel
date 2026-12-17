@@ -2,7 +2,7 @@
 // collisions use the frozen grid at the underlying material resolution.
 const float iceThickness=1000.;
 const float iceExtinction=.02;
-vec3 iceOrigin() { return vec3(0.,positionTime.y-(63.+8181.-.5*iceThickness),0.); }
+vec3 iceOrigin() { return vec3(0.,worldPosition.y-(63.+8181.-.5*iceThickness),0.); }
 
 float iceIntervals(vec3 ray, out vec4 bins[12], out int count) {
     count=0;

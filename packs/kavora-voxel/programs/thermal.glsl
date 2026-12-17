@@ -3,7 +3,7 @@ const vec3 MOLTEN = vec3(1.92,.42,.048);
 layout(binding=79) uniform sampler3D thermalTex;
 
 vec3 thermalOrigin() {
-    return vec3(-96.,-float(originFrame.y),-96.);
+    return vec3(-96.,-float(viewOrigin.y),-96.);
 }
 
 // Directional first moment and spherical mean, with the common emission

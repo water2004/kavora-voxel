@@ -247,7 +247,7 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
-                          RenderTarget target,ByteBuffer uniforms,ByteBuffer mobile,
+                          RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
                           Layers layers,int instances) {
         if (closed || target.getColorTexture().getFormat()!=GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
             uploads.clear();
@@ -328,15 +328,16 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,
-            Layers layers,ByteBuffer uniforms) {
+            Layers layers,java.util.Map<Input,ByteBuffer> uniforms) {
         var sets=kernels.descriptors(s);
         scene.bind(s,sets,inputs,target,layers,worldBuffer);
-        if (spec.reads(Input.camera)) {
+        for (var block:uniforms.entrySet()) {
+            var data=block.getValue();
             long alignment=device.getDeviceInfo().limits().minUniformOffsetAlignment();
-            var params=encoder.transientMemory().uploadStaging(uniforms,alignment,GpuBuffer.USAGE_UNIFORM);
-            sets.get(spec.slot(Input.camera)).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+            var params=encoder.transientMemory().uploadStaging(data,alignment,GpuBuffer.USAGE_UNIFORM);
+            sets.get(spec.slot(block.getKey())).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                 .pBufferInfo(VkDescriptorBufferInfo.calloc(1,s).buffer(((VulkanGpuBuffer)params.buffer()).vkBuffer())
-                    .offset(params.offset()).range(uniforms.remaining()));
+                    .offset(params.offset()).range(data.remaining()));
         }
         resources.bind(s,sets,inputs==null?0:inputs.resolved());
         return sets;

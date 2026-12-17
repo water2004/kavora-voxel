@@ -59,7 +59,7 @@ void main() {
     vec3 wb = exp2((tint-warm*smoothstep(-1.7,1.2,log2(max(Y,1e-6)))*vec3(1.27,1.10,.29))*warmth);
     // A cool overcast surround leaves the lit tungsten and fire colours
     // intact. Fade the response with altitude as we rise above the storm.
-    float overcast = terrestrial && !immersed ? weather*(1.-smoothstep(720.,1580.,positionTime.y)) : 0.;
+    float overcast = terrestrial && !immersed ? weather*(1.-smoothstep(720.,1580.,worldPosition.y)) : 0.;
     float amber = smoothstep(.18,.77,(x.r-x.b)/max(.008,x.r+x.b));
     vec3 rainTint = mix(vec3(.744,1.048,1.31),vec3(1.04,.981,.914),amber);
     vec3 graded = x*wb*mix(vec3(1.),rainTint,overcast);
@@ -74,6 +74,16 @@ void main() {
     mapped += .085*mapped*(1.-mapped)*(2.*mapped-1.);
     mapped = (mapped-.5)*gradeScale.y+.5;
     mapped = mix(vec3(luminance(mapped)),mapped,.994*gradeScale.x);
+    // These responses belong to this grade. The host only supplies game state.
+    if (viewer.y>0.) mapped=mix(mapped,sqrt(max(mapped,vec3(0.))),viewer.y);
+    mapped *= 1.-saturate(viewer.z*2.);
+    if (viewer.x==2. || viewer.x==3. || viewer.w>0.) {
+        float depth=texelFetch(depthTex,src,0).x;
+        float distanceToEye=depth>0. ? length(reconstruct(uv,depth)-eyeDisplacement()) : terrainDistance;
+        if (viewer.x==2.) mapped=mix(mapped,vec3(.81,.245,.034),1.-exp(-3.*distanceToEye));
+        if (viewer.x==3.) mapped=mix(mapped,vec3(.79,.855,.94),1.-exp(-1.45*distanceToEye));
+        mapped *= 1.-viewer.w*smoothstep(1.,5.,distanceToEye);
+    }
     mapped *= 1.-imageScale.w*.21*dot(uv-.5,uv-.5);
     mapped += (noise(vec2(p))-.5)/255.;
     present(p,mapped);

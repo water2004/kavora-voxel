@@ -51,9 +51,12 @@ final class ShaderSources {
         return out.toString();
     }
 
-    String surface(String file) throws IOException {
+    String surface(String file) throws IOException { return surface(file,false); }
+
+    String surface(String file,boolean lab) throws IOException {
         var out = new StringBuilder();
         append(out, file);
+        out.insert(out.indexOf("\n")+1,"#define KV_MAPPED "+(lab ? 1 : 0)+"\n");
         return out.toString();
     }
 

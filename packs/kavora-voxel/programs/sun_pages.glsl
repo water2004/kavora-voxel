@@ -8,7 +8,7 @@ const int PAGE_WAYS=4;
 ivec2 pageGrid() { return imageSize(sunPool)/8; }
 
 vec3 sunAnchor() {
-    return vec3(ivec3(terrain.ring.x*16,0,terrain.ring.y*16)-originFrame.xyz);
+    return vec3(ivec3(terrain.ring.x*16,0,terrain.ring.y*16)-viewOrigin.xyz);
 }
 
 vec3 lightCoords(vec3 p,vec3 L) {

@@ -16,11 +16,11 @@ void main() {
         vec4 clip = vp*vec4(hit,1.);
         z = clip.w>0. ? clamp(clip.z/clip.w,0.,1.) : 0.;
     } else if (m.sky) z=0.;
-    bool valid = m.inFront && eyeHistory.w!=0. && all(lessThan(abs(m.pixels),vec2(screen)));
+    bool valid = m.inFront && historyState!=0. && all(lessThan(abs(m.pixels),vec2(screen)));
     float mask = m.liquid ? .45 : light.w==4. ? .3 : 0.;
     if (!m.sky) {
         mask=max(mask,movingChange(eye+m.position));
-        if ((m.actor && !m.tracked) || (eyeHistory.w<0. && editedSection(ivec3(floor(eye+m.position))))) mask=1.;
+        if ((m.actor && !m.tracked) || (historyState<0. && editedSection(ivec3(floor(eye+m.position))))) mask=1.;
     }
     float coverage = forwardCoverage(p);
     if (coverage>0.) {

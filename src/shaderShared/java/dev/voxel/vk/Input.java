@@ -42,6 +42,10 @@ public record Input(String path,Port port) {
     public static final Input reactive=define("present.reactive",Port.storage);
     public static final Input camera=define("frame.camera",Port.uniform);
 
+    public static final Input environment=define("frame.environment",Port.uniform);
+    public static final Input weather=define("frame.precipitation",Port.uniform);
+    public static final Input parameters=define("pack.parameters",Port.uniform);
+
     static Input resolve(String path,SceneSpec scene) throws IOException {
         var input=fixed.get(path);
         if (input!=null) return input;

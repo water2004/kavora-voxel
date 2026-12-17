@@ -13,7 +13,7 @@ const ivec3 gridSize = ivec3(64,40,64);
 ivec3 gridBase() { return ivec3(floor(eye))-gridSize/2; }
 int gridIndex(ivec3 q) { return q.x + 64*(q.z + 64*q.y); }
 int draftIndex(ivec3 cell) {
-    ivec3 p = cell+originFrame.xyz;
+    ivec3 p = cell+viewOrigin.xyz;
     return gridIndex(ivec3(p.x&63,int((uint(p.y)^0x80000000u)%40u),p.z&63));
 }
 ivec3 gridInvocation() {
@@ -25,9 +25,9 @@ bool inGrid(ivec3 q) { return all(lessThan(uvec3(q),uvec3(gridSize))); }
 // update phase, including edits and newly exposed cells on a scroll.
 #include "mobile.glsl"
 bool refreshProbe(ivec3 cell) {
-    ivec3 old = cell-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
-    int phase = (cell.y+((cell.z+originFrame.z)>>4))&3;
-    return eyeHistory.w<=0. || !inGrid(old) || phase==(originFrame.w&3)
+    ivec3 old = cell-ivec3(floor(eye-viewDelta))+gridSize/2;
+    int phase = (cell.y+((cell.z+viewOrigin.z)>>4))&3;
+    return historyState<=0. || !inGrid(old) || phase==(frameNumber&3)
         || movingChange(vec3(cell)+.5)>.5;
 }
 
@@ -72,7 +72,7 @@ int lightTile(vec3 p) {
 ivec3 emitterCell(int tile, int i) {
     uint encoded = lights[tile+2+i];
     ivec3 slotPos = ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
-    return (slotPos-originFrame.xyz)&(extent-1);
+    return (slotPos-viewOrigin.xyz)&(extent-1);
 }
 float emitterRadius(uint type) { return type==2u ? .46 : type==7u ? .083 : .16; }
 

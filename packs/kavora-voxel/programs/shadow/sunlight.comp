@@ -19,7 +19,7 @@ void main() {
         vec3 dir = mainLight();
         trans = columnVisibility(p,dir);
         if (dir.y>.04 && any(greaterThan(trans,vec3(.01)))) {
-            trans *= cloudLight(positionTime.xyz+(p-eye),dir,secondsNow,weather);
+            trans *= cloudLight(worldPosition.xyz+(p-eye),dir,secondsNow,weather);
         }
     }
     uvec2 entry = lampAt(cell);

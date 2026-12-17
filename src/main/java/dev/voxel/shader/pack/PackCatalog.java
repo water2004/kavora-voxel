@@ -14,6 +14,7 @@ import static dev.voxel.KavoraVoxel.LOG;
 final class PackCatalog implements AutoCloseable {
     private FileSystem archive;
     GraphPlan plan;
+    GameValues values;
     PackControls controls;
     String selected;
 
@@ -36,6 +37,7 @@ final class PackCatalog implements AutoCloseable {
             dev.voxel.terrain.SceneTargets.validate(spec.capture);
             var graph = new GraphPlan(spec);
             controls = new PackControls(spec,entry.settings());
+            values=new GameValues(spec.params.queries);
             plan = graph;
             LOG.info("Selected shader pack {} from {} ({} passes, exports {}, voxels {})",
                     spec.id,entry.file(),spec.passCount(),spec.exports,spec.voxels());

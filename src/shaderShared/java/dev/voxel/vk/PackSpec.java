@@ -95,7 +95,8 @@ public final class PackSpec {
         }
     }
     public static final class Frame {
-        public String sun = "sunAngle", trace = "0", particles = "0", wetness = "rain", flags = "0";
+        public String sun = "sunAngle", trace = "0", particles = "0", wetness = "rain";
+        public Map<String,String> queries = Map.of();
         public String[] parameters = {};
         public Map<String,String> variables = Map.of();
         public Map<String,String> dispatch = Map.of();
@@ -214,6 +215,8 @@ public final class PackSpec {
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
             add(value.binding,input.port());
         }
+        if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
+            throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
         var names=new HashSet<String>();
         for (int i=0;i<steps.length;i++) {
             var p=steps[i];

@@ -59,6 +59,6 @@ vec3 waterSunlight(vec3 p,vec3 air,vec3 bent,bool detailed,out float path) {
     if (path<0.) return vec3(0.);
     vec3 q = p+bent*(path+.012);
     vec3 trans = columnVisibility(q,air);
-    if (air.y>.04) trans *= cloudLight(positionTime.xyz+(q-eye),air,secondsNow,weather);
+    if (air.y>.04) trans *= cloudLight(worldPosition.xyz+(q-eye),air,secondsNow,weather);
     return tint*trans*waterBeamThrough(air,bent,path);
 }

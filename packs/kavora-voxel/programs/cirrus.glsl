@@ -19,7 +19,7 @@ void addCirrus(vec3 ray,inout vec4 sky,inout float invDepth) {
     const float thickness = 1000.;
     const float base = 63.+1000.*ICE_KM-.5*thickness;
     const float reach = 24000.;
-    float y = positionTime.y-base;
+    float y = worldPosition.y-base;
     bool front = y>0. && ray.y<0.;
     float behind = front ? 1. : sky.a;
     float amount = 1.-smoothstep(.24,.94,weather);

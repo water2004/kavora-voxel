@@ -56,11 +56,11 @@ vec4 stabilize(ivec2 p,vec4 now) {
     vec4 g=imageLoad(sunGuide,p);
     // A resolved contact has no Monte Carlo uncertainty. Repeated
     // bilinear reprojection would spread its silhouette across the floor.
-    if (g.z==0. || now.a==0. || eyeHistory.w==0. || gradeScale.w<.5) return fresh;
+    if (g.z==0. || now.a==0. || historyState==0. || gradeScale.w<.5) return fresh;
     vec3 pos=reconstruct(pixelUv(p),texelFetch(solidDepth,p,0).r);
-    if (eyeHistory.w<0. && editedBeam(eye+pos)) return fresh;
+    if (historyState<0. && editedBeam(eye+pos)) return fresh;
     bool actor=g.z<0.;
-    vec3 before=pos+deltaFar.xyz;
+    vec3 before=pos+viewDelta;
     if (actor && !previousActorPosition(p,before)) return fresh;
     float support;
     vec3 normal=decodeNormal(g.xy);
@@ -87,7 +87,7 @@ vec4 stabilize(ivec2 p,vec4 now) {
     vec3 residual=abs(old.rgb-bounded);
     float reject=smoothstep(error,3.*error+.025,max(residual.x,max(residual.y,residual.z)));
     // Compare the sun's angular motion to its own disk, even at rest.
-    float drift=abs(endFlash.y)/SUN_RADIUS;
+    float drift=abs(sin(solarDelta))/SUN_RADIUS;
     float trust=support*(1.-reject)*exp2(-6.*drift);
     // Keep the shadow history short. Final antialiasing owns subpixel
     // silhouettes, particularly when crossing a contact edge.

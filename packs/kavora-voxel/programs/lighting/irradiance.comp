@@ -46,10 +46,10 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
         int face = axis.x!=0 ? 0 : axis.y!=0 ? 1 : 2;
         int side = int(n[face]<0.);
         vec3 ambient = inEnd ? airLight(2*face+side)*lightingScale.y+flashLight() : sky*open*open*(.65+.35*n.y);
-        ivec3 old = adjacent-ivec3(floor(eye-deltaFar.xyz))+gridSize/2;
-        if (eyeHistory.w>.0 && inGrid(old)) {
+        ivec3 old = adjacent-ivec3(floor(eye-viewDelta))+gridSize/2;
+        if (historyState>.0 && inGrid(old)) {
             vec3 previous = energy(lobes[3*gridIndex(old)+face][side]);
-            ambient = mix(ambient,previous,probeCoverage(vec3(adjacent)+.5-(eye-deltaFar.xyz)));
+            ambient = mix(ambient,previous,probeCoverage(vec3(adjacent)+.5-(eye-viewDelta)));
         }
         vec3 flux = ambient+lightingScale.z*lampIrradiance(adjacent,n,false);
         bool submerged = worldKind(outside)==3u;
@@ -94,7 +94,7 @@ void main() {
     vec3 weight = vec3(0.);
     // Complementary latitudes and azimuths at adjacent probes. Anchor to the
     // absolute block lattice so scrolling and camera jitter cannot move the pattern.
-    ivec3 world = cell+originFrame.xyz;
+    ivec3 world = cell+viewOrigin.xyz;
     int layer = (world.x + 3*world.y + 5*world.z)&7;
     for (int i=0;i<12;i++) {
         vec3 d = probeDirection(layer,i);

@@ -17,7 +17,7 @@ layout(binding=107) uniform sampler2D diskRanks;
 vec2 diskShift(ivec2 p,bool temporal) {
     vec2 rank=texelFetch(diskRanks,p%textureSize(diskRanks,0),0).rg;
     vec2 shift=(rank*255.+.5)/256.;
-    uvec2 stepper=uint(originFrame.w)*uvec2(0xc13fa9a9u,0x91e10da5u);
+    uvec2 stepper=uint(frameNumber)*uvec2(0xc13fa9a9u,0x91e10da5u);
     return temporal ? fract(shift+vec2(stepper>>8)*(1./16777216.)) : shift;
 }
 
@@ -36,7 +36,7 @@ vec4 sampleSun(ivec2 pixel,vec3 p,vec3 L,out float variance) {
         vec3 d=(cos(angle)*lateral+vec3(0.,0.,sin(angle)))*radius;
         for (int side=0;side<2;side++) {
             vec4 ray=traceShadowSegment(p,normalize(L+(side==0 ? d : -d)),
-                    length(p+vec3(originFrame.xyz-rays.anchor.xyz))+rays.extent.x);
+                    length(p+vec3(viewOrigin.xyz-rays.anchor.xyz))+rays.extent.x);
             sum+=ray.rgb;
             square+=ray.rgb*ray.rgb;
             float w=1.-luminance(ray.rgb);

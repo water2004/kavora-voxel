@@ -2,14 +2,14 @@
 #define KV_WORLD
 #include "api/voxels.glsl"
 
-// Integer coordinates relative to the section-aligned window originFrame.xyz.
+// Integer coordinates relative to the section-aligned window viewOrigin.xyz.
 // World axes, no view transform or jitter. Unknown cells are not loaded air.
 const ivec3 worldExtent = ivec3(128,64,128);
 const uint KV_UNKNOWN = 0u, KV_AIR = 1u, KV_SOLID = 2u, KV_WATER = 3u,
            KV_LEAVES = 4u, KV_GLASS = 5u, KV_PARTIAL = 6u, KV_THIN = 7u;
 
 bool worldContains(ivec3 p) { return all(lessThan(uvec3(p),uvec3(worldExtent))); }
-ivec3 worldSlot(ivec3 p) { return (p+originFrame.xyz)&(worldExtent-1); }
+ivec3 worldSlot(ivec3 p) { return (p+viewOrigin.xyz)&(worldExtent-1); }
 int worldPage(ivec3 p) {
     ivec3 q = worldSlot(p)>>4;
     return q.x+8*q.z+64*q.y;
@@ -31,7 +31,7 @@ uint worldChangeCount() { return changedSectionCount; }
 ivec3 worldChangedSection(uint i) {
     uint page = changedSectionSlots[i];
     ivec3 slotPos = ivec3(page&7u,page>>6,(page>>3)&7u);
-    return (slotPos*16-originFrame.xyz)&(worldExtent-1);
+    return (slotPos*16-viewOrigin.xyz)&(worldExtent-1);
 }
 bool worldSectionResident(ivec3 p) { return (worldLoad(p).x>>24)!=KV_UNKNOWN; }
 bool worldSectionChanged(ivec3 p,uint previous) { return worldSectionRevision(p)!=previous; }
@@ -113,11 +113,11 @@ ivec3 worldOffset4(int k) { return ivec3(k&3,k>>4,(k>>2)&3); }
 // First open cell and precipitation class. Keep columns outside the window dry.
 ivec2 worldPrecipitation(ivec2 cell) {
     if (any(greaterThanEqual(uvec2(cell),uvec2(worldExtent.xz)))) return ivec2(0);
-    ivec2 p = (cell+originFrame.xz)&(worldExtent.xz-1);
+    ivec2 p = (cell+viewOrigin.xz)&(worldExtent.xz-1);
     int page = (p.x>>4)+8*(p.y>>4);
     int i = (page<<8)+(p.x&15)+((p.y&15)<<4);
     uint word = precipitation[i>>1] >> uint((i&1)*16);
-    return ivec2(bitfieldExtract(int(word),0,14)-originFrame.y,(word>>14u)&3u);
+    return ivec2(bitfieldExtract(int(word),0,14)-viewOrigin.y,(word>>14u)&3u);
 }
 #endif
 #ifdef KV_BIND_AREA_SOURCES
@@ -136,12 +136,12 @@ WorldArea worldArea(int list,int i) {
 }
 #endif
 #ifdef KV_BIND_EMITTER_BRICKS
-// Four-block coordinates relative to originFrame. Each XZY bit in a page
+// Four-block coordinates relative to viewOrigin. Each XZY bit in a page
 // identifies one nonempty source group, independent of its medium data.
 const ivec3 worldBrickMin = ivec3(-48,-24,-48);
 const ivec3 worldBrickEnd = worldBrickMin+ivec3(128,64,128);
 int worldEmitterPage(ivec3 section) {
-    ivec3 p = section+(originFrame.xyz>>4);
+    ivec3 p = section+(viewOrigin.xyz>>4);
     return (p.y&15) | ((p.x&31)<<4) | ((p.z&31)<<9);
 }
 uvec2 worldPointGroups(int page) { return emitterSections[page].points; }

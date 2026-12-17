@@ -11,7 +11,7 @@ const float CLOUD_RANGE = 24000.;
 // XZ stays camera-relative, Y is height above the condensation level.
 // CPU origins retain the phase of the weather maps outside the terrain wrap.
 vec3 cloudOrigin() {
-    return vec3(0.,positionTime.y-CLOUD_BASE,0.);
+    return vec3(0.,worldPosition.y-CLOUD_BASE,0.);
 }
 
 float cloudCurvature(float mu) {

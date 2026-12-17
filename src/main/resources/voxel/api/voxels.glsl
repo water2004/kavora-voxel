@@ -5,6 +5,7 @@ layout(std430,binding=KV_BIND_VOXELS) readonly buffer World {
     uint sectionRevision[256];
     uint changedSectionCount;
     uint changedSectionSlots[256];
+    uint editedPages[8];
 };
 #endif
 #ifdef KV_BIND_BLOCK_MODELS

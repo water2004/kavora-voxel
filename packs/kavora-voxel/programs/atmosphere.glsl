@@ -12,7 +12,7 @@ vec3 airLight(int index) {
 vec3 directLight() {
     if (inNether) return vec3(0.);
     if (inEnd) return airLight(7)*lightingScale.x;
-    return airLight(int(keyBeam.z))*(keyBeam.w*lightingScale.x/AIR_PI);
+    return airLight(int(shadowState.z))*(shadowState.w*lightingScale.x/AIR_PI);
 }
 vec3 flashLight() { return endFlash.w*vec3(.044,.038,.087); }
 

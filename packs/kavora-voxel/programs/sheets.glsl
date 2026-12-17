@@ -1,7 +1,7 @@
 // Only the low 12 bits of the position seed (bits 16..27 of the
 // polynomial) are needed, so 32-bit wrapping arithmetic is sufficient.
 vec3 plantOffset(ivec3 cell, vec2 range) {
-    ivec3 xyz = cell+originFrame.xyz;
+    ivec3 xyz = cell+viewOrigin.xyz;
     uint a = uint(xyz.x)*3129871u ^ uint(xyz.z)*116129781u;
     uint seed = (a*a*42317861u+a*11u)>>16u;
     vec3 f = vec3((uvec3(seed)>>uvec3(0,4,8))&15u)/15.;

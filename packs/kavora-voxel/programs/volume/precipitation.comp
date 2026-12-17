@@ -159,10 +159,10 @@ void sediment() {
     if (lane>=uint(15*splashLevel) || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(21)))) return;
     vec2 drift = vec2(16.,8.)*(windTime/256.);
     ivec2 base = ivec2(floor(eye.xz-drift))+ivec2(gl_WorkGroupID.xy)-10;
-    ivec2 site = (originFrame.xz+base-ivec2(16,8)*windCycle)&ivec2(16383,8191);
+    ivec2 site = (viewOrigin.xz+base-ivec2(16,8)*windCycle)&ivec2(16383,8191);
     vec4 seed = weatherNoise(site,lane+67u);
     vec2 xz = vec2(base)+seed.xy+drift-eye.xz;
-    float fall = float((windCycle*8+originFrame.y)&31)+windTime/32.;
+    float fall = float((windCycle*8+viewOrigin.y)&31)+windTime/32.;
     float y = mod(32.*seed.z-fall-eye.y+16.,32.)-16.;
     vec3 delta = vec3(xz.x,y,xz.y)+.095*sin(6.283185*(seed.zxy+vec3(21.,13.,17.)*(windTime/256.)));
     float d = length(delta);
@@ -196,7 +196,7 @@ void main() {
     vec2 frame = eye.xz-wind*clock;
     ivec2 offset = ivec2(gl_WorkGroupID.xy)-weatherRadius-2;
     ivec2 patchBase = ivec2(floor(frame))+offset;
-    ivec2 site = (originFrame.xz+patchBase-cycle*ivec2(80,32))&65535;
+    ivec2 site = (viewOrigin.xz+patchBase-cycle*ivec2(80,32))&65535;
     uint lane = gl_LocalInvocationIndex;
     vec4 seed = weatherNoise(site,lane);
     vec2 launch = vec2(patchBase)+seed.xy;
@@ -211,7 +211,7 @@ void main() {
     if (!snow && (mask.x&column)==0u) return;
     if (snow && lane>=32u) return;
     float speed = (snow ? 1.+floor(seed.w*3.) : 19.+floor(seed.w*11.))*.5;
-    float first = 32.*seed.z-float(originFrame.y&31);
+    float first = 32.*seed.z-float(viewOrigin.y&31);
     float base = first-32.*floor((first-speed*clock-eye.y+16.)/32.);
     float y = base-speed*clock-eye.y;
     float top = float(worldPrecipitation(cell).x);

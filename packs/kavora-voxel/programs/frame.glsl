@@ -3,7 +3,14 @@ layout(binding=KV_BIND_COLOR) uniform sampler2D scene;
 layout(binding=KV_BIND_DEPTH) uniform sampler2D depthTex;
 layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
 #include "api/camera.glsl"
-    // Pack parameters from graph/frame.json follow the camera block.
+};
+layout(std140,binding=KV_BIND_ENVIRONMENT) uniform Environment {
+#include "api/environment.glsl"
+};
+layout(std140,binding=KV_BIND_WEATHER) uniform PrecipitationMask {
+#include "api/precipitation.glsl"
+};
+layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     vec4 cloudPhase;  // wind-relative position in the low weather map
     vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
     vec4 lightingScale; // sun, diffuse sky, lamps, indirect
@@ -13,6 +20,8 @@ layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
     vec4 waterScale;    // waves, extinction, caustics, submerged shafts
     vec4 imageScale;    // EV, metering, bloom, vignette
     vec4 gradeScale;    // saturation, contrast, warmth, TAA
+    vec4 framePolicy;   // feature flags, debug view, wind cycle, wind phase
+    vec4 viewer;        // camera medium, night vision, darkness, blindness
 };
 #include "api/world.glsl"
 layout(binding=4) uniform sampler2D history;
@@ -48,28 +57,29 @@ layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
 layout(binding=35) uniform sampler2D resolvedTex;
 
-#define externalResolve ((sizeFlags.z & 65536) != 0)
+#define packFlags int(framePolicy.x)
+#define historyState (historyValid==0 ? 0. : worldWasEdited!=0 ? -1. : 1.)
+#define externalResolve ((packFlags & 65536) != 0)
 vec2 resolvedUv(vec2 uv) { return externalResolve ? vec2(uv.x,1.-uv.y) : uv; }
-#define hasMovingLights ((sizeFlags.z & 32768) != 0)
-#define hasMaterials ((sizeFlags.z & 1) != 0)
-#define weatherRadius ((sizeFlags.z >> 4)&15)
-#define splashLevel ((sizeFlags.z >> 8)&3)
-#define immersed ((sizeFlags.z & 1024) != 0)
-#define inNether ((sizeFlags.z & 2048) != 0)
-#define inEnd ((sizeFlags.z & 4096) != 0)
-#define terrestrial ((sizeFlags.z & 6144) == 0)
-#define debugView sizeFlags.w
-#define screen sizeFlags.xy
-#define eye eyeHistory.xyz
-#define solar vec3(solarRain.xy,0.)
-#define SUN_RADIUS solarRain.z
-#define weather solarRain.w
-#define secondsNow positionTime.w
-// Row 20 occupies XY. ZW hold the cycle counter and phase within 256 s.
-#define windCycle int(weatherMask[10].z)
-#define windTime uintBitsToFloat(weatherMask[10].w)
+#define hasMovingLights ((packFlags & 32768) != 0)
+#define hasMaterials ((packFlags & 1) != 0)
+#define weatherRadius ((packFlags >> 4)&15)
+#define splashLevel ((packFlags >> 8)&3)
+#define immersed ((packFlags & 1024) != 0)
+#define inNether ((packFlags & 2048) != 0)
+#define inEnd ((packFlags & 4096) != 0)
+#define terrestrial ((packFlags & 6144) == 0)
+#define debugView int(framePolicy.y)
+#define screen viewSize
+#define eye viewEye
+#define solar vec3(sunState.xy,0.)
+#define SUN_RADIUS sunState.z
+#define weather sunState.w
+#define secondsNow gameSeconds
+#define windCycle int(framePolicy.z)
+#define windTime framePolicy.w
 
-vec3 mainLight() { return vec3(keyBeam.xy,0.); }
+vec3 mainLight() { return vec3(shadowState.xy,0.); }
 
 // Vertical angular footprint relative to the default 70 degree view.
 // Includes modded camera projections, even when no spyglass is equipped.
@@ -135,5 +145,5 @@ float noise(vec2 pixel) {
 float overlapWeight(vec3 pos) {
     if (!terrestrial) return 0.;
     float range = max(abs(pos.y),length(pos.xz));
-    return smoothstep(0.865,1.020,range/max(48.,deltaFar.w));
+    return smoothstep(0.865,1.020,range/max(48.,terrainDistance));
 }

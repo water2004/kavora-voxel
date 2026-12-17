@@ -38,7 +38,7 @@ vec2 opticalOffset(vec3 p, float code, out float confidence) {
     float q = min(.999,fract(code)/.99);
     float d = length(p);
     vec3 v = p/d;
-    vec2 x = positionTime.xz+p.xz;
+    vec2 x = worldPosition.xz+p.xz;
     float footprint = length(inverseVP[1].xyz)*2.*d/float(screen.y)/max(.012,abs(v.y));
     mat3 wave = (wavePatch(swellTex,x,64.,9.,footprint)+wavePatch(chopTex,x,16.,2.2,footprint))*waveStrength(x);
     wave += rainPatch(eye+p,footprint,true);
@@ -52,8 +52,8 @@ vec2 opticalOffset(vec3 p, float code, out float confidence) {
     float k = eta*mu-outCos, dk = eta-eta*eta*mu/outCos;
     vec3 dir = eta*v+k*n;
     // At the previous time the slope was grad(h)-dt*grad(dh/dt).
-    vec3 advect = d*timing.z*inv*orthogonal(vec3(wave[0].y,0.,wave[1].y),n);
-    vec3 rhs = (1.-q)*lobeSlope(v,n,eta,k,dk,orthogonal(deltaFar.xyz,v),advect);
+    vec3 advect = d*simulationDelta*inv*orthogonal(vec3(wave[0].y,0.,wave[1].y),n);
+    vec3 rhs = (1.-q)*lobeSlope(v,n,eta,k,dk,orthogonal(viewDelta,v),advect);
     vec3 a[2];
     for (int i=0;i<2;i++) {
         vec3 dx = i==0 ? vec3(1,0,0) : vec3(0,0,1);

@@ -9,7 +9,7 @@ import dev.voxel.vk.Expressions.Value;
 public final class GraphPlan {
     public final PackSpec spec;
     public final Expressions vars = new Expressions();
-    public final Value sun, trace, particles, wetness, flags;
+    public final Value sun, trace, particles, wetness;
     final Operation[] operations;
     final Value enableBatch;
     final Target[] targets;
@@ -27,7 +27,7 @@ public final class GraphPlan {
     }
     public GraphPlan(PackSpec spec) {
         this.spec=spec;
-        for (var name:("w h outW outH daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
+        for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch changedSections terrainEpoch matrix rays").split(" "))
             vars.declare(name);
@@ -36,6 +36,7 @@ public final class GraphPlan {
             vars.set(option.key(),option.initial());
         }
         var p=spec.params;
+        p.queries.keySet().forEach(vars::declare);
         sun=vars.compile(p.sun);
         trace=vars.compile(p.trace);
         particles=vars.compile(p.particles);
@@ -45,7 +46,6 @@ public final class GraphPlan {
         for (String key:p.variables.keySet()) if (!p.state.containsKey(key)) vars.declare(key);
         frame=assignments(p.variables);
         parameters=vars.compile(p.parameters);
-        flags=vars.compile(p.flags);
         targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         enableBatch=vars.compile(spec.hasBatch()?spec.data.batch.when():"0");
         for (String key:p.dispatch.keySet()) if (!p.state.containsKey(key)) vars.declare(key);

@@ -16,16 +16,12 @@ import dev.voxel.world.WorldInputs;
 import dev.voxel.world.DistantTerrain;
 import dev.voxel.world.DistantWindow;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.Level;
@@ -48,7 +44,7 @@ public final class PackRenderer implements PackAdapter {
     private final PackSpec spec;
     private final WorldInputs worldInputs;
     private final boolean capture,useDistant;
-    private final ByteBuffer uniforms;
+    private final FrameUniforms uniforms;
     private boolean started;
 
     public PackRenderer() { this(null); }
@@ -60,7 +56,7 @@ public final class PackRenderer implements PackAdapter {
         worldInputs=spec==null?null:new WorldInputs(spec);
         capture=spec!=null && spec.capture!=null;
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
-        uniforms=plan==null?null:ByteBuffer.allocateDirect(560+plan.parameterBytes()).order(ByteOrder.nativeOrder());
+        uniforms=plan==null?null:new FrameUniforms(plan);
     }
 
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
@@ -76,7 +72,7 @@ public final class PackRenderer implements PackAdapter {
     private boolean history, disabled;
     private PipelineJob preparing;
     private int frame, width, height;
-    private boolean wasImmersed;
+    private FogType previousMedium;
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime;
     private double wetTime = Double.NaN;
@@ -219,10 +215,7 @@ public final class PackRenderer implements PackAdapter {
         var camera = state.cameraRenderState;
         var target = renderer.mainRenderTarget();
         boolean active=compute!=null && level!=null && !camera.isPanoramicMode && target.hasDepth()
-                && !state.renderWireframeTerrain && (!capture || (!renderer.useImprovedTransparency()
-                && (camera.fogType==FogType.NONE || camera.fogType==FogType.WATER)
-                && (skybox==Skybox.OVERWORLD || (skybox==Skybox.NONE && level.dimension()==Level.NETHER)
-                        || (skybox==Skybox.END && level.dimension()==Level.END))));
+                && !state.renderWireframeTerrain && (!capture || !renderer.useImprovedTransparency());
         if (!active) {
             scene.begin(null,camera.pos,false,0,false);
             history = false;
@@ -243,6 +236,7 @@ public final class PackRenderer implements PackAdapter {
             sunAngle = degrees * ((float)Math.PI / 180);
             rain = level.getRainLevel(partial);
         }
+        catalog.values.sample(plan,renderer,level);
         plan.vars.set("sunAngle",sunAngle);
         plan.vars.set("rain",rain);
         sunAngle=(float)plan.sun.get();
@@ -324,30 +318,14 @@ public final class PackRenderer implements PackAdapter {
                 && eye.distanceToSqr(prevEye) < 16
                 && sunTravel(a) < .04 && Math.abs(prevRain - rain) < .25f;
         boolean immersed = camera.fogType == FogType.WATER;
-        boolean valid = continuous && immersed == wasImmersed;
-        wasImmersed = immersed;
+        boolean valid = continuous && camera.fogType==previousMedium;
+        previousMedium=camera.fogType;
         width = target.width;
         height = target.height;
-        uniforms.clear();
-        inverse.get(0, uniforms);
-        current.get(64, uniforms);
-        previous.get(128, uniforms);
-        uniforms.position(192);
-        // Local floating-point coordinates are relative to the integer clipmap origin.
-        int ox=world==null?block.getX():world.minX(), oy=world==null?block.getY():world.minY();
-        int oz=world==null?block.getZ():world.minZ();
-        uniforms.putFloat((float)(eye.x-ox)).putFloat((float)(eye.y-oy))
-                .putFloat((float)(eye.z-oz)).putFloat(!valid ? 0 : world!=null && world.edited() ? -1 : 1);
-        uniforms.putInt(ox).putInt(oy).putInt(oz).putInt(frame++);
-        var light = Daylight.at(a);
-        uniforms.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
-        uniforms.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon() ? 1 : 0).putFloat(light.weight());
-        uniforms.putFloat((float)(eye.x-prevEye.x)).putFloat((float)(eye.y-prevEye.y))
-                .putFloat((float)(eye.z-prevEye.z)).putFloat(terrainRadius);
+        uniforms.view(state,output,inverse,current,previous,world,prevEye,frame++,valid,terrainRadius);
+        var light=Daylight.at(a);
         double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset
                 : (state.gameTime + (double)state.worldPartialTicks) * .05;
-        uniforms.putFloat((float)(eye.x % 65536)).putFloat((float)eye.y).putFloat((float)(eye.z % 65536))
-                .putFloat((float)(seconds % 65536));
         float advance = (float)(seconds - prevTime);
         var precip = state.weatherRenderState;
         // A mod may extend vanilla's 3..10 block range. In that case let
@@ -376,50 +354,17 @@ public final class PackRenderer implements PackAdapter {
         vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("horizon",useDistant); vars.set("bricksChanged",world!=null && world.bricksChanged());
-        int flagsOffset=uniforms.position()+8;
-        int flags=0;
-        uniforms.putInt(width).putInt(height).putInt(flags).putInt(debugView);
-        long now = System.nanoTime();
-        float elapsed = Math.clamp((now-previousNanos)*1e-9f, 0f, .25f);
-        previousNanos = now;
-        // A paused simulation can still render. Water advection uses game time,
-        // whereas the exposure controller responds to wall-clock time.
-        uniforms.putFloat(elapsed).putFloat(continuous ? 1 : 0)
-                .putFloat(valid && advance > 0 && advance < .125f ? advance : 0).putFloat(ActorPass.INSTANCE.sun.phaseCode());
-        prevTime = seconds;
-        var jitter = output.jitter();
-        uniforms.putFloat(jitter.x()).putFloat(jitter.y()).putFloat(jitter.previousX()).putFloat(jitter.previousY());
-        int mask = uniforms.position();
-        for (int i = 0; i < 22; i++) uniforms.putLong(0);
-        if (radius > 0) {
-            for (ColumnInstance c : precip.rainColumns) markWeather(block, c, mask);
-            for (ColumnInstance c : precip.snowColumns) markWeather(block, c, mask+4);
-        }
-        // Twenty-one pairs leave the last two words free. Keep the FFT
-        // clock precise and advect precipitation on an integer lattice.
-        uniforms.putInt(mask+168, (int)((long)(seconds / 256) & 1023));
-        uniforms.putFloat(mask+172, (float)(seconds % 256));
-        // Keep random flashes out of deterministic frame comparisons.
-        var flash = skybox == Skybox.END && fixedTime < 0 ? level.endFlashState() : null;
-        if (flash != null) {
-            // SkyRenderer draws its flash along Ry(180-y) Rx(-90-x) +Y.
-            double y = Math.toRadians(180 - flash.getYAngle());
-            double x = Math.toRadians(-90 - flash.getXAngle());
-            uniforms.putFloat((float)(Math.sin(y)*Math.sin(x))).putFloat((float)Math.cos(x))
-                    .putFloat((float)(Math.cos(y)*Math.sin(x))).putFloat(flash.getIntensity(state.worldPartialTicks));
-        } else {
-            // In the Overworld this slot holds the film reservoir and the
-            // inverse rotation of the celestial sphere since the last frame.
-            float turn = continuous && skybox == Skybox.OVERWORLD ? prevSun - a : 0;
-            uniforms.putFloat(skybox == Skybox.OVERWORLD ? moisture : 0)
-                    .putFloat((float)Math.sin(turn)).putFloat((float)Math.cos(turn)).putFloat(0);
-        }
-        if (world!=null) world.writeEditMask(uniforms);
-        else for (int i=0;i<4;i++) uniforms.putLong(0);
-        plan.update(uniforms);
-        uniforms.putInt(flagsOffset,(int)plan.flags.get());
-        uniforms.flip();
-        history=compute.render(output,valid,elapsed,target,uniforms,mobile,scene.layers(),surfaceInstances);
+        vars.set("debugView",debugView);
+        long now=System.nanoTime();
+        float elapsed=Math.clamp((now-previousNanos)*1e-9f,0f,.25f);
+        previousNanos=now;
+        prevTime=seconds;
+        uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,light,a,
+                continuous && skybox==Skybox.OVERWORLD ? prevSun-a : 0,seconds,elapsed,
+                valid && advance>0 && advance<.125f ? advance : 0,rain,moisture,continuous,
+                world!=null && world.edited(),ActorPass.INSTANCE.sun.phaseCode());
+        uniforms.update(plan,state,radius>0);
+        history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers(),surfaceInstances);
         if (history && mobile!=null) ActorPass.INSTANCE.hands.prepare(held.viewLighting());
         if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
         if (capture) scene.replaceParticles(history && replace,history && spec.replaceWater);
@@ -428,14 +373,6 @@ public final class PackRenderer implements PackAdapter {
         prevEye = eye;
         prevSun = a;
         prevRain = rain;
-    }
-
-    // The game has already classified these columns at the camera's
-    // altitude, which can differ from the biome on the surface below.
-    private void markWeather(BlockPos eye, ColumnInstance column, int start) {
-        int row = start + 8*(column.z() - eye.getZ() + 10);
-        int bit = 1 << (column.x() - eye.getX() + 10);
-        uniforms.putInt(row, uniforms.getInt(row) | bit);
     }
 
     private void closeDistant() {

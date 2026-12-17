@@ -5,5 +5,5 @@ bool inLocalVolume(ivec3 local) {
 bool editedSection(ivec3 local) {
     if (!inLocalVolume(local)) return false;
     int index=worldPage(local);
-    return (editedPages[index>>7][(index>>5)&3]&(1u<<(index&31)))!=0u;
+    return (editedPages[index>>5]&(1u<<(index&31)))!=0u;
 }
