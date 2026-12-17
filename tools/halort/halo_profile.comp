@@ -2,7 +2,7 @@
 #include "capture_ray.glsl"
 vec4 target;
 #include "cloud_ray.glsl"
-layout(std430, binding=100) writeonly buffer Profiles { vec4 planes[]; };
+layout(std430, binding=HALO_BUFFER) writeonly buffer Profiles { vec4 planes[]; };
 
 // Capture the same ray statistics as inference, before fp16 encoding.
 // Leave the primary optical distances in metres for offline experiments.

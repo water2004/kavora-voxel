@@ -12,7 +12,7 @@ const float extent=iceThickness, extinction=iceExtinction;
 const bool isIce=false;
 const float extent=CLOUD_EXTENT, extinction=CLOUD_EXTINCTION;
 #endif
-layout(binding=102) uniform sampler3D mediumGrid;
+layout(binding=HALO_VOLUME) uniform sampler3D mediumGrid;
 
 struct PathRecord {
     vec4 depth;
@@ -20,8 +20,8 @@ struct PathRecord {
     vec4 angles;
     vec4 integral; // multiple, first, interaction probability, second moment
 };
-layout(std430, binding=100) buffer Samples { PathRecord pixels[]; };
-layout(std430, binding=103) readonly buffer PhaseSampler {
+layout(std430, binding=HALO_BUFFER) buffer Samples { PathRecord pixels[]; };
+layout(std430, binding=HALO_PHASE) readonly buffer PhaseSampler {
     uint iteration;
     uint seed;
     float inverseMu[];

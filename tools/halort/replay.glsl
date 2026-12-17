@@ -1,5 +1,5 @@
 #define HALO_REPLAY
-layout(std430, binding=100) readonly buffer DirectionalSource { float halo[]; };
+layout(std430, binding=HALO_BUFFER) readonly buffer DirectionalSource { float halo[]; };
 
 float responseAt(ivec2 p) {
     ivec2 size = imageSize(volumeImage);

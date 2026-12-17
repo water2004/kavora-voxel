@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -60,8 +61,15 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     if mode == "baseline":
         return
     java = VK / "HybridCompute.java"
-    # The offline probe owns bindings 100..103. Skip real-time inference
-    # while tracing and keep the visible game on its analytic path.
+    # Allocate after the shipped frame bindings. Live shadows and held lights
+    # keep their own slots even while the offline probe is recording.
+    first = 1 + max(int(slot) for path in SHADERS.rglob("*")
+                    if path.suffix in (".comp", ".glsl", ".vert", ".frag")
+                    for slot in re.findall(r"\bbinding\s*=\s*(\d+)", path.read_text(encoding="utf8")))
+    slots = {name: first + i for i, name in enumerate(("BUFFER", "FIELD", "VOLUME", "PHASE"))}
+    with (SHADERS / "frame.glsl").open("a", encoding="utf8") as frame:
+        for name, slot in slots.items():
+            frame.write(f"\n#define HALO_{name} {slot}\n")
     replace(java, "int step=settings.on(Option.FULL_CLOUDS) ? 1 : 2;", "int step=2;")
     replace(java, "boolean detail=daylight && settings.on(Option.CLOUDS) && settings.on(Option.CLOUD_RENDERING);",
             "boolean detail=false;")
@@ -70,7 +78,10 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     replace(java, "private GpuProfile profile;", "private GpuProfile profile;\n    private HaloProbe halo;")
     replace(java, "releaseImages();\n        int hdr", "releaseImages();\n        halo = new HaloProbe(device,s,w,h);\n        int hdr")
     replace(java, "int bytes = copyWorld(cmd, stack);", "halo.begin(cmd,stack);\n            int bytes = copyWorld(cmd, stack);")
-    replace(java, "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);", "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);\n        halo.bind(sets.get(100),s);")
+    original = next(line.strip() for line in java.read_text(encoding="utf8").splitlines()
+                    if "var sets = kernels.descriptors(" in line)
+    replace(java, original, f"var sets = kernels.descriptors(s,{first + len(slots)});"
+            f"\n        halo.bind(sets.get({slots['BUFFER']}),s);")
     replace(java, "private void releaseImages() {", """private void releaseImages() {
         if (halo != null) halo.release(encoder);
         halo = null;""")
@@ -105,10 +116,9 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
                 src = f"#define PT_GROUP\n#define PT_STRIPES {stripes}\n" + src
             (SHADERS / "pt_trace.comp").write_text(
                 f"#define PT_SPP {spp}\n#define PT_DEPTH {depth}\n" + src, encoding="utf8")
-            replace(java, "kernels.descriptors(s,Math.max(HELD_BINDING, Math.max(CloudPipelines.ARENA, RayHistory.LAST_BINDING)) + 1);",
-                    "kernels.descriptors(s,104);\n        halo.bindPhase(sets.get(103),s);")
-            replace(java, "halo = new HaloProbe(device,s,w,h);", """halo = new HaloProbe(device,s,w,h);
-        create(cmd, s, 101, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
+            replace(java, "return sets;", f"halo.bindPhase(sets.get({slots['PHASE']}),s);\n        return sets;")
+            replace(java, "halo = new HaloProbe(device,s,w,h);", f"""halo = new HaloProbe(device,s,w,h);
+        create(cmd, s, {slots['FIELD']}, 1024, 1024, 96, VK_FORMAT_R16_SFLOAT, linear);""")
             replace(PASSES, "CLOUD_COMPOSE, VOLUME,", "CLOUD_COMPOSE, PT_FIELD, HALO_PROFILE, PT_TRACE, VOLUME,")
             replace(java, "case VOLUME -> {", """case PT_FIELD -> {
                         if (daylight && halo.first()) kernels.run(cmd,pass,sets,1024,1024,96);
