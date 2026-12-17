@@ -1,0 +1,68 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
+#include "api/camera.glsl"
+};
+#include "api/world.glsl"
+layout(binding=KV_BIND_COLOR) uniform sampler2D scene;
+layout(binding=KV_BIND_DEPTH) uniform sampler2D depth;
+layout(binding=6,r32ui) writeonly uniform uimage2D result;
+
+// Short segment visibility in the Minecraft block grid. Stop before
+// entering the light itself. Missing world data is never treated as air.
+bool visible(vec3 p,ivec3 lamp) {
+    ivec3 cell = ivec3(floor(p));
+    vec3 d = vec3(lamp)+.5-p;
+    ivec3 stepDir = ivec3(sign(d));
+    vec3 stride = 1./max(abs(d),vec3(1e-8));
+    vec3 edge = abs(vec3(cell+max(stepDir,ivec3(0)))-p)*stride;
+    while (cell!=lamp) {
+        uvec2 v = worldLoad(cell);
+        if (!worldLoaded(v) || worldKind(v)==KV_SOLID) return false;
+        float t = min(edge.x,min(edge.y,edge.z));
+        if (t>=1.) break;
+        ivec3 axes = ivec3(lessThanEqual(edge,vec3(t)));
+        cell += axes*stepDir;
+        edge += vec3(axes)*stride;
+    }
+    return true;
+}
+
+vec3 lamps(vec3 p) {
+    vec3 illumination = vec3(0.);
+    ivec3 first = ivec3(floor(p))&~3;
+    // Four-block radius. Only the containing brick and its neighbors overlap.
+    for (int i=0;i<27;i++) {
+        ivec3 base = first+4*(ivec3(i%3,i/9,(i/3)%3)-1);
+        uvec2 mask = worldPointMask(base);
+        while ((mask.x|mask.y)!=0u) {
+            ivec3 lamp = worldTakePoint(mask,base);
+            uvec2 v = worldLoad(lamp);
+            if (worldMaterial(v)==0u) continue;
+            vec3 d = vec3(lamp)+.5-p;
+            float r2 = dot(d,d);
+            if (r2>=16. || !visible(p,lamp)) continue;
+            float k = 1.-r2/16.;
+            illumination += worldTint(v)*worldPower(v)*worldEmission(v)*k*k/(.5+r2);
+        }
+    }
+    return illumination;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,imageSize(result)))) return;
+    vec3 color = texelFetch(scene,p,0).rgb;
+    float z = texelFetch(depth,p,0).r;
+    if (z>0.) {
+        vec2 clip = 2.*(vec2(p)+.5)/vec2(imageSize(result))-1.;
+        vec4 eye = inverseVP*vec4(clip,z,1.);
+        vec3 r = eye.xyz/eye.w;
+        vec3 at = eyeHistory.xyz+r-.015*normalize(r);
+        if (worldContains(ivec3(floor(at)))) {
+            vec3 light = lamps(at);
+            color = sqrt(1.-exp(-color*color*(.55+7.*light)-.12*light));
+        }
+    }
+    imageStore(result,p,uvec4(packUnorm4x8(vec4(color,1.))));
+}

@@ -1,0 +1,4 @@
+[
+  {"blocks":["torch","wall_torch"],"id":1,"emissionColor":"#ff3874","emissionPower":2.2},
+  {"blocks":["soul_torch","soul_wall_torch"],"id":2,"emissionColor":"#20ffc0","emissionPower":3.5}
+]

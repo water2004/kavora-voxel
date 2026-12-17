@@ -1,0 +1,5 @@
+{
+  "inputs":{"color":0,"depth":1,"camera":2,"voxels":3,"blockModels":4,"voxelIndex":5},
+  "images":[{"binding":6,"format":"r32ui"}],
+  "output":6
+}
