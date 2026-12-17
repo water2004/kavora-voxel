@@ -27,6 +27,7 @@ public interface PackAdapter extends AutoCloseable {
 
     default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }
+    default boolean replacesVignette() { return false; }
     /** Inputs requested by the current graph, independent of camera visibility. */
     default boolean terrainMaterials() { return false; }
     default dev.voxel.terrain.TerrainGeometry terrainGeometry() { return null; }

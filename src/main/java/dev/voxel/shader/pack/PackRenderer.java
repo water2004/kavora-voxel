@@ -92,6 +92,9 @@ public final class PackRenderer implements PackAdapter {
     private boolean capturingMeshes;
 
     @Override public boolean installed() { return spec!=null; }
+    @Override public boolean replacesVignette() {
+        return capture && compute!=null && !disabled && !spec.capture.vignette;
+    }
     @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
     @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;

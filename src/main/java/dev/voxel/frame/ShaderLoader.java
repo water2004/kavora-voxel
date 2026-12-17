@@ -25,6 +25,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     public ShaderLoader(P pack) { this.pack = pack; }
 
     public P active() { return pack; }
+    public boolean replacesVignette() { return enabled && pack.replacesVignette(); }
 
     /** Never change the frame contract between beginWorld and presentation. */
     public void replace(P ready) {

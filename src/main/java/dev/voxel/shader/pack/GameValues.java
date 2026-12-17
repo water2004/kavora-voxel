@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 
@@ -86,6 +87,8 @@ final class GameValues {
             case "player.nausea" -> (r,l) -> r.gameRenderState().levelRenderState.playerRenderState.nauseaEffectIntensity;
             case "world.ticks" -> (r,l) -> r.gameRenderState().levelRenderState.gameTime;
             case "world.time" -> (r,l) -> l.getOverworldClockTime();
+            case "world.moonPhase" -> (r,l) -> r.mainCamera().attributeProbe().getValue(
+                    EnvironmentAttributes.MOON_PHASE, r.gameRenderState().levelRenderState.worldPartialTicks).index();
             case "world.moonAngle" -> (r,l) -> r.gameRenderState().levelRenderState.skyRenderState.moonAngle;
             case "world.thunder" -> (r,l) -> l.getThunderLevel(r.gameRenderState().levelRenderState.worldPartialTicks);
             default -> throw new IllegalArgumentException("Unknown game value "+name);
