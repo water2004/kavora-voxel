@@ -16,7 +16,10 @@ final class PackLibrary {
 
     record Entry(Path path,String name,String id) {
         String file() { return path.getFileName().toString(); }
-        Path settings() { return path.resolveSibling(file()+".kavora.json"); }
+        Path settings() {
+            String suffix=file().toLowerCase(Locale.ROOT).endsWith(".kavora") ? ".settings.json" : ".kavora.json";
+            return path.resolveSibling(file()+suffix);
+        }
     }
 
     static List<Entry> scan() {
@@ -36,8 +39,8 @@ final class PackLibrary {
 
     private static Entry inspect(Path file) throws IOException {
         boolean folder = Files.isDirectory(file);
-        if (!folder && !(Files.isRegularFile(file) && file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")))
-            return null;
+        String name=file.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!folder && ((!name.endsWith(".zip") && !name.endsWith(".kavora")) || !Files.isRegularFile(file))) return null;
         try (var fs = folder ? null : FileSystems.newFileSystem(file)) {
             var root = folder ? file : fs.getPath("/");
             if (!Files.isRegularFile(root.resolve(PackSpec.DIRECTORY).resolve(PackSpec.MANIFEST))) return null;

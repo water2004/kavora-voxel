@@ -39,7 +39,7 @@ final class PackCatalog implements AutoCloseable {
             LOG.info("Selected shader pack {} from {} ({} passes, exports {}, voxels {})",
                     spec.id,entry.file(),spec.passCount(),spec.exports,spec.voxels());
         } catch (IOException | RuntimeException e) {
-            LOG.error("Cannot open selected shader pack, using Minecraft rendering",e);
+            LOG.error("Cannot open shader pack {}",selected,e);
             close();
         }
     }

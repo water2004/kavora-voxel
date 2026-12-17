@@ -4,8 +4,10 @@ import com.google.gson.JsonObject;
 import dev.voxel.settings.ConfigFile;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 
 import static dev.voxel.KavoraVoxel.LOG;
@@ -37,8 +39,11 @@ final class ShaderSettings {
     }
 
     static ShaderSettings read(PackControls owner,Path path,boolean importing) throws IOException {
+        if (!Files.isRegularFile(path) || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+            throw new IOException("Expected a Kavora settings JSON file");
         var json=ConfigFile.read(path);
-        if (!FORMAT.equals(json.get("format").getAsString()) || !owner.spec.id.equals(json.get("pack").getAsString()))
+        if (!json.has("format") || !json.has("pack") || !json.has("options") ||
+                !FORMAT.equals(json.get("format").getAsString()) || !owner.spec.id.equals(json.get("pack").getAsString()))
             throw new IOException("Settings belong to another pack or format");
         var draft=defaults(owner);
         int recognized=0;

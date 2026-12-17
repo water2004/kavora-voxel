@@ -53,7 +53,9 @@ final class SettingsDialog {
     static Path exportPath(Path file,Path settings) throws IOException {
         var path=file.toAbsolutePath().normalize();
         String suffix=".kavora.json";
-        if (!path.toString().toLowerCase(Locale.ROOT).endsWith(suffix)) {
+        String lower=path.toString().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".kavora.settings.json")) suffix=".settings.json";
+        if (!lower.endsWith(suffix)) {
             path=path.resolveSibling(path.getFileName()+suffix);
             if (Files.exists(path)) throw new IOException("Select the existing file to confirm replacement");
         }

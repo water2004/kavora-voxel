@@ -14,6 +14,8 @@ def compileShaders = tasks.register('compileShaders', JavaExec) {
 def shaderPack = tasks.register('shaderPack', Zip) {
     archiveBaseName = packRoot.name
     archiveVersion = project.version
+    // Iris lists every .zip, including unrelated archives. Reserve that suffix for dual packs.
+    archiveExtension = 'kavora'
     destinationDirectory = layout.buildDirectory.dir('shaderpacks')
     into('kavora') {
         from(packRoot) {
