@@ -29,6 +29,19 @@ int terrainPage(ivec2 chunk) {
     return all(equal(tag.xyz,ivec3(chunk,terrain.ring.z))) ? tag.w : -1;
 }
 
+// Width of the aligned region that is safe to skip if no page is
+// resident. The region mask holds 4x4 groups of 4x4 chunks.
+int terrainSpan(ivec2 chunk,out int base) {
+    base=-1;
+    ivec2 region=chunk>>4;
+    ivec4 group=terrain.sectors[(region.x&15)+16*(region.y&15)];
+    if (any(notEqual(group.xy,region)) || group.w==0) return 256;
+    int bit=((chunk.x>>2)&3)+(chunk.y&12);
+    if ((group.w&(1<<bit))==0) return 64;
+    base=terrainPage(chunk);
+    return 16;
+}
+
 int columnKind(uvec3 data) { return int(data.x>>16)&15; }
 float columnTop(uvec3 data) { return float(bitfieldExtract(int(data.x),0,16))/9.; }
 float columnGround(uvec3 data) { return float(bitfieldExtract(int(data.z),0,16)); }
@@ -41,6 +54,19 @@ uvec3 skyProjection(int base,ivec2 column) {
     int i=base+int(terrain.words[base+7])+2*(p.x+p.y*(16>>lod));
     uint bed=terrain.words[i+1];
     return uvec3(terrain.words[i],bed&0xffff0000u,bed&65535u);
+}
+
+// A missing voxel says nothing about which medium the receiver is in.
+// Only extrapolate the observed water interval, never a cave below it.
+float observedWaterDepth(vec3 p) {
+    if (!terrestrial || terrain.ring.z==0) return 0.;
+    ivec2 col = ivec2(floor(p.xz))+originFrame.xz;
+    int slotId = terrainPage(col>>4);
+    if (slotId<0) return 0.;
+    uvec3 data = skyProjection(slotId,col);
+    float y = p.y+float(originFrame.y);
+    if (columnKind(data)!=3 || y<columnGround(data)-.06) return 0.;
+    return max(0.,columnTop(data)-y);
 }
 
 float islandOverlap(vec3 pos) {
@@ -176,17 +202,11 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
         precise vec3 farT=(vec3(local+mask)-origin)*inv;
         local+=stepDir*(ivec3(lessThanEqual(farT,vec3(t)))-ivec3(greaterThan(nearT,vec3(t))));
         ivec3 cell=local+originFrame.xyz;
-        ivec2 chunk=cell.xz>>4, region=chunk>>4;
-        ivec4 group=terrain.sectors[(region.x&15)+16*(region.y&15)];
-        int width=256;
+        ivec2 chunk=cell.xz>>4;
+        int base;
+        int width=terrainSpan(chunk,base);
         bool vertical=false;
-        int base=-1;
         Octant o=Octant(4,0,0,0u,0.,0.);
-        if (all(equal(group.xy,region)) && group.w!=0) {
-            int bit=((chunk.x>>2)&3)+(chunk.y&12);
-            width=(group.w&(1<<bit))==0 ? 64 : 16;
-            if (width==16) base=terrainPage(chunk);
-        }
         bool shaped=false;
         if (base>=0) {
             bool coveredMesh=false;

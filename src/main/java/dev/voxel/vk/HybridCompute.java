@@ -66,6 +66,14 @@ public final class HybridCompute implements AutoCloseable {
     private GpuProfile profile;
     private boolean closed, atmosphereDirty, distantDirty, orbitDirty;
     private float ridgeAngle;
+    private float pageAngle = Float.NaN;
+    private int pageGlass, pageWater;
+
+    // The local light-space rectangle covers the diagonal of a 128x64
+    // XY slice and its 128 blocks of Z. One virtual tile per workgroup.
+    private static final int SUN_TILE = 8;
+    private int shadowWidth() { return 144 * shadowTexels; }
+    private int shadowHeight() { return 128 * shadowTexels; }
 
     public static boolean supported(GpuDevice gpu) {
         return gpu instanceof DeviceAccess access && access.voxel$backend() instanceof VulkanDevice;
@@ -350,7 +358,27 @@ public final class HybridCompute implements AutoCloseable {
                             kernels.run(cmd, pass, sets, 40, 16, 40);
                     }
                     case SHADOW -> {
-                        if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, 144 * shadowTexels, 128 * shadowTexels);
+                        if (skybox != Skybox.NONE) kernels.run(cmd, pass, sets, shadowWidth(), shadowHeight());
+                    }
+                    case SUN_CLEAR -> {
+                        if (!daylight || !horizon) {
+                            pageAngle = Float.NaN;
+                            break;
+                        }
+                        int glass = settings.get(Option.GLASS_TINT), water = settings.get(Option.ABSORPTION);
+                        // Page keys are world anchored. Camera motion just requests
+                        // new tiles. Geometry or light changes invalidate old depths.
+                        if (atmosphereDirty || distantDirty || lightAngle != pageAngle || glass != pageGlass || water != pageWater)
+                            kernels.run(cmd, pass, sets, shadowWidth() / SUN_TILE, 2 * (shadowHeight() / SUN_TILE));
+                        pageAngle = lightAngle;
+                        pageGlass = glass;
+                        pageWater = water;
+                    }
+                    case SUN_REQUEST -> {
+                        if (daylight && horizon) kernels.run(cmd, pass, sets, width, height);
+                    }
+                    case SUN_PAGES -> {
+                        if (daylight && horizon) kernels.run(cmd, pass, sets, shadowWidth(), shadowHeight());
                     }
                     case SKYVIEW -> {
                         if (daylight && skyStride != 0) kernels.run(cmd, pass, sets, 192, 112);
@@ -517,7 +545,13 @@ public final class HybridCompute implements AutoCloseable {
         create(cmd, s, 40, (w+3)/4, (h+3)/4, hdr, linear);             // glare
         // 48 radial intervals in an 8 x 6 atlas. Integrate columns in place.
         create(cmd, s, 42, ((w+7)/8)*8, ((h+7)/8)*6, hdr, linear);
-        create(cmd, s, 44, 144 * shadowTexels, 128 * shadowTexels, VK_FORMAT_R16G16B16A16_UINT, null);
+        create(cmd, s, 44, shadowWidth(), shadowHeight(), VK_FORMAT_R16G16B16A16_UINT, null);
+        // A second atlas worth of 8x8 virtual pages, allocated only for
+        // the sparse terrain tree. Requests and resident tags share a table.
+        int px = horizon ? shadowWidth() / SUN_TILE : 1;
+        int py = horizon ? shadowHeight() / SUN_TILE : 1;
+        create(cmd, s, 96, px, py * 2, VK_FORMAT_R32_UINT, null);
+        create(cmd, s, 97, px * SUN_TILE, py * SUN_TILE, VK_FORMAT_R32G32B32A32_UINT, null);
         // Three terrain shadow boundaries, followed by 256² coverage distances.
         create(cmd, s, 47, horizon ? 1024 : 1, horizon ? 3136 : 1, VK_FORMAT_R32_SFLOAT, null);
         create(cmd, s, 48, 128, 128, 8, VK_FORMAT_R32_UINT, null);     // incident packets

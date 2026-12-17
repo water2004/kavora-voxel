@@ -1,0 +1,5 @@
+layout(binding=96,r32ui) uniform writeonly uimage2D sunTags;
+void main() {
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(q,imageSize(sunTags)))) imageStore(sunTags,q,uvec4(0u));
+}

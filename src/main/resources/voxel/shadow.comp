@@ -26,6 +26,16 @@ void main() {
     vec3 tr = vec3(1.);
     float wet = 0.;
     float first = 180., last = 0., solid = 180.;
+    // Resolve the incoming segment once per atlas texel. An upper storey
+    // outside the local box must not cast as a wall down to the ground.
+    if (terrestrial && t<end) {
+        tr=terrainBeam(o+d*(t-.0005),L);
+        if (all(equal(tr,vec3(0.)))) {
+            imageStore(shadowAtlas,index,uvec4(0u));
+            return;
+        }
+        if (any(lessThan(tr,vec3(1.)))) first=last=t;
+    }
     ivec3 cell = ivec3(clamp(ivec2(floor(o.xy+t*d.xy)),ivec2(0),extent.xy-1),int(o.z));
     for (int i=0;i<194;i++) {
         if (t>=end || any(greaterThanEqual(uvec2(cell.xy),uvec2(extent.xy)))) break;

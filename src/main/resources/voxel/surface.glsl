@@ -30,19 +30,6 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao) {
     return light/max(.001,sum);
 }
 
-// A missing voxel says nothing about which medium the receiver is in.
-// Only extrapolate the observed water interval, never a cave below it.
-float observedWaterDepth(vec3 p) {
-    if (!terrestrial || terrain.ring.z==0) return 0.;
-    ivec2 col = ivec2(floor(p.xz))+originFrame.xz;
-    int slotId = terrainPage(col>>4);
-    if (slotId<0) return 0.;
-    uvec3 data = skyProjection(slotId,col);
-    float y = p.y+float(originFrame.y);
-    if (columnKind(data)!=3 || y<columnGround(data)-.06) return 0.;
-    return max(0.,columnTop(data)-y);
-}
-
 // For an opaque camera surface, separate view-independent illumination
 // from the specular response to this particular eye. The same visibility
 // queries apply to diffuse and glossy light from each finite emitter.
@@ -65,12 +52,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
     if (!inNether && cosine>0. && wet<1. && open>0.) {
-        vec3 trans = proximity<1. ? vec3(ridgeLight(p+n*.028,air,0.)) : vec3(1.);
-        if (proximity>0.) {
-            vec3 visible = secondaryRay ? columnVisibility(p+n*.034,air)
-                : filteredShadow(p+n*.015,n,air);
-            trans = mix(trans,visible,proximity);
-        }
+        vec3 trans=surfaceShadow(p+n*(secondaryRay ? .034 : .015),n,air,proximity,secondaryRay);
         trans = mix(vec3(1.),trans,materialScale.x);
         if (air.y>.04 && open>.01) trans *= cloudLight(positionTime.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
@@ -84,8 +66,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         // Single forward lobe for thin leaves and translucent solids.
         // Query on the illuminated side so the receiver cannot self-shadow.
         vec3 exitPoint = p-n*(leaves ? .04 : 1.025);
-        vec3 tr = vec3(ridgeLight(exitPoint,air,0.));
-        if (proximity>0.) tr=mix(tr,filteredShadow(exitPoint,-n,air),proximity);
+        vec3 tr=surfaceShadow(exitPoint,-n,air,proximity,secondaryRay);
         tr = mix(vec3(1.),tr,materialScale.x);
         if (air.y>.04) tr*=cloudLight(positionTime.xyz+p-eye,air,secondsNow,weather);
         float forward = pow(saturate(dot(air,-h.view)),4.);
@@ -98,7 +79,8 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         vec3 tr = vec3(0.);
         if (depth>0.) {
             vec3 entry = r+bent*path;
-            float vis = ridgeLight(entry,air,0.);
+            vec3 at = entry+.012*air;
+            vec3 vis = secondaryRay ? terrainBeam(at,air) : terrainShadow(at,vec3(0.,1.,0.),air);
             if (air.y>.04) vis *= cloudLight(positionTime.xyz+entry-eye,air,secondsNow,weather);
             tr = vis*waterBeamThrough(air,bent,path);
             sky = exteriorSky(n,1.)*exp(-WATER_EXTINCTION*(1.24*depth));

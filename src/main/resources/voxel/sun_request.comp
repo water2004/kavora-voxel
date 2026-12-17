@@ -1,0 +1,30 @@
+#include "atmosphere.glsl"
+#include "trace.glsl"
+#include "geometry.glsl"
+#include "shadow.glsl"
+#include "water_medium.glsl"
+
+void main() {
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(q,screen)) || terrain.ring.z==0) return;
+    float z=texelFetch(solidDepth,q,0).x;
+    if (z<=0.) return;
+    vec3 pos=reconstruct(pixelUv(q),z);
+    vec3 p=pos+eye;
+    if (coverage(p)>=1. || overlapWeight(pos)>=1.) return;
+    vec4 data=texelFetch(solidMaterial,q,0);
+    int id=hasMaterials ? solidSurfaceId(data) : 0;
+    vec3 n=id==0 ? surfaceNormal(solidDepth,q,pos) : geometricNormal(data,id,decodeNormal(data.xy));
+    // Under water the solar beam bends. Request the column above
+    // the interface, not the unrefracted projection of the riverbed.
+    vec3 L=mainLight(),r=p+.025*n;
+    float depth=observedWaterDepth(r);
+    if (depth>0.) {
+        vec3 bent=refractedSun(L);
+        p=r+bent*(depth/bent.y)+.012*L;
+    } else p+=n*.015;
+    vec2 light=lightCoords(p,L).xy;
+    float lod=sunLevel(length(p-eye));
+    requestSunPage(light,int(lod));
+    if (fract(lod)>0.) requestSunPage(light,int(lod)+1);
+}
