@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.KavoraVoxel;
 import dev.voxel.vk.DeviceProfile;
 import net.caffeinemc.mods.sodium.api.config.ConfigEntryPoint;
+import net.caffeinemc.mods.sodium.api.config.ConfigState;
 import net.caffeinemc.mods.sodium.api.config.StorageEventHandler;
 import net.caffeinemc.mods.sodium.api.config.option.OptionFlag;
 import net.caffeinemc.mods.sodium.api.config.option.Range;
@@ -77,6 +78,12 @@ public final class SodiumOptions implements ConfigEntryPoint {
                 .setStorageHandler(storage).setName(option.label()).setTooltip(option.hint());
     }
 
+    private static int maxMultiplier(ConfigState state) {
+        var device = DeviceProfile.of(RenderSystem.tryGetDevice());
+        var generator = state.readEnumOption(id(FRAME_GENERATION),Generator.class);
+        return device == null ? 1 : device.maxMultiplier(generator.ordinal());
+    }
+
     @Override public void registerConfigLate(ConfigBuilder builder) {
         var mod = builder.registerOwnModOptions().setName("Kavora Voxel")
                 .setColorTheme(builder.createColorTheme().setBaseThemeRGB(0x75dfcf));
@@ -99,6 +106,15 @@ public final class SodiumOptions implements ConfigEntryPoint {
                 .setEnabledProvider(s -> s.readEnumOption(id(UPSCALER),Upscaler.class)!=Upscaler.OFF,id(UPSCALER))
                 .setName(SR_QUALITY.label()).setTooltip(SR_QUALITY.hint()));
         output.addOption(provider(builder,FRAME_GENERATION,Generator.class));
+        output.addOption(builder.createIntegerOption(id(FG_MULTIPLIER))
+                .setDefaultValue(FG_MULTIPLIER.initial)
+                .setBinding(v -> stage(FG_MULTIPLIER,v),() -> VideoSettings.current().get(FG_MULTIPLIER))
+                .setStorageHandler(storage)
+                .setValidatorProvider(s -> new Range(FG_MULTIPLIER.min,Math.max(FG_MULTIPLIER.min,maxMultiplier(s)),1),id(FRAME_GENERATION))
+                .setEnabledProvider(s -> maxMultiplier(s)>FG_MULTIPLIER.min,id(FRAME_GENERATION))
+                .setControlHiddenWhenDisabled(false)
+                .setValueFormatter(v -> Component.literal(v+"×"))
+                .setName(FG_MULTIPLIER.label()).setTooltip(FG_MULTIPLIER.hint()));
         output.addOption(control(builder,TAA).setName(TAA.label()).setTooltip(TAA.hint())
                 .setEnabledProvider(s -> KavoraVoxel.SHADERS.exports().reconstruction()
                         && s.readEnumOption(id(UPSCALER),Upscaler.class)==Upscaler.OFF,id(UPSCALER)));
