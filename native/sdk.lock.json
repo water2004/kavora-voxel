@@ -1,0 +1,66 @@
+{
+  "fsr": {
+    "repo": "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
+    "tag": "v2.4.0",
+    "files": {
+      "Kits/FidelityFX/api/include/ffx_api.h": "4d9dcf243ef5efbf03340a02f16b51a22053243a22e8a9a0b3ce91c26982b4bf",
+      "Kits/FidelityFX/api/include/ffx_api_types.h": "53f07c113a9ba493f297656e4481b6539aed0afc9f3cc8da682aa477d270c46c",
+      "Kits/FidelityFX/api/include/vk/ffx_api_vk.h": "09ac1855bc4c2f711243d6982909385072ca3f8d30db44d1a82ee5bd637832ad",
+      "Kits/FidelityFX/docs/license.md": "32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb",
+      "Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h": "bc78a18aa95f5157b4699b0602700592b624788c5bc55d1762cb46a1b6557ca1",
+      "Kits/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h": "396596af3df63310674e8036abd2ad0fcd061e61334e7a2c76653a2be3c686b4",
+      "Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_vk.dll": "d002dabff8c5e71eaa715fc99438cd4dc81230262a7897b16bc402efec3498b4",
+      "Kits/FidelityFX/signedbin/amd_fidelityfx_loader_vk.dll": "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9",
+      "Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_vk.dll": "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7",
+      "Kits/FidelityFX/upscalers/include/ffx_upscale.h": "13091e7fe5fd9c82b1fb7c044b9f08f664d9653f599d2ea500738709236fca4d"
+    }
+  },
+  "xess": {
+    "repo": "intel/xess",
+    "tag": "v3.0.2",
+    "files": {
+      "bin/libxess.dll": "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7",
+      "inc/xess/xess.h": "98dc435f5aed252d83a161fc1f86223f20c67eb863214fe3b5cb215a3f6e3319",
+      "inc/xess/xess_vk.h": "859086df3c531ceccab628b287f69bd9a4528045bcbdd8c639589082dcbf8977",
+      "LICENSE.txt": "784be42c39a4a4d03cf85d88e15e59d75828fca773ce45b8dbfffbd7eaf208df",
+      "third-party-programs.txt": "e8d8899dbfc4de0e8ca25560be9358e03c1405d7c956d20a1838c3c709b9b51c"
+    }
+  },
+  "dlss": {
+    "repo": "NVIDIA/DLSS",
+    "tag": "v310.9.16",
+    "files": {
+      "include/nvsdk_ngx_defs.h": "ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e",
+      "include/nvsdk_ngx_defs_vk.h": "0a24d0861ace7d6b9362a67b7f08bea1b33ea123c5ce730b19133de8a891d031",
+      "include/nvsdk_ngx_params.h": "943bc8cc5cdae03b6303016fbad3183636f2335ae27a2d18776798c3b4efabbc",
+      "include/nvsdk_ngx_vk.h": "2d364ce7132881eb669e9498fd570d74cba563b1fbebc82c235f8e1ad2dd8b6d",
+      "lib/Windows_x86_64/rel/nvngx_dlss.dll": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
+      "lib/Windows_x86_64/rel/nvngx_dlssg.dll": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7",
+      "lib/Windows_x86_64/x64/nvsdk_ngx_s.lib": "7b9a5239c1145af5f645ab472aa066f9ea79db36ac819562312aae69d65f3765",
+      "LICENSE.txt": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0"
+    }
+  },
+  "vulkan": {
+    "repo": "KhronosGroup/Vulkan-Headers",
+    "tag": "v1.4.328",
+    "files": {
+      "include/vk_video/vulkan_video_codec_av1std.h": "23d31b4b03ed48140dbb1d8d69d983f468cded93ea0ff090ab5dd53fca50fb08",
+      "include/vk_video/vulkan_video_codec_av1std_decode.h": "2b912389d39d6627ee8af01e052e9557d213b27c0b79a0e25f5366cfe1942f1a",
+      "include/vk_video/vulkan_video_codec_av1std_encode.h": "93ad363de123988cd7b27acc7930f7f93497bc2e5d74f8420ee8ba18e8746e0a",
+      "include/vk_video/vulkan_video_codec_h264std.h": "0b715c26af3eecc950ebedcf6831fd8b8a7d6c662780fd8b8a37d9082ac07fae",
+      "include/vk_video/vulkan_video_codec_h264std_decode.h": "9667ecc76eaba22e311e5d2d48b38af47ca307865ae35477897790343ba3ad14",
+      "include/vk_video/vulkan_video_codec_h264std_encode.h": "c68a1fa4ebadd1b50992a61fb93310a6686d5ea932b91b850d3ad9bc8dec488e",
+      "include/vk_video/vulkan_video_codec_h265std.h": "42a2daf1b396f1071f1855262bcadedd544b90da67e2c90d24885720177adf83",
+      "include/vk_video/vulkan_video_codec_h265std_decode.h": "38a7c0d6688280795efe00f9ce8506795afbbe558300c9f7eacd764daa42f7e2",
+      "include/vk_video/vulkan_video_codec_h265std_encode.h": "aa8c75beac0962abf752a5ec741a42b1a108ee28fb6b3abcdc995e57e20c6c14",
+      "include/vk_video/vulkan_video_codec_vp9std.h": "80df697fad03a9acddadb8ae4944bb25b5df4b1a427157ad7fbdeb77112a3c89",
+      "include/vk_video/vulkan_video_codec_vp9std_decode.h": "318a21532405f31a7b977c340effbf5bff30790734153c29ed6ad9a8230efbaf",
+      "include/vk_video/vulkan_video_codecs_common.h": "7afc98e84d3bea72e40a65161463abbd4be2ff1e1853eca3f8c331afb7329a8b",
+      "include/vulkan/vk_platform.h": "2fa47dd60cd94eb6fd8d7615953878f5664eb57fdff3b1b9b856c1d8f1496737",
+      "include/vulkan/vulkan.h": "20c7e1ac42fe62b3ed526612c52ddfc21e2265f5c69ca9a5e9dd182cc4c8625b",
+      "include/vulkan/vulkan_core.h": "fb8ef9af80116f26eb4967c83666dff72df8b19e9d0f4191ed64d4627718fa07",
+      "include/vulkan/vulkan_win32.h": "256a5fb80fe43611f7218a63d8a1fc4d84e51d9e6b250f7254cae235d7c8d4a5",
+      "LICENSE.md": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc"
+    }
+  }
+}
