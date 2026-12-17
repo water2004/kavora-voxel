@@ -32,13 +32,13 @@ import java.util.function.Predicate;
  * Client-thread snapshot of the 8×4×8 sections around the camera. Each physical page holds
  * 4096 uvec2 cells in XZY order, addressed by absolute coordinates modulo the volume size.
  * Word 0 carries type (high byte), biome medium (bits 17..23), sheets (16), area (15) and palette index.
- * Word 1 is 0xSEBBGGRR sky, emission and local light.
+ * Word 1 holds skylight (bits 28..31) and emission (24..27).
  * Type zero denotes unknown data, distinct from loaded air.
  */
 public final class VoxelWorld {
     public static final int PAGE_BYTES = 4096 * 8;
     static final int CELL_BYTES = 256 * PAGE_BYTES;
-    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + EmitterGrid.BYTES + RainColumns.BYTES + LavaSurfaces.BYTES + LightBricks.BYTES;
+    public static final int BYTES = CELL_BYTES + OpticalPalette.BYTES + VoxelBricks.BYTES + RainColumns.BYTES + LavaSurfaces.BYTES + LightBricks.BYTES;
 
     public interface Tracked {
         void voxel$watch(VoxelWorld observer);
@@ -77,10 +77,14 @@ public final class VoxelWorld {
     private final BitSet dirty = new BitSet(256);
     private final int[] cells = new int[CELL_BYTES / 4];
     private final RainColumns rain = new RainColumns();
-    private final EmitterGrid emitters = new EmitterGrid(cells);
+    private final VoxelBricks geometry = new VoxelBricks(cells);
     private final BlockOptics optics = new BlockOptics();
     private final LightBricks bricks = new LightBricks(optics);
-    private final LocalLight light = new LocalLight(cells, dirty, optics.palette);
+    // Render thread only. Revisions remain distinct across dimensions, reloads
+    // and replacement of a world snapshot while the pack stays mounted.
+    private static int nextRevision;
+    private int revision;
+    public int revision() { return revision; }
     private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(CELL_BYTES).order(ByteOrder.nativeOrder());
     private final IntBuffer uploadWords = uploadBytes.asIntBuffer();
     private final int[] climate = new int[64];
@@ -239,6 +243,7 @@ public final class VoxelWorld {
         minX = origin(camX, minX, 64);
         minY = origin(camY, minY, 32);
         minZ = origin(camZ, minZ, 64);
+        int previousRevision = revision;
         bricks.move(minX,minY,minZ);
         var sky = level.getLightEngine().getLayerListener(LightLayer.SKY);
         edited = false;
@@ -275,26 +280,17 @@ public final class VoxelWorld {
                             edited = true;
                         }
                         if (reload.get(p) || edits.get(p)) {
-                            emitters.capture(p, chunk == null, upload);
+                            if (previousRevision == revision) revision = ++nextRevision;
+                            geometry.capture(p, chunk == null, revision, upload);
                             bricks.local(x,y,z,chunk == null ? null : climate,level.dimension() == Level.NETHER);
                         }
                     }
                 }
             }
         }
-        if (!reload.isEmpty()) {
-            for (int p = 0; p < pages.length; p++) {
-                SectionPos pos = pages[p].pos;
-                int x = pos.x(), y = pos.y(), z = pos.z();
-                light.link(p, page(x - 1, y, z), page(x + 1, y, z), page(x, y, z - 1),
-                        page(x, y, z + 1), page(x, y - 1, z), page(x, y + 1, z));
-            }
-            light.relink(reload);
-        }
         reload.clear();
         edits.clear();
         resampleSky.clear();
-        light.propagate(65_536);
         for (int p = dirty.nextSetBit(0); p >= 0;) {
             int end = dirty.nextClearBit(p);
             int size = (end - p) * PAGE_BYTES;
@@ -305,7 +301,7 @@ public final class VoxelWorld {
         dirty.clear();
         bricksChanged = bricks.flush(level,upload) || minX!=oldX || minY!=oldY || minZ!=oldZ;
         if (raining) rain.flush(upload);
-        emitters.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, upload);
+        geometry.flush(minX, minY, minZ, minX != oldX || minY != oldY || minZ != oldZ, previousRevision != revision, upload);
     }
 
     // Artistic condensation potential. Biome tags also cover modded worlds
@@ -333,10 +329,7 @@ public final class VoxelWorld {
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
         boolean reset = reload.get(p);
         int start = p * 4096;
-        if (reset) {
-            light.resetPage(p);
-            dirty.set(p);
-        }
+        if (reset) dirty.set(p);
         if (page.chunk == null) {
             Arrays.fill(cells, start * 2, (start + 4096) * 2, 0);
             return false;
@@ -376,10 +369,9 @@ public final class VoxelWorld {
                 material |= climate[(x >> 2) | (z & 12) | (y & 12) << 2];
                 int emission = empty ? 0 : optics.palette.emission(material,state);
                 if (emission != 0) bricks.source(j,emission,material & 32767,(material & BlockOptics.AREA) != 0);
-                packed = skyValue << 28 | emission << 24 | (reset ? 0 : current & 0xffffff);
+                packed = skyValue << 28 | emission << 24;
                 if (reset || material != cells[2 * i] || (current >>> 24 & 15) != emission) {
                     cells[2 * i] = material;
-                    if (!reset || emission != 0) light.schedule(i);
                     changed = true;
                 }
             }

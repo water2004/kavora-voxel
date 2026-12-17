@@ -73,7 +73,8 @@
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": "rays"}
   ],
   "buffers": [
-    {"binding": 13, "bytes": 10485760},
+    {"binding": 13, "bytes": 9175040},
+    {"binding": 114, "bytes": 9551872},
     {"binding": 95, "bytes": 6144, "file": "sky/clouds/revelation_phase.bin"}
   ],
   "raster": {

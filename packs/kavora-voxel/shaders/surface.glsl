@@ -21,7 +21,7 @@ vec4 sampleLight(vec3 p, vec3 n, out vec3 bounce, out float ao,bool stationary) 
         if (k<.0005) continue;
         uvec2 c = voxel(base+delta);
         if (kind(c)==2u || kind(c)==0u) continue;
-        light += vec4(lampIrradiance(base+delta,c,n,stationary),skyAccess(c))*k;
+        light += vec4(lampIrradiance(base+delta,n,stationary),skyAccess(c))*k;
         sum += k;
         bounce += irradianceAt(base+delta,n,skyAccess(c))*k;
     }

@@ -29,7 +29,7 @@ public final class GraphPlan {
         this.spec=spec;
         for (var name:("w h outW outH daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta moisture " +
                 "continuous travel advance sunTravel rainChange seconds lastTime radius splashes immersed captured surface lab " +
-                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged terrainEpoch matrix rays").split(" "))
+                "mobile temporal reconstruct trace exports fresh horizon distantDirty bricksChanged voxelEpoch terrainEpoch matrix rays").split(" "))
             vars.declare(name);
         for(var option:spec.controls.options) {
             vars.declare(option.key());

@@ -11,8 +11,9 @@ float emitterRise(uint type) { return type==7u ? .15 : 0.; }
 
 // The same finite emitter is evaluated at a surface, a probe or from
 // an isolated brick. Only the quality of the visibility query changes.
+const float LAMP_RADIUS = 14.;
 float lampIntensity(float level,float r2) {
-    float radius = min(14.,4.+level*15.);
+    float radius = min(LAMP_RADIUS,4.+level*15.);
     float edge = max(0.,1.-r2/(radius*radius));
     return 5.8*level*level*sqrt(level)*lampGain(level)*edge*edge/(r2+.38);
 }

@@ -11,7 +11,7 @@ float hg(float mu,float g) {
     return .25*(1.-g*g)*x*x*x;
 }
 
-// Sample incoming light at cell centres. Both the propagated lamp field
+// Sample incoming light at cell centres. Both the stationary lamp field
 // and the fine probes use the same spatial weights through their overlap.
 struct MediumLight {
     vec3 indirect;
@@ -70,8 +70,9 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
             m.indirect+=weight*probeScatter(id,ray,g);
         }
         if (fine<1.) {
-            // Decode the nonlinear falloff before interpolating radiance.
-            m.lamps+=(w*(1.-fine))*spreadLamps(v);
+            // Integrate the incoming field with the phase function, not the surface cosine.
+            m.indirect+=w*(1.-fine)*lightingScale.z*outerIrradiance(cell,3.*g*ray);
+            m.lamps+=(w*(1.-fine))*probeLamp(lampAt(cell),ray,g);
             background+=w*(1.-fine)*(inEnd ? 1. : open);
         }
     }

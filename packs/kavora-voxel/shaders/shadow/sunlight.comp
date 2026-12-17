@@ -2,7 +2,8 @@
 #include "trace.glsl"
 #include "shadow.glsl"
 #include "water_sun.glsl"
-#include "emitters.glsl"
+#include "finish.glsl"
+#include "mobile_light.glsl"
 
 void main() {
     ivec3 q = gridInvocation();
@@ -21,28 +22,15 @@ void main() {
             trans *= cloudLight(positionTime.xyz+(p-eye),dir,secondsNow,weather);
         }
     }
-    vec3 local = vec3(0.), first = vec3(0.);
-    if (kind(data)!=0u && kind(data)!=2u) {
-        vec3 center = vec3(cell)+.5;
-        int tile = lightTile(center);
-        if (lights[tile]!=0u) {
-            vec3 allLights = spreadLamps(data);
-            if (lights[tile]>uint(LAMP_LIMIT)) local = allLights;
-            else {
-                vec3 unused;
-                local = lampRays(center,vec3(0.),true,tile,false,diffuseOnly(),unused,first);
-                float weight = crowdCoverage(tile,center,LAMP_LIMIT);
-                local = mix(local,allLights,weight);
-                first *= 1.-weight;
-            }
-        }
+    uvec2 entry = lampAt(cell);
+    if (hasMovingLights && kind(data)!=0u && kind(data)!=2u) {
+        vec3 local = energy(entry.y);
+        vec3 first = lampMoment(entry)*luminance(local);
+        vec3 unused = vec3(0.);
+        local += movingLight(vec3(cell)+.5,vec3(0.),true,diffuseOnly(),unused,first);
+        entry = packDirect(trans,local,first);
+    } else {
+        entry.x = (entry.x&0xff000000u)|packUnorm4x8(vec4(trans,0.));
     }
-    if (hasMovingLights) {
-        stationaryCells[gridIndex(q)] = packDirect(trans,local,first);
-        if (kind(data)!=0u && kind(data)!=2u) {
-            vec3 unused=vec3(0.);
-            local+=movingLight(vec3(cell)+.5,vec3(0.),true,diffuseOnly(),unused,first);
-        }
-    }
-    directCells[gridIndex(q)] = packDirect(trans,local,first);
+    directCells[gridIndex(q)] = entry;
 }

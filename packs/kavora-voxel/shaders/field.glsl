@@ -8,9 +8,6 @@ layout(std430,binding=13) buffer LightGrid {
     // bytes of X+, X- and Y+ to the current frame's local shadow masks.
     uvec2 lobes[491520];
     uvec2 draft[491520];
-    // Primary lighting evaluates mobile emitters exactly, even in crowded
-    // tiles. Retain the stationary estimate for that path only.
-    uvec2 stationaryCells[163840];
 };
 const ivec3 gridSize = ivec3(64,40,64);
 ivec3 gridBase() { return ivec3(floor(eye))-gridSize/2; }
@@ -34,19 +31,48 @@ bool refreshProbe(ivec3 cell) {
         || movingChange(vec3(cell)+.5)>.5;
 }
 
-// One byte per class covers the first eight exact, area-lit emitters.
-// More crowded tiles transition to the aggregate irradiance estimate.
-const int TILE_WORDS = lights.length()/2048;
-const int LAMP_LIMIT = TILE_WORDS-2;
+// One bit per detailed emitter in each of filter.comp's three visibility bytes.
+// This only bounds per-pixel work. The incident field sees the full source set.
 const int DETAIL_LIMIT = 8;
-int lightTile(vec3 p) {
-    ivec3 t = clamp(ivec3(floor(p)),ivec3(0),extent-1)>>3;
-    return TILE_WORDS*(t.x+16*(t.z+16*t.y));
-}
+const int TILE_WORDS = DETAIL_LIMIT+2;
+layout(std430,binding=114) buffer LampCache {
+    uvec2 incidentCells[1048576];
+    uvec4 lampTags[2048];
+    uint lights[2048*TILE_WORDS];
+    uvec2 bounceProbes[131072];
+};
 
+// Cache slots, emitter references and version tags are all world anchored.
+// The same toroidal slot can contain a different logical cell after a scroll.
+// Also visit wrapped neighbors for versioning only. When the window moves,
+// the old boundary loses a neighbor while the opposite side acquires one.
+uint neighborhoodRevision(ivec3 base) {
+    uint last = 0u;
+    for (int i=0;i<27;i++) {
+        ivec3 d = ivec3(i%3,i/9,(i/3)%3)-1;
+        last = max(last,worldSectionRevision((base+16*d)&(extent-1)));
+    }
+    return last;
+}
+int lampIndex(ivec3 p) {
+    ivec3 t = worldSlot(p);
+    return t.x+128*(t.z+128*t.y);
+}
+uvec2 lampAt(ivec3 p) {
+    if (any(greaterThanEqual(uvec3(p),uvec3(extent)))) return uvec2(0);
+    return incidentCells[lampIndex(p)];
+}
+int receiverTile(ivec3 p) {
+    ivec3 t = worldSlot(p)>>3;
+    return t.x+16*(t.z+16*t.y);
+}
+int lightTile(vec3 p) {
+    return TILE_WORDS*receiverTile(clamp(ivec3(floor(p)),ivec3(0),extent-1));
+}
 ivec3 emitterCell(int tile, int i) {
     uint encoded = lights[tile+2+i];
-    return ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
+    ivec3 slotPos = ivec3((uvec3(encoded)>>uvec3(0,14,7))&uvec3(127,63,127));
+    return (slotPos-originFrame.xyz)&(extent-1);
 }
 float emitterRadius(uint type) { return type==2u ? .46 : type==7u ? .083 : .16; }
 
@@ -61,25 +87,11 @@ vec3 energy(uint word) {
     vec3 x = unpackUnorm4x8(word).rgb;
     return x*x*4.;
 }
-// LocalLight attenuates one Manhattan hop by 212/256, then removes
-// three codes from the strongest channel. Invert this recurrence for a
-// soft path-length estimate. Closely packed lights overlap, but an
-// extended sheet must not scale with its count of interior voxels.
-vec3 spreadLamps(uvec2 data) {
-    vec3 color = localFlux(data);
-    float peak = max(color.r,max(color.g,color.b));
-    if (peak<=.0) return vec3(0.);
-    const float decay = 212./256.;
-    const float offset = (3./255.)/(1.-decay);
-    float hops = log((peak+offset)/(1.+offset))/log(decay);
-    return color*(lampFalloff(.79*hops)/peak);
-}
-
-vec3 lampEstimate(ivec3 cell,uvec2 data) {
+vec3 lampEstimate(ivec3 cell) {
+    uvec2 entry = lampAt(cell);
     ivec3 q = cell-gridBase();
-    vec3 distant = spreadLamps(data);
-    if (!inGrid(q)) return distant;
-    return mix(distant,energy(directCells[gridIndex(q)].y),gridCoverage(q));
+    if (!hasMovingLights || !inGrid(q)) return energy(entry.y);
+    return mix(energy(entry.y),energy(directCells[gridIndex(q)].y),gridCoverage(q));
 }
 uvec2 packDirect(vec3 trans,vec3 local,vec3 first) {
     vec3 m = clamp(first/max(1e-6,luminance(local)),vec3(-1.),vec3(1.));
@@ -97,15 +109,51 @@ vec3 lampMoment(uvec2 probe) {
 // The grid stores the mean over 4 pi. Reconstruct the cosine response
 // as a blend between isotropic illumination and one dominant direction.
 // This preserves unit mean over all normals, including opposed emitters.
-vec3 lampIrradiance(ivec3 cell,uvec2 data,vec3 n,bool stationary) {
-    ivec3 q = cell-gridBase();
-    vec3 distant = spreadLamps(data);
-    if (!inGrid(q)) return distant;
-    uvec2 entry = stationary && hasMovingLights ? stationaryCells[gridIndex(q)] : directCells[gridIndex(q)];
+vec3 cosineResponse(uvec2 entry,vec3 n) {
+    if ((entry.y&0xffffffu)==0u) return vec3(0.);
     vec3 moment = lampMoment(entry);
-    float w = length(moment);
-    float gain = 1.-min(w,1.)+4.*max(0.,dot(moment,n))/max(1.,w);
-    return mix(distant,energy(entry.y)*gain,gridCoverage(q));
+    float gain = 1.-min(length(moment),1.)+4.*max(0.,dot(moment,n))/max(1.,length(moment));
+    return energy(entry.y)*gain;
+}
+vec3 lampIrradiance(ivec3 cell,vec3 n,bool stationary) {
+    vec3 local = cosineResponse(lampAt(cell),n);
+    ivec3 q = cell-gridBase();
+    if (stationary || !hasMovingLights || !inGrid(q)) return local;
+    return mix(local,cosineResponse(directCells[gridIndex(q)],n),gridCoverage(q));
+}
+
+// 2 m stationary diffuse probes overlap the moving 1 m six-lobe cache.
+// Low eight bits in x identify connected receiver samples on each face.
+ivec3 cornerOffset(int i) { return ivec3(i&1,(i>>2)&1,(i>>1)&1); }
+bool openCorner(uint mask,ivec3 d) {
+    return (mask&(1u<<(d.x+2*d.z+4*d.y)))!=0u;
+}
+int bounceIndex(ivec3 cell) {
+    ivec3 q = worldSlot(cell)>>1;
+    return q.x+64*(q.z+64*q.y);
+}
+vec3 diffuseResponse(uvec2 entry,vec3 kernel) {
+    return energy(entry.y)*max(0.,1.+dot(lampMoment(entry),kernel));
+}
+// Face stencil rather than diagonal taps through corners. Each adjacent
+// octant must also be open at the exact position where the stencil crosses.
+vec3 outerIrradiance(ivec3 cell,vec3 kernel) {
+    if (!worldContains(cell)) return vec3(0.);
+    ivec3 sub = cell&1;
+    uvec2 center = bounceProbes[bounceIndex(cell)];
+    if (!openCorner(center.x,sub)) return vec3(0.);
+    float weight = 3.;
+    vec3 sum = weight*diffuseResponse(center,kernel);
+    for (int axis=0;axis<3;axis++) {
+        ivec3 other = cell;
+        other[axis] += 2*sub[axis]-1;
+        if (!worldContains(other)) continue;
+        uvec2 adjacent = bounceProbes[bounceIndex(other)];
+        if (!openCorner(adjacent.x,other&1)) continue;
+        weight += 1.;
+        sum += diffuseResponse(adjacent,kernel);
+    }
+    return sum/weight;
 }
 
 vec3 exteriorSky(vec3 n,float open) {
@@ -115,7 +163,9 @@ vec3 exteriorSky(vec3 n,float open) {
 vec3 irradianceAt(ivec3 local,vec3 n,float open) {
     vec3 coarse = exteriorSky(n,open);
     ivec3 q = local-gridBase();
-    if (!inGrid(q)) return coarse;
+    float fine = inGrid(q) ? gridCoverage(q) : 0.;
+    if (fine<1.) coarse += lightingScale.z*outerIrradiance(local,2.*n);
+    if (fine<=0.) return coarse;
     int id = 3*gridIndex(q);
     vec3 value = vec3(0.);
     for (int axis=0;axis<3;axis++) {
@@ -123,7 +173,7 @@ vec3 irradianceAt(ivec3 local,vec3 n,float open) {
         uvec2 pair = lobes[id+axis];
         value += n[axis]*n[axis]*energy(n[axis]>0. ? pair.x : pair.y);
     }
-    return mix(coarse,value,gridCoverage(q));
+    return mix(coarse,value,fine);
 }
 // E+ - E- equals four times the first moment of the incoming radiance.
 // The mean of the six lobes estimates its zeroth moment. Convolve those

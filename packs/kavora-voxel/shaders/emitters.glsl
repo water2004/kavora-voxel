@@ -1,8 +1,7 @@
 #include "emission.glsl"
 #include "finish.glsl"
 #include "mobile_light.glsl"
-// Resolve isolated emitters against the surface, moderate groups in
-// the shared grid, and unbounded aggregates through LocalLight.
+// Fade the extra per-pixel visibility work before crossing a crowded tile.
 float crowdCoverage(int tile,vec3 p,int budget) {
     uint mask = lights[tile+1];
     if (mask==0u) return 0.;
@@ -16,7 +15,7 @@ float crowdCoverage(int tile,vec3 p,int budget) {
         vec3 v = max(abs(local-8.*delta)-4.,vec3(0.));
         float dist2 = dot(v,v);
         if (dist2>=25.) continue;
-        int other = tile+TILE_WORDS*int(dot(delta,vec3(1.,256.,16.)));
+        int other = lightTile(p+8.*delta);
         float density = smoothstep(.5*float(budget),float(budget+1),float(lights[other]));
         weight = max(weight,density*(1.-smoothstep(0.,25.,dist2)));
     }
@@ -76,11 +75,7 @@ bool cubeRay(vec3 p,vec3 d,ivec3 target,out vec3 box) {
     return false;
 }
 
-vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area,bool cubes) {
-    if (!area) {
-        Hit center = traceTo(p,d,26,true,cell);
-        return kind(center.data)==0u ? transmission(center) : vec3(0.);
-    }
+vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool cubes) {
     float radius = emitterRadius(type);
     vec3 ad = abs(d);
     int axis = ad.x>max(ad.y,ad.z) ? 0 : ad.y>ad.z ? 1 : 2;
@@ -128,21 +123,18 @@ vec3 lampVisibility(vec3 p,vec3 delta,vec3 d,ivec3 cell,uint type,bool area,bool
     return kind(center.data)==0u ? transmission(center)*visible : vec3(0.);
 }
 
-vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out vec3 specular,out vec3 first) {
-    first = vec3(0.);
+vec3 lampRays(vec3 p,vec3 n,int tile,Highlight h,out vec3 specular) {
     specular = vec3(0.);
     vec3 sum = vec3(0.);
     uvec2 status = uvec2(0u);
     uint cubeMask = 0u;
-    if (!isotropic) {
-        ivec3 q = ivec3(floor(p))-gridBase();
-        if (inGrid(q)) {
-            int b = 3*gridIndex(q);
-            status = lobes[b]>>24;
-            cubeMask = lobes[b+1].x>>24;
-        }
+    ivec3 q = ivec3(floor(p))-gridBase();
+    if (inGrid(q)) {
+        int b = 3*gridIndex(q);
+        status = lobes[b]>>24;
+        cubeMask = lobes[b+1].x>>24;
     }
-    int count = min(int(lights[tile]),isotropic ? LAMP_LIMIT : DETAIL_LIMIT);
+    int count = min(int(lights[tile]),DETAIL_LIMIT);
     for (int i=0;i<count;i++) {
         if ((status.y&(1u<<i))!=0u) continue;
         ivec3 cell = emitterCell(tile,i);
@@ -154,13 +146,12 @@ vec3 lampRays(vec3 p,vec3 n,bool isotropic,int tile,bool area,Highlight h,out ve
         float intensity = lampIntensity(e,r2);
         if (intensity<=0.) continue;
         vec3 d = delta*inversesqrt(max(.0001,r2));
-        float factor = isotropic ? .25 : dot(n,d);
+        float factor = dot(n,d);
         if (factor<=.001) continue;
         vec3 trans = (status.x&(1u<<i))!=0u ? vec3(1.) :
-            lampVisibility(p,delta,d,cell,kind(emitter),area,(cubeMask&(1u<<i))!=0u);
+            lampVisibility(p,delta,d,cell,kind(emitter),(cubeMask&(1u<<i))!=0u);
         vec3 source = trans*pigment(emitter)*intensity;
         sum += source*factor;
-        if (isotropic) first += d*(luminance(source)*factor);
         if (h.alpha2>0.) {
             float size = emitterRadius(kind(emitter));
             float radius2 = size*size/(r2+size*size);
@@ -177,8 +168,7 @@ vec3 localRadiance(vec3 p,vec3 n,vec3 estimate,Highlight h,out vec3 specular) {
     if (lights[tile]==0u) return estimate;
     float detail = 1.-crowdCoverage(tile,origin,DETAIL_LIMIT);
     if (detail<=0.) return estimate;
-    vec3 unused;
-    vec3 lit = lampRays(origin,n,false,tile,true,h,specular,unused);
+    vec3 lit = lampRays(origin,n,tile,h,specular);
     specular *= detail;
     return mix(estimate,lit,detail);
 }

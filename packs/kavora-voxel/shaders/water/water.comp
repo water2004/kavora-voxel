@@ -22,7 +22,7 @@ vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open) {
     }
     if (grid>0.) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,grid);
     vec3 dome = irradianceAt(cell,vec3(0.,1.,0.),open);
-    vec3 local = lampEstimate(cell,voxel(cell))*coverage(at);
+    vec3 local = lampEstimate(cell)*coverage(at);
     return bottom*exp(-WATER_EXTINCTION*reach)
         + waterScatter(dir,reach,dome,local,directLight()*visibility,sunlight);
 }
@@ -364,8 +364,8 @@ void main() {
             vec3 background = texelFetch(solidColor,p,0).rgb;
             float alpha = id!=0 ? max(base.a,.02) : .6;
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
-            uvec2 lamp = atPoint(q+n*.07);
-            vec3 scatter = diffuseSky()*.8+lightingScale.z*localFlux(lamp)*1.8;
+            ivec3 lamp = ivec3(floor(q+n*.07));
+            vec3 scatter = diffuseSky()*.8+lightingScale.z*lampEstimate(lamp);
             hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4*lab.ao;
             if (hasSpec(lab)) {
                 DryMaterial m=labFinish(lab,tint*tint,dryMaterial(id,tint*tint));

@@ -42,7 +42,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
         vec4 face = surfaceTexel(pane,fract(p-n*.006),n,span);
         paint = mix(color,face.rgb,smoothstep(.06,.35,face.a));
     }
-    vec3 frost = paint*paint*(diffuseSky()*open+lampEstimate(ivec3(floor(front)),v));
+    vec3 frost = paint*paint*(diffuseSky()*open+lampEstimate(ivec3(floor(front))));
     vec3 dir = reflect(ray,ns);
     if (dot(n,dir)<.001) dir=normalize(dir+n*(.001-dot(n,dir)));
     float distanceToHit;

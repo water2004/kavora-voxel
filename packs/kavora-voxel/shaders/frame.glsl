@@ -1,7 +1,6 @@
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=KV_BIND_COLOR) uniform sampler2D scene;
 layout(binding=KV_BIND_DEPTH) uniform sampler2D depthTex;
-#include "api/voxels.glsl"
 layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
 #include "api/camera.glsl"
     // Pack parameters from graph/frame.json follow the camera block.
@@ -15,6 +14,7 @@ layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
     vec4 imageScale;    // EV, metering, bloom, vignette
     vec4 gradeScale;    // saturation, contrast, warmth, TAA
 };
+#include "api/world.glsl"
 layout(binding=4) uniform sampler2D history;
 layout(binding=5,rgba16f) uniform writeonly image2D nextHistory;
 layout(binding=6,r32ui) uniform uimage2D displayImage;

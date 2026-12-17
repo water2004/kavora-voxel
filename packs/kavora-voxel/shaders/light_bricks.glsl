@@ -82,7 +82,7 @@ vec3 brickLighting(vec3 p, vec3 n, float blockLight) {
     // Unknown colour conveys only intensity. Do not invent a warm lamp.
     vec3 hue = (weighted+vec3(.001))/(weight+.001);
     // The game's nibble estimates Manhattan distance. Match the
-    // measured falloff at the fringe of LocalLight, with a finite
+    // falloff at the fringe of the voxel window, with a finite
     // footprint on the first lit texel of an adjacent face.
     float d = max(.77,12.075*(1.-blockLight)-.205);
     vec3 lamps = mix(hue*lampFalloff(d),direct,resolved/(weight+.001));

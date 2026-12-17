@@ -94,7 +94,7 @@ public final class PackSpec {
     static PackSpec manifest(Path root) throws IOException {
         var spec=read(root,"kavora.json",PackSpec.class);
         spec.root=root;
-        if (spec.api!=1 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null)
+        if (spec.api!=2 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null)
             throw new IOException("Unsupported shader pack manifest");
         spec.steps=read(root,spec.graph,Pass[].class);
         spec.data=read(root,spec.resources,Resources.class);

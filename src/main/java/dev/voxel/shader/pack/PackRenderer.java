@@ -368,6 +368,7 @@ public final class PackRenderer implements PackAdapter {
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
         vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
+        vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("horizon",useDistant); vars.set("bricksChanged",world!=null && world.bricksChanged());
         int flagsOffset=uniforms.position()+8;
         int flags=0;

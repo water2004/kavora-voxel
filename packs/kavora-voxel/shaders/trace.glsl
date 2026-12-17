@@ -1,27 +1,20 @@
-// Match VoxelWorld's toroidal 16³ sections. Clip before wrapping, including negative coordinates.
-const ivec3 extent = ivec3(128,64,128);
-uvec2 voxel(ivec3 local) {
-    if (any(greaterThanEqual(uvec3(local), uvec3(extent)))) return uvec2(0);
-    ivec3 p = (local + originFrame.xyz) & (extent-1);
-    int page = (p.x>>4) | ((p.z>>4)<<3) | ((p.y>>4)<<6);
-    return cells[(page<<12) | (p.x&15) | ((p.z&15)<<4) | ((p.y&15)<<8)];
-}
-uvec2 atPoint(vec3 p) { return voxel(ivec3(floor(p))); }
-uint kind(uvec2 v) { return v.x >> 24; }
-uint slot(uvec2 v) { return v.x & 32767u; }
-vec3 pigment(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.x).rgb; }
+const ivec3 extent = worldExtent;
+uvec2 voxel(ivec3 p) { return worldLoad(p); }
+uvec2 atPoint(vec3 p) { return worldLoad(ivec3(floor(p))); }
+uint kind(uvec2 v) { return worldKind(v); }
+uint slot(uvec2 v) { return worldModel(v); }
+vec3 pigment(uvec2 v) { return worldTint(v); }
 vec3 glassTransmission(uvec2 v) {
     return pow(mix(vec3(.08),vec3(.98),pigment(v)),vec3(materialScale.w));
 }
-vec3 averageBase(uvec2 v) { return unpackUnorm4x8(palette[slot(v)].info.w).rgb; }
-vec3 localFlux(uvec2 v) { return unpackUnorm4x8(v.y).rgb; }
+vec3 averageBase(uvec2 v) { return worldAlbedo(v); }
 float skyAccess(uvec2 v) {
-    if (terrestrial) return float(v.y >> 28)/15.;
+    if (terrestrial) return worldSkyLight(v);
     // The End admits light on both sides of the island, despite having
     // no vanilla sky-light volume. Visibility is queried geometrically.
     return inEnd ? 1. : 0.;
 }
-float emission(uvec2 v) { return float((v.y >> 24) & 15u) / 15.0; }
+float emission(uvec2 v) { return worldEmission(v); }
 float coverage(vec3 p) {
     // The 16 m upload window can lag the eye by almost 10 m on any
     // axis. Stay inside the intersection of all possible windows, with
@@ -73,14 +66,7 @@ bool shapeHit(uvec2 v,vec3 o,vec3 inv,float end,inout Hit h) {
     return outlineHit(id,o,inv,end,h.t,h.normal);
 }
 
-// Brick addresses use the same XZY page swizzle as the full-resolution
-// cells. An unloaded brick is never classified as empty.
-int brickInfo(ivec3 p) {
-    ivec3 a = (p+originFrame.xyz)&(extent-1);
-    int page = (a.x>>4) | ((a.z>>4)<<3) | ((a.y>>4)<<6);
-    int brick = (page<<6) | ((a.x>>2)&3) | (a.z&12) | ((a.y&12)<<2);
-    return bricks[brick];
-}
+int brickInfo(ivec3 p) { return bricks[worldBrick(p)]; }
 
 // Visibility and volume queries only need contiguous water boundaries.
 int flatLayers(ivec3 p) { return brickInfo(p)&~8; }
