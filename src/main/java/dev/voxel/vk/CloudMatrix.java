@@ -9,16 +9,19 @@ import org.lwjgl.vulkan.*;
 
 import java.util.Set;
 import static org.lwjgl.vulkan.KHRCooperativeMatrix.*;
+import static org.lwjgl.vulkan.EXTSubgroupSizeControl.VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** Requirements of the packed FP16 convolution, independent of GPU vendor. */
 public record CloudMatrix(int lanes, int m, int n, int k) {
     public static FeatureSet featureSet() {
         var matrix = new VulkanPNextStruct(VkPhysicalDeviceCooperativeMatrixFeaturesKHR.class);
+        var groups = new VulkanPNextStruct(VkPhysicalDeviceSubgroupSizeControlFeaturesEXT.class);
         var core = VulkanFeatureSets.VK12_FEATURES_STRUCT;
-        return new FeatureSet("Kavora Voxel cloud inference", Set.of(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME),
+        return new FeatureSet("Kavora Voxel cloud inference", Set.of(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME),
                 Set.of(new VulkanFeature(matrix, "cooperativeMatrix"),
-                       new VulkanFeature(core, "shaderFloat16"), new VulkanFeature(core, "vulkanMemoryModel")),
+                       new VulkanFeature(core, "shaderFloat16"), new VulkanFeature(core, "vulkanMemoryModel"),
+                       new VulkanFeature(core, "vulkanMemoryModelDeviceScope"), new VulkanFeature(groups, "computeFullSubgroups")),
                 gpu -> query(gpu) != null);
     }
 

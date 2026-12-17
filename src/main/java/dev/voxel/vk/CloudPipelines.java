@@ -84,6 +84,8 @@ final class CloudPipelines {
             var pc=VkComputePipelineCreateInfo.calloc(1,s).sType$Default().layout(layout);
             pc.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(s.UTF8("main"));
             if(op.channels()!=0) {
+                // SPIR-V 1.5 cooperative matrices require complete subgroups.
+                pc.stage().flags(EXTSubgroupSizeControl.VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT_EXT);
                 var entries=VkSpecializationMapEntry.calloc(5,s);
                 for(int i=0;i<5;i++) entries.get(i).constantID(i).offset(i*4).size(4);
                 var values=s.malloc(20).putInt(matrix.lanes()).putInt(matrix.m()).putInt(matrix.n())
