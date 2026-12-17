@@ -1,9 +1,14 @@
 package dev.voxel.vk;
 
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.spvc.SpvcReflectedResource;
@@ -28,6 +33,7 @@ final class ComputeKernels {
     private final VkDevice device;
     private final long[] sets, layouts, pipelines;
     private final Binding[][] resources;
+    private final DescriptorSets[] allocated;
     private final String[] sources;
     private final PackSpec spec;
 
@@ -40,6 +46,7 @@ final class ComputeKernels {
         layouts=new long[count];
         pipelines=new long[count];
         resources=new Binding[count][];
+        allocated=new DescriptorSets[count];
         sources=new String[count];
         var shaders = new ShaderSources(spec,directory);
         try (var compiler=new ShaderCompiler()) {
@@ -72,6 +79,8 @@ final class ComputeKernels {
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];
                 resources[i] = previous.resources[i];
+                allocated[i] = previous.allocated[i];
+                previous.allocated[i] = null;
                 previous.pipelines[i] = previous.layouts[i] = previous.sets[i] = 0;
             }
         }
@@ -98,9 +107,12 @@ final class ComputeKernels {
             check(vkCreateShaderModule(device, shader, null, result), pass + " module");
             module = result.get(0);
             resources[i] = reflect(s, code);
-            if (resources[i].length > maxPush)
-                throw new IllegalStateException(pass + " needs " + resources[i].length +
-                        " push descriptors, device supports " + maxPush);
+            boolean push = resources[i].length <= maxPush;
+            if (!push) {
+                allocated[i] = new DescriptorSets(resources[i]);
+                dev.voxel.KavoraVoxel.LOG.info("{} uses allocated descriptor sets ({} bindings, push limit {})",
+                        pass.name,resources[i].length,maxPush);
+            }
             var bindings = VkDescriptorSetLayoutBinding.calloc(resources[i].length, s);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
@@ -110,7 +122,7 @@ final class ComputeKernels {
                 bindings.get(j).binding(b.index).descriptorCount(1).descriptorType(b.type).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
             }
             var set = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
-                    .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
+                    .flags(push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0).pBindings(bindings);
             check(vkCreateDescriptorSetLayout(device, set, null, result), pass + " descriptor layout");
             sets[i] = result.get(0);
             var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(s.longs(sets[i]));
@@ -172,7 +184,43 @@ final class ComputeKernels {
         return sets;
     }
 
-    void run(VkCommandBuffer cmd, GraphPlan.Operation op, VkWriteDescriptorSet.Buffer frame) {
+    // Push limits are per device, independent of legal pipeline resources.
+    // Borrow one ordinary set per in-flight invocation. Never update a set
+    // until the command encoder has retired its previous submission.
+    private final class DescriptorSets {
+        private final Map<Integer,Integer> sizes = new HashMap<>();
+        private final ArrayList<Long> pools = new ArrayList<>();
+        private final Queue<Long> free = new ConcurrentLinkedQueue<>();
+
+        DescriptorSets(Binding[] bindings) {
+            for (var b:bindings) sizes.merge(b.type,1,Integer::sum);
+        }
+
+        long acquire(MemoryStack stack, long layout) {
+            Long ready = free.poll();
+            if (ready!=null) return ready;
+            var counts = VkDescriptorPoolSize.calloc(sizes.size(),stack);
+            sizes.forEach((type,count) -> counts.get().type(type).descriptorCount(count));
+            counts.flip();
+            var poolInfo = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1).pPoolSizes(counts);
+            var out = stack.mallocLong(1);
+            check(vkCreateDescriptorPool(device,poolInfo,null,out),"compute descriptor pool");
+            long pool = out.get(0);
+            pools.add(pool);
+            var alloc = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+                    .descriptorPool(pool).pSetLayouts(stack.longs(layout));
+            check(vkAllocateDescriptorSets(device,alloc,out),"compute descriptor set");
+            return out.get(0);
+        }
+
+        void destroy() {
+            for (long pool:pools) vkDestroyDescriptorPool(device,pool,null);
+            pools.clear();
+            free.clear();
+        }
+    }
+
+    void run(VulkanCommandEncoder encoder,VkCommandBuffer cmd, GraphPlan.Operation op, VkWriteDescriptorSet.Buffer frame) {
         var pass=op.pass;
         if (pipelines[pass.index]==0) throw new IllegalStateException("Unsupported pass " + pass);
         int i = pass.ordinal();
@@ -185,13 +233,23 @@ final class ComputeKernels {
                 writes.get(j).set(src);
             }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
-            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layouts[i], 0, writes);
+            var pool = allocated[i];
+            if (pool==null) {
+                vkCmdPushDescriptorSetKHR(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layouts[i],0,writes);
+            } else {
+                long set = pool.acquire(stack,sets[i]);
+                for (int j=0;j<writes.remaining();j++) writes.get(j).dstSet(set);
+                vkUpdateDescriptorSets(device,writes,null);
+                vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layouts[i],0,stack.longs(set),null);
+                encoder.queueForDestroy(() -> pool.free.add(set));
+            }
             vkCmdDispatch(cmd, op.groups(0), op.groups(1), op.groups(2));
         }
     }
 
     void destroy() {
         for (int i = 0; i < pipelines.length; i++) {
+            if (allocated[i]!=null) allocated[i].destroy();
             vkDestroyPipeline(device, pipelines[i], null);
             vkDestroyPipelineLayout(device, layouts[i], null);
             vkDestroyDescriptorSetLayout(device, sets[i], null);

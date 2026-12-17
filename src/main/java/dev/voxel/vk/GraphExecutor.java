@@ -304,9 +304,9 @@ public final class GraphExecutor implements AutoCloseable {
                     case batch -> active.workspace.run(cmd,stack,sets);
                     case reconstruct -> {
                         if (reconstruct) frame.reconstruct(cmd,stack);
-                        else kernels.run(cmd,op,sets);
+                        else kernels.run(encoder,cmd,op,sets);
                     }
-                    case compute -> kernels.run(cmd,op,sets);
+                    case compute -> kernels.run(encoder,cmd,op,sets);
                 }
                 op.completed();
             }
