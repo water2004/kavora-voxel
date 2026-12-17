@@ -9,6 +9,7 @@ import dev.voxel.shader.spi.PackAdapter.Compilation;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.vk.DeviceProfile;
+import dev.voxel.terrain.MeshCapture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.GameRenderer;
@@ -16,6 +17,7 @@ import org.joml.Matrix4f;
 
 /** One pack adapter and one presentation pipeline per game renderer. */
 public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable {
+    private final MeshCapture meshes = new MeshCapture();
     private P pack, pending;
     private FramePipeline frames;
     private boolean enabled, rendering;
@@ -63,7 +65,8 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     }
 
     public void beginFrame() {
-        if (pending!=null) {
+        boolean replaced = pending != null;
+        if (replaced) {
             retire();
             pack=pending;
             pending=null;
@@ -72,6 +75,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         if (frames != null) frames.startFrame();
         enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
         pack.beginFrame(enabled);
+        meshes.update(Minecraft.getInstance().level, enabled && pack.terrainMaterials(), enabled && pack.rayGeometry(), replaced);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
@@ -131,6 +135,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     @Override public void close() {
         if (pending!=null) pending.close();
         pending=null;
+        meshes.close();
         retire();
     }
 

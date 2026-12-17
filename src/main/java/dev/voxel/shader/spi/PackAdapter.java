@@ -23,6 +23,9 @@ public interface PackAdapter extends AutoCloseable {
 
     default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }
+    /** Inputs requested by the current graph, independent of camera visibility. */
+    default boolean terrainMaterials() { return false; }
+    default boolean rayGeometry() { return false; }
     void openOptions(Screen parent);
     default net.minecraft.network.chat.Component stage(String name) {
         return net.minecraft.network.chat.Component.translatableWithFallback("kv.stage."+name,name);

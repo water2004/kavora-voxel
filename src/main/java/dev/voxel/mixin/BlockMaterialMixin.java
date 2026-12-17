@@ -3,6 +3,7 @@ package dev.voxel.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.voxel.terrain.Surface;
+import dev.voxel.terrain.MeshCapture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
@@ -22,12 +23,13 @@ abstract class BlockMaterialMixin {
 
     @Inject(method = "renderModel", at = @At("HEAD"))
     private void voxel$classify(BlockStateModel model, BlockState state, BlockPos pos, BlockPos origin, CallbackInfo ci) {
-        voxel$bits = voxel$surface.bits(state);
+        voxel$bits = MeshCapture.attributes() ? voxel$surface.bits(state) : 0;
     }
 
     @ModifyExpressionValue(method = "bufferQuad", at = @At(value = "INVOKE",
             target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/material/Material;bits()I"))
     private int voxel$pack(int bits, @Local TextureAtlasSprite atlasSprite) {
+        if (voxel$bits == 0) return bits;
         return bits | voxel$surface.quadBits(voxel$bits, atlasSprite);
     }
 }

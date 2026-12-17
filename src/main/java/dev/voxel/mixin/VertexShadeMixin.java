@@ -2,6 +2,7 @@ package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.voxel.terrain.MeshCapture;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder.Vertex;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -18,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class VertexShadeMixin {
     @Unique
     private static int voxel$shade(float brightness) {
+        if (!MeshCapture.attributes()) return 0;
         // The cardinal factors 1, .8, .6 and .5 are all exactly representable.
         return Math.clamp(Math.round((1 - brightness) * 20), 0, 15);
     }

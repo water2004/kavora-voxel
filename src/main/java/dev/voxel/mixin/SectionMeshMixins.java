@@ -28,6 +28,7 @@ abstract class SectionUploadMixin {
             at = @At("HEAD"))
     private void voxel$upload(Collection<BuilderTaskOutput> results, UniformBufferManager uniforms, CallbackInfo ci) {
         var world = SceneCapture.INSTANCE.localWorld();
+        if (world == null && !RayMeshes.enabled()) return;
         for (var result : results) {
             if (!(result instanceof ChunkBuildOutput mesh)) continue;
             var section = mesh.section;

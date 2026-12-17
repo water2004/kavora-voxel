@@ -10,8 +10,6 @@ import net.minecraft.client.gui.screens.Screen;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.vk.GraphExecutor;
 import dev.voxel.vk.DeviceProfile;
-import dev.voxel.vk.RayMeshes;
-import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import dev.voxel.terrain.ActorPass;
 import dev.voxel.world.VoxelWorld;
 import dev.voxel.world.WorldInputs;
@@ -49,14 +47,13 @@ public final class PackRenderer implements PackAdapter {
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
-    private final boolean capture,useDistant,replacement;
+    private final boolean capture,useDistant;
     private final ByteBuffer uniforms;
     private boolean started;
 
     public PackRenderer() { this(null); }
 
     PackRenderer(String requested) {
-        replacement=requested!=null;
         catalog=new PackCatalog(requested);
         plan=catalog.plan;
         spec=plan==null?null:plan.spec;
@@ -92,6 +89,8 @@ public final class PackRenderer implements PackAdapter {
     private boolean capturingMeshes;
 
     @Override public boolean installed() { return spec!=null; }
+    @Override public boolean terrainMaterials() { return capture && !disabled; }
+    @Override public boolean rayGeometry() { return capturingMeshes && !disabled; }
     @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
     @Override public void openOptions(Screen parent) {
         catalog.scan();
@@ -167,23 +166,14 @@ public final class PackRenderer implements PackAdapter {
             history = false;
         }
         if (disabled) return;
-        // Changing the applied mode requests the meshes already resident
-        // in Sodium once. No retained CPU mirror in the soft-shadow mode.
         if (catalog.controls.bind(plan.vars)) history=false;
         plan.vars.set("daylight",skybox==Skybox.OVERWORLD);
         plan.vars.set("nether",skybox==Skybox.NONE);
         plan.vars.set("end",skybox==Skybox.END);
         boolean trace=enabled && DeviceProfile.raysAvailable() && plan.trace.test();
         plan.vars.set("trace",trace);
-        if (levelChanged || trace!=capturingMeshes) {
-            capturingMeshes=trace;
-            history=false;
-            RayMeshes.capture(trace);
-            if (trace && (!levelChanged || replacement)) {
-                var renderer=SodiumWorldRenderer.instanceNullable();
-                if (renderer!=null) renderer.reload();
-            }
-        }
+        if (trace!=capturingMeshes) history=false;
+        capturingMeshes=trace;
         if (enabled && compute == null && level != null) {
             var device = RenderSystem.getDevice();
             // Alternate entry paths and toggling the renderer in a world
@@ -465,7 +455,6 @@ public final class PackRenderer implements PackAdapter {
         catalog.close();
         if (!started) return;
         started=false;
-        RayMeshes.capture(false);
         closeDistant();
         if (compute != null) compute.close();
         scene.close();
