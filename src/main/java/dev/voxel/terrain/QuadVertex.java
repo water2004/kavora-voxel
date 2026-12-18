@@ -35,12 +35,13 @@ public final class QuadVertex implements ChunkVertexType {
             int center=unorm(u*.25f) | (unorm(v*.25f)<<16);
             nativeEncoder.write(base,material,vertices,section);
             // Expand in reverse order so each write stays behind the unread source.
-            for (int i=3;i>=0;i--) {
+            for (int i=3;i>0;i--) {
                 long src=base+(long)i*CompactChunkVertex.STRIDE, dst=base+(long)i*stride;
-                for (int k=CompactChunkVertex.STRIDE-4;i!=0 && k>=0;k-=4)
+                for (int k=CompactChunkVertex.STRIDE-Integer.BYTES;k>=0;k-=Integer.BYTES)
                     MemoryUtil.memPutInt(dst+k,MemoryUtil.memGetInt(src+k));
                 MemoryUtil.memPutInt(dst+CompactChunkVertex.STRIDE,center);
             }
+            MemoryUtil.memPutInt(base+CompactChunkVertex.STRIDE,center);
             return base+4L*stride;
         };
     }
