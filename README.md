@@ -2,6 +2,14 @@
 
 面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组。保留游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成体素光照、反射、水体和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
+## Write a shader pack
+
+Open the [API 8 manual](docs/shaderpacks/README.md) or open [index.html](docs/shaderpacks/index.html) locally for offline search and source examples.
+
+- [Make your first pack](docs/shaderpacks/tutorial/01-first-pixels.md) and [follow the ten lessons](docs/shaderpacks/tutorial/getting-started.md).
+- [Trace a binding from JSON to GLSL](docs/shaderpacks/architecture/bindings.md) or [look up an API](docs/shaderpacks/reference/catalog.md).
+- [Port an Iris effect](docs/shaderpacks/porting/iris-example.md). The [migration skill](.agents/skills/kavora-iris-port/SKILL.md) is for coding agents.
+
 ## 安装
 
 1. 使用 Java 25、Fabric Loader 0.20.1、Fabric API `0.165.0+26.3` 和 Sodium `0.9.2+mc26.3`。将 `kavora-voxel-0.1.0.jar` 放入实例的 `mods/`，将 `kavora-voxel-0.1.0.kavora` 放入 `shaderpacks/`。请先移出开发代号版本，服务器无需安装。
