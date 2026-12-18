@@ -11,11 +11,11 @@ from phase import write_inverse
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK = ROOT / ".dev" / "halo" / "project"
-VK = WORK / "src/main/java/dev/voxel/vk"
+VK = WORK / "src/main/java/dev/kavora/shaders/vk"
 PACK = WORK / "packs/kavora-voxel"
 GRAPH = PACK / "graph"
 SHADERS = PACK / "programs"
-SHARED = WORK / "src/shaderShared/java/dev/voxel/vk"
+SHARED = WORK / "src/shaderShared/java/dev/kavora/shaders/vk"
 CAMERAS = ("cloud_rim,cloud_face,cloud_noon,cloud_bands,cloud_west,clouddawn,cloud_top,cloud_rain,"
            "cloud_sea,cloud_above,highnoon,cloud_over,pines,dusk,cloud_deck,clouddusk")
 VERIFICATION = "cloud_rim,cloud_noon,cloud_rain,clouddawn"
@@ -118,7 +118,7 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
         shutil.copy2(HERE / "halo_profile.comp", SHADERS)
         shutil.copy2(HERE / "capture_ray.glsl", SHADERS)
         if mode in ("renderer", "pt") and not survey:
-            scenes = WORK / "src/testmod/java/dev/voxel/test/Scene.java"
+            scenes = WORK / "src/testmod/java/dev/kavora/shaders/test/Scene.java"
             replace(scenes, "enum Scene {", "enum Scene {\n    " + "\n    ".join(training_views()))
             wet = ", ".join(f"FIT{i}" for i in [33, 34, 35, *range(48, 60)])
             replace(scenes, "case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS,",

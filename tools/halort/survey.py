@@ -58,12 +58,12 @@ def install(views):
     # Keep the same local chunks resident. Only the wind-relative origin of
     # the low weather field moves to the selected sector. Time still controls
     # vertical advection and the game derives light directions from its clock.
-    test = WORK / "src/testmod/java/dev/voxel/test"
+    test = WORK / "src/testmod/java/dev/kavora/shaders/test"
     entries, params = [], []
     for v in views:
         key = v["name"].upper()
         entries.append(f"{key}(-402, {v['altitude']}, -366, {v['yaw']}, {v['pitch']}, {v['tick']}),")
-        params.append(f"case {key} -> dev.voxel.KavoraVoxel.SHADERS.active().survey("
+        params.append(f"case {key} -> dev.kavora.shaders.KavoraShaders.SHADERS.active().survey("
                       f"{v['seconds']}, {v['rain']}f, {v['x']}, {v['z']});")
     replace(test / "Scene.java", "enum Scene {", "enum Scene {\n    " + "\n    ".join(entries))
     capture = test / "Capture.java"

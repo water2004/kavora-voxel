@@ -6,7 +6,7 @@ Let's make it obvious that Minecraft is running your code. In a moment the whole
 
 You'll be writing **GLSL**, the language in which you tell the graphics card how to draw. If you can read a short function, follow an `if` statement and edit a text file, you can start here. We'll introduce the graphics terminology as we use it. You can do the entire course in a text editor with a running copy of Minecraft. You don't need to build the mod.
 
-Use a separate Minecraft Java 26.3 profile with Fabric, Fabric API, Sodium 0.9.2 and Kavora Voxel 0.1.0 installed. In Video Settings, select **Prefer Vulkan**, turn off **Improved Transparency**, then restart the game. Open a world and press **I** to open the shader pack list. If the shortcut is in use, open **Options → Kavora Voxel**. You can reassign the key in Controls.
+Use a separate Minecraft Java 26.3 profile with Fabric, Fabric API, Sodium 0.9.2 and Kavora Shaders 0.1.0 installed. In Video Settings, select **Prefer Vulkan**, turn off **Improved Transparency**, then restart the game. Open a world and press **I** to open the shader pack list. If the shortcut is in use, open **Options → Kavora Shaders**. You can reassign the key in Controls.
 
 Open the `shaderpacks` directory belonging to **that profile** in your editor. With a launcher that manages multiple instances, check the instance directory carefully. Creating a pack in a different profile is the easiest way to make a perfectly valid pack invisible.
 

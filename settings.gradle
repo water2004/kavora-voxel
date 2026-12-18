@@ -4,4 +4,4 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
-rootProject.name = 'kavora-voxel'
+rootProject.name = 'kavora-shaders'

@@ -1,4 +1,4 @@
-package dev.voxel.vk;
+package dev.kavora.shaders.vk;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

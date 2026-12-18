@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "dev.kavora.shaders.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["OpenWorldMixin", "NewWorldMixin", "ConnectMixin", "RealmMixin", "TextureRegistryAccess", "TextureViewAccess", "BlockAtlasAccess", "LabLoaderMixin", "LabSpriteMixin", "SpriteAccess", "TorchFlameMixin", "AvatarSkinMixin", "FirstPersonLightMixin", "AvatarLightMixin", "WaterFluidMixin", "ActorDrawMixin",
+    "MotionBuilderAccess", "MotionDrawAccess", "MotionStateMixin", "MotionIdMixin",
+    "FeatureBufferAccess", "FeatureBufferAccess$Staging", "RenderTypeAccess", "RenderTypeAccess$Setup", "RenderTypeAccess$Binding",
+    "GeometryItemIdMixin", "GeometryItemMixin", "GeometrySubmitMixin", "GeometryBlendMixin", "GeometryWriterMixin", "GeometryBatchMixin",
+    "MotionOwnerMixin", "MotionSubmitMixin", "MotionModelMixin", "MotionCustomMixin", "MotionStagingMixin", "OptionalFeaturesMixin", "AddonInstanceMixin", "AddonDeviceMixin", "RayAllocatorMixin", "SectionUploadMixin", "SectionMeshMixin",
+    "BlockMaterialMixin", "FluidMaterialMixin", "VertexShadeMixin", "ChunkFormatMixin", "TerrainPipelineMixin", "SceneShaderMixin", "SceneSamplerMixin", "SharedTextureMixin", "SharedTextureMixin$View", "DeviceAccess", "DeviceProfileMixin", "BiomeSeedAccess", "ClientLevelAccess", "ClientLevelMixin", "FrameMixin", "SurfaceAcquireMixin", "SurfaceBatchMixin", "SurfaceUploadsMixin", "GameRendererMixin", "HudFrameMixin", "VignetteMixin", "ScreenEffectMixin", "LevelRendererMixin", "SkyRendererMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

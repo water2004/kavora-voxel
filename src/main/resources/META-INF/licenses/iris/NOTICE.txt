@@ -11,14 +11,14 @@ Kavora adapted the original controls for Minecraft 26.3 render extraction,
 keyboard navigation, live settings, and numeric entry.
 
 Modified 2026-12-15 for Kavora Voxel:
-- dev.voxel.settings.iris.IrisWidgets adapts GuiUtil, BaseOptionElementWidget,
+- dev.kavora.shaders.settings.iris.IrisWidgets adapts GuiUtil, BaseOptionElementWidget,
   and SliderElementWidget. New namespace and disabled row state.
-- dev.voxel.settings.ShaderMenuButton adapts LinkElementWidget.
-- dev.voxel.shader.pack.ShaderOptionWidget combines the option, boolean, and
+- dev.kavora.shaders.settings.ShaderMenuButton adapts LinkElementWidget.
+- dev.kavora.shaders.shader.pack.ShaderOptionWidget combines the option, boolean, and
   slider controls with Kavora Voxel numeric units and edit state.
-- dev.voxel.shader.pack.SettingsScreen adapts the ShaderPackOptionList and
+- dev.kavora.shaders.shader.pack.SettingsScreen adapts the ShaderPackOptionList and
   ShaderPackScreen layout and navigation to a single draft.
-- assets/kavora-voxel/textures/gui/iris_widgets.png is the unchanged Iris
+- assets/kavora-shaders/textures/gui/iris_widgets.png is the unchanged Iris
   assets/iris/textures/gui/widgets.png supplied with Kavora.
 
 Additional modifications on 2026-12-17 for Kavora Voxel, based on Iris 26.3

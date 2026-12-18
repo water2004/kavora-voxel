@@ -1,15 +1,16 @@
 {
   "schemaVersion": 1,
-  "id": "kavora-voxel",
+  "id": "kavora-shaders",
   "version": "${version}",
-  "name": "Kavora Voxel",
+  "name": "Kavora Shaders",
   "environment": "client",
-  "description": "Vulkan hybrid lighting for Minecraft Java Edition.",
+  "description": "Vulkan shader pack loader for Minecraft Java Edition.",
   "entrypoints": {
-    "client": ["dev.voxel.KavoraVoxel"],
-    "sodium:config_api_user": ["dev.voxel.settings.SodiumOptions"]
+    "client": ["dev.kavora.shaders.KavoraShaders"],
+    "sodium:config_api_user": ["dev.kavora.shaders.settings.SodiumOptions"]
   },
-  "mixins": ["kavora-voxel.mixins.json"],
+  "mixins": ["kavora-shaders.mixins.json"],
+  "breaks": { "kavora-voxel": "*" },
   "depends": {
     "fabricloader": ">=0.20.1",
     "fabric-api": ">=0.165.0",

@@ -1,6 +1,6 @@
 ---
 name: kavora-iris-port
-description: "把指定版本的 Iris 或 OptiFine GLSL 光影包移植到 Kavora Voxel API 8，或审查现有移植与上游的行为差异。适用于 shaderpack ZIP、shaders.properties、gbuffers、colortex、shadow、deferred、composite、维度和时域效果的迁移，也适用于从零编写 Kavora 光影包。Use for Iris shaderpack ports and Kavora pack authoring, not general Minecraft Java mod work."
+description: "把指定版本的 Iris 或 OptiFine GLSL 光影包移植到 Kavora Shaders API 8，或审查现有移植与上游的行为差异。适用于 shaderpack ZIP、shaders.properties、gbuffers、colortex、shadow、deferred、composite、维度和时域效果的迁移，也适用于从零编写 Kavora 光影包。Use for Iris shaderpack ports and Kavora pack authoring, not general Minecraft Java mod work."
 ---
 
 # Kavora API 8 光影包开发与移植

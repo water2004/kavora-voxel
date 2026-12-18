@@ -3,7 +3,7 @@ plugins {
     id 'java'
 }
 
-group = 'dev.voxel'
+group = 'dev.kavora.shaders'
 version = '0.1.0'
 
 java {
@@ -50,7 +50,7 @@ sourceSets {
 
 loom {
     mods {
-        'kavora-voxel' { sourceSet sourceSets.main }
+        'kavora-shaders' { sourceSet sourceSets.main }
         voxeltest { sourceSet sourceSets.testmod }
     }
     runs {
@@ -94,7 +94,7 @@ tasks.register('checkPack', JavaExec) {
     group = 'verification'
     description = 'Validate a Kavora pack with shaderc and SPIRV-Cross (-Ppack=path).'
     classpath = sourceSets.shaderTool.runtimeClasspath
-    mainClass = 'dev.voxel.vk.CheckPack'
+    mainClass = 'dev.kavora.shaders.vk.CheckPack'
     jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
     def root = project.findProperty('pack')
     if (root) {

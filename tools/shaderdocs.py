@@ -14,8 +14,8 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT/"docs/shaderpacks"
 API = ROOT/"src/main/resources/voxel/api"
-VK = ROOT/"src/shaderShared/java/dev/voxel/vk"
-CLIENT = ROOT/"src/main/java/dev/voxel"
+VK = ROOT/"src/shaderShared/java/dev/kavora/shaders/vk"
+CLIENT = ROOT/"src/main/java/dev/kavora/shaders"
 SKILL = ROOT/".agents/skills/kavora-iris-port/SKILL.md"
 SECTIONS = {
     "Architecture": {

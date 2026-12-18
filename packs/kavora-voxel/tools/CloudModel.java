@@ -1,4 +1,4 @@
-package dev.voxel.vk;
+package dev.kavora.shaders.vk;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

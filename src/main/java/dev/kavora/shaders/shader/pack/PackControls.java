@@ -1,0 +1,84 @@
+package dev.kavora.shaders.shader.pack;
+
+import com.google.gson.JsonParser;
+import dev.kavora.shaders.vk.Expressions;
+import dev.kavora.shaders.vk.PackSpec;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+
+import static dev.kavora.shaders.KavoraShaders.LOG;
+
+/** Options, presets, translations and previews are scoped to one installed pack. */
+final class PackControls {
+    final PackSpec spec;
+    final Map<String,ShaderOption> options=new LinkedHashMap<>();
+    final Expressions values=new Expressions();
+    final Path settings;
+    ShaderSettings saved,current;
+    private final Map<String,String> language=new HashMap<>();
+    private String locale;
+
+    PackControls(PackSpec spec,Path settings) {
+        this.spec=spec;
+        this.settings=settings;
+        for(var o:spec.controls.options) values.declare(o.key());
+        for(var o:spec.controls.options)
+            options.put(o.key(),new ShaderOption(this,o,options.size()));
+        saved=ShaderSettings.defaults(this);
+        if (Files.isRegularFile(settings)) {
+            try { saved=ShaderSettings.read(this,settings,false); }
+            catch (IOException | RuntimeException e) { LOG.warn("Cannot load {}",settings,e); }
+        }
+        preview(saved);
+    }
+
+    private void load(String code) {
+        String path="lang/"+code+".json";
+        if (!Files.isRegularFile(spec.root.resolve(path))) return;
+        try(var reader=Files.newBufferedReader(spec.file(path))) {
+            JsonParser.parseReader(reader).getAsJsonObject().entrySet().forEach(e->language.put(e.getKey(),e.getValue().getAsString()));
+        } catch(IOException | RuntimeException e) {
+            LOG.warn("Cannot read translations from {}",path,e);
+        }
+    }
+    Component text(String key,String fallback) {
+        String code=Minecraft.getInstance().getLanguageManager().getSelected();
+        if (!code.equals(locale)) {
+            locale=code;
+            language.clear();
+            load("en_us");
+            if (!code.equals("en_us")) load(code);
+        }
+        return Component.literal(language.getOrDefault(key,fallback));
+    }
+
+    int presetIndex(ShaderSettings draft) {
+        var presets=spec.controls.presets;
+        for (int i=0;i<presets.length;i++) {
+            var p=presets[i];
+            if (p.values().entrySet().stream().allMatch(e -> draft.get(options.get(e.getKey()))==e.getValue()))
+                return i;
+        }
+        return -1;
+    }
+    void preview(ShaderSettings next) {
+        current=next;
+        for (var o:options.values()) values.set(o.key,next.get(o));
+    }
+
+    /** Deferred values only enter the frame after Apply, never during a drag. */
+    boolean bind(Expressions vars) {
+        boolean invalidate=false;
+        for(var o:options.values()) {
+            int next=(o.spec.deferred()?saved:current).get(o);
+            if (next!=vars.get(o.key) && !o.spec.preserveHistory()) invalidate=true;
+            vars.set(o.key,next);
+        }
+        return invalidate;
+    }
+}

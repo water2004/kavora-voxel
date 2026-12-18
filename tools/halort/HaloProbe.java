@@ -1,4 +1,4 @@
-package dev.voxel.vk;
+package dev.kavora.shaders.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
@@ -13,7 +13,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.vma.*;
 import org.lwjgl.vulkan.*;
 
-import static dev.voxel.vk.VulkanChecks.check;
+import static dev.kavora.shaders.vk.VulkanChecks.check;
 import static java.nio.file.StandardOpenOption.*;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;

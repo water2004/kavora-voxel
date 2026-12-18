@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "dev.voxel.test.mixin",
+  "package": "dev.kavora.shaders.test.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": ["CaptureMixin", "InterpolationMixin", "NoRayQueryMixin"],
   "injectors": { "defaultRequire": 1 }

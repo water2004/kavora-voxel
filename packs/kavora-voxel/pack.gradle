@@ -5,7 +5,7 @@ sourceSets.shaderTool.java.srcDir new File(packRoot,'tools')
 def generatedPack = layout.buildDirectory.dir('generated/kavora-voxel')
 def compileShaders = tasks.register('compileShaders', JavaExec) {
     classpath = sourceSets.shaderTool.runtimeClasspath
-    mainClass = 'dev.voxel.vk.BuildAssets'
+    mainClass = 'dev.kavora.shaders.vk.BuildAssets'
     jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
     inputs.dir(packRoot).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generatedPack)
