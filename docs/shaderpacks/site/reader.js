@@ -231,6 +231,13 @@ function reference(key,r) {
     }
     body+="<dl>"+rows+"</dl>"+blocks;
     if(r.page==="symbols") body+="<p>"+link("file/src/main/resources/voxel/"+r.group,"Read the header and conditional declarations")+"</p>";
+    if(r.learn?.length){
+        body+="<h2>Try it in a pack</h2><ul>"+r.learn.map(target=>{
+            const [id,step]=target.split("/");
+            const lesson=pages[id], heading=lesson.heads.find(h=>h[0]===step)[1];
+            return "<li>"+link(target,lesson.title+" · "+heading.replace(/^\d+\. /,""))+"</li>";
+        }).join("")+"</ul>";
+    }
     const examples=(r.uses||[]).slice(0,7);
     if(examples.length) body+="<h2>Used in</h2><ul>"+examples.map(n=>"<li>"+link("file/"+n,n)+"</li>").join("")+"</ul>";
     body+="<h2>Related pages</h2><p>"+guide+" · "+link(r.page+"/row-"+key.split("/")[1],"Locate in index")+"</p>";
@@ -255,6 +262,36 @@ function highlight(pre) {
     button.onclick=()=>copy(button,code.textContent);
     pre.prepend(button);
 }
+// Adjacent Before / After images remain ordinary pictures in Markdown.
+function compareImages() {
+    for(const before of page.querySelectorAll('p > img[alt^="Before · "]')) {
+        const first=before.parentElement, second=first.nextElementSibling;
+        const after=second?.querySelector(':scope > img[alt^="After · "]');
+        if(!after || first.textContent.trim() || second.textContent.trim()) continue;
+        const figure=document.createElement("figure");
+        figure.className="comparison";
+        figure.innerHTML='<div class="frames"><span></span><input type="range" min="0" max="100" value="50" '+
+            'aria-label="Compare captures. Move right to reveal the earlier frame."></div>'+
+            '<figcaption><a target="_blank" rel="noopener"></a><a target="_blank" rel="noopener"></a></figcaption>';
+        const frames=figure.querySelector(".frames"), slider=frames.querySelector("input");
+        const links=figure.querySelectorAll("a");
+        for(const [index,img] of [before,after].entries()){
+            links[index].href=img.src;
+            links[index].textContent=img.alt;
+            img.width=1280;img.height=720;
+            frames.prepend(img);
+        }
+        const update=()=>{
+            frames.style.setProperty("--split",slider.value+"%");
+            slider.setAttribute("aria-valuetext",slider.value+"% before, "+(100-slider.value)+"% after");
+        };
+        slider.oninput=update;
+        update();
+        first.replaceWith(figure);
+        second.remove();
+    }
+}
+
 function enrich() {
     for(const sample of page.querySelectorAll("td:last-child > code")) {
         if(!/^[\[{]/.test(sample.textContent)) continue;
@@ -271,7 +308,9 @@ function enrich() {
         const wrap=document.createElement("div");wrap.className="scroll";
         t.before(wrap);wrap.append(t);
     }
+    compareImages();
     for(const el of page.querySelectorAll("img")) {
+        if(el.closest(".comparison")) continue;
         el.width=1280;el.height=720;el.loading="lazy";
         const a=document.createElement("a");
         a.href=el.src;a.target="_blank";a.rel="noopener";

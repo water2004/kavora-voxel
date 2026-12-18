@@ -1,0 +1,36 @@
+{
+  "surfaces": "surfaces.json",
+  "attachments": {
+    "surface": {
+      "format": "rgba8"
+    },
+    "rainFace": {
+      "format": "rgba8"
+    },
+    "mapped": {
+      "format": "rgba8",
+      "lab": true
+    }
+  },
+  "programs": {
+    "opaque": {
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "targets": [
+        "surface",
+        "rainFace",
+        "mapped"
+      ]
+    },
+    "translucent": {
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "samplers": {
+        "litGround": {
+          "binding": 10,
+          "after": "light"
+        }
+      }
+    }
+  }
+}

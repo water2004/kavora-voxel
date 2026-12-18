@@ -5,7 +5,8 @@ A Kavora pack tells Minecraft **when to run your shaders** and **what data they 
 ## Start here
 
 - **I write GLSL. How do I plug it in?** Start with [How a pack works](architecture/overview.md), then follow [a frame through the renderer](architecture/frame-order.md). The [binding guide](architecture/bindings.md) connects each JSON declaration to the GLSL that uses it.
-- **I'm learning shaders.** [Write your first shader pack](tutorial/01-first-pixels.md) starts with an empty folder. Each chapter has a complete example.
+- **I'm learning shaders.** [Write your first shader pack](tutorial/01-first-pixels.md) starts with an empty folder. The [course map](tutorial/getting-started.md) lists all 23 lessons and their runnable examples.
+- **I have a working pack.** Start with [rain on terrain](tutorial/11-weather.md), [reflections outside the screen](tutorial/15-tracing.md) or [volumetric fog](tutorial/18-volume.md). Each lesson starts from the previous download.
 - **I have an Iris pack.** [Port a two-pass effect](porting/iris-example.md) follows one named buffer through both implementations. Keep the two entry points independent.
 
 ## Look something up

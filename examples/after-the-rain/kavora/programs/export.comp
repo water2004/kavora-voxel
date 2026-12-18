@@ -1,0 +1,11 @@
+#include "velocity.glsl"
+#include "api/temporal.glsl"
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,viewSize))) return;
+    float depth=texelFetch(depthTex,p,0).r;
+    bool valid;
+    vec2 speed=motion(p,depth,valid);
+    vec4 source = texelFetch(sourceHDR, p, 0);
+    kvStoreFrame(p, source.rgb, depth, speed, source.a, valid);
+}

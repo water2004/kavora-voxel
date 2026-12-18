@@ -2,6 +2,8 @@
 
 Choose the thing you need to change. Each section starts with an overview, then describes the declarations you put in the pack and how to use them in the shader. If you haven't seen a pack before, start with [the four files that make a working program](../architecture/overview.md).
 
+In the [offline reader](../index.html), open an API entry and look for **Try it in a pack**. Each link goes to the step that teaches the technique. For example, [shelter](../tutorial/12-shelter.md) uses the world's precipitation height, while [drawing the rain](../tutorial/17-precipitation.md) reads the visible weather columns. The two inputs solve different problems.
+
 ## Pack configuration
 
 [pack.json](pack/pack-json.md) · [Includes and generated macros](pack/preprocessor.md) · [Settings and presets](pack/settings.md) · [Built-in effects](pack/effects.md)

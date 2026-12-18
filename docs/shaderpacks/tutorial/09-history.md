@@ -315,7 +315,7 @@ Under `kavora/programs/` create these remaining files in order.
 
 1. **`export.comp`** includes `velocity.glsl` and `api/temporal.glsl`. It sends unexposed color, reversed depth, displacement and reactivity through `kvStoreFrame`.
 2. **`grade.glsl`** holds `glowAt` and `film` from the old finish program. It also declares the display image.
-3. **`present.comp`** reads `kvResolved(uv)` and adds glow, exposure and the display curve. This helper handles output orientation. Leave the Y coordinate alone.
+3. **`present.comp`** reads `kvResolved(uv)` and adds glow, exposure and the display curve. This helper handles output orientation. For a single output texel you can also pass an integer pixel coordinate to `kvResolved`. Leave the Y coordinate alone.
 
 In `kavora/passes.json` keep every operation up to and including `scatter`. Replace the final `finish` entry with `combine`, `export`, `resolve` and `present` in that order. Compare the completed array in the file list. `export` needs `when` set to `exports` and `requires` set to an array containing `present.inputs`. Only `present` in this group uses the output size. Here is the full `kavora/passes.json`. In particular, look at the order of the last four operations and their work sizes.
 

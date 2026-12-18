@@ -1,0 +1,13 @@
+#include "api/world.glsl"
+layout(std430, binding=45) writeonly buffer Colors { vec4 palette[]; };
+
+void main() {
+    uint id = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
+    if (id >= uint(worldStates.length())) return;
+    BlockStateData state = worldStates[id];
+    float emission = float(state.identity.w) / 15.0;
+    uint packedColor = state.color.x == ~0u ? state.color.z : state.color.x;
+    if (emission > 0.0 && state.rule.y != ~0u) packedColor = state.rule.y;
+    vec3 tint = unpackUnorm4x8(packedColor).rgb;
+    palette[id] = vec4(linearize(tint), emission * modelPower(id));
+}

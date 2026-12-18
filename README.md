@@ -6,7 +6,7 @@
 
 Open the [API 8 manual](docs/shaderpacks/README.md) or open [index.html](docs/shaderpacks/index.html) locally for offline search and source examples.
 
-- [Make your first pack](docs/shaderpacks/tutorial/01-first-pixels.md) and [follow the ten lessons](docs/shaderpacks/tutorial/getting-started.md).
+- [Make your first pack](docs/shaderpacks/tutorial/01-first-pixels.md) and [follow the 23 lessons](docs/shaderpacks/tutorial/getting-started.md).
 - [Trace a binding from JSON to GLSL](docs/shaderpacks/architecture/bindings.md) or [look up an API](docs/shaderpacks/reference/catalog.md).
 - [Port an Iris effect](docs/shaderpacks/porting/iris-example.md). The [migration skill](.agents/skills/kavora-iris-port/SKILL.md) is for coding agents.
 

@@ -1,0 +1,33 @@
+layout(binding=16) uniform sampler2D linearScene;
+layout(binding=59, r32f) uniform writeonly image2D meterNow;
+layout(binding=61) uniform sampler2D meterThen;
+shared vec2 sums[64];
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    vec2 partial = vec2(0.0);
+    for (uint i = lane; i < 32u * 18u; i += 64u) {
+        vec2 uv = (vec2(i % 32u, i / 32u) + 0.5) / vec2(32.0, 18.0);
+        float Y = luma(textureLod(linearScene, uv, 0.0).rgb);
+        vec2 offset = uv - 0.5;
+        float weight = exp(-5.0 * dot(offset, offset));
+        partial += vec2(log2(max(Y, 0.001)), 1.0) * weight;
+    }
+    sums[lane] = partial;
+    barrier();
+    for (uint stride = 32u; stride != 0u; stride >>= 1u) {
+        if (lane < stride) sums[lane] += sums[lane + stride];
+        barrier();
+    }
+    if (lane == 0u) {
+        float average = sums[0].x / sums[0].y;
+        float target = clamp(log2(0.14) - average, -1.7, 1.7);
+        float ev = target;
+        if (hasMeter > 0.0) {
+            float last = texelFetch(meterThen, ivec2(0), 0).r;
+            float lifetime = target < last ? 0.28 : 0.95;
+            ev = mix(target, last, exp2(-stepSeconds / lifetime));
+        }
+        imageStore(meterNow, ivec2(0), vec4(ev));
+    }
+}

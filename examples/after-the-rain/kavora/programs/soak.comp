@@ -1,0 +1,33 @@
+#include "api/world.glsl"
+#include "address.glsl"
+layout(binding=46, rg32ui) uniform writeonly uimage3D waterNow;
+layout(binding=48) uniform usampler3D waterThen;
+layout(push_constant) uniform Continuity { int canResume; } pc;
+
+void main() {
+    ivec3 thread = ivec3(gl_GlobalInvocationID);
+    int k = thread.x + thread.y * 64;
+    ivec3 offset = ivec3(k & 15, k >> 8, (k >> 4) & 15);
+    ivec3 cell = worldPagePosition(thread.z) * 16 + offset;
+    ivec3 address = waterAddress(cell);
+    uvec2 b = worldCell(cell);
+    if (!worldResident(b) || stateHas(worldState(b), STATE_AIR | STATE_WATER | STATE_LAVA)) {
+        imageStore(waterNow, address, uvec4(0u));
+        return;
+    }
+
+    ivec2 roof = worldPrecipitation(cell.xz);
+    bool openSky = roof.y == 1 && cell.y + 1 >= roof.x;
+    float target = openSky ? rain : 0.0;
+    float amount = openSky ? wet : 0.0;
+    ivec3 oldCell = cell + (viewOrigin - previousViewOrigin);
+    if (pc.canResume != 0 && worldContains(oldCell)) {
+        uvec2 old = texelFetch(waterThen, address, 0).rg;
+        if (old.x == worldState(b) + 1u) {
+            float prior = uintBitsToFloat(old.y);
+            float lifetime = target > prior ? 3.0 : 24.0;
+            amount = mix(target, prior, exp2(-stepSeconds / lifetime));
+        }
+    }
+    imageStore(waterNow, address, uvec4(worldState(b) + 1u, floatBitsToUint(amount), 0u, 0u));
+}

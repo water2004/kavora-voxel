@@ -50,6 +50,19 @@ SECTIONS = {
         "Scene geometry": {"05-water":"5. Terrain and water", "06-lights":"6. Leaves and torches",
                            "07-shadows":"7. Terrain shadows", "08-models":"8. Moving shadows"},
         "Motion and output": {"09-history":"9. Temporal reconstruction", "10-hands":"10. Hands and packaging"},
+        "Rain on terrain": {"11-weather":"11. A street in the rain",
+                             "12-shelter":"12. Shelter and materials",
+                             "13-ripples":"13. Moving ripples"},
+        "Reflections and memory": {"14-reflections":"14. Screen reflections",
+                                    "15-tracing":"15. Beyond the screen",
+                                    "16-reservoir":"16. Water that stays put"},
+        "Rendering the storm": {"17-precipitation":"17. Drawing the rain",
+                                 "18-volume":"18. Light in the mist",
+                                 "19-queries":"19. Optional ray queries"},
+        "Reconstruction and controls": {"20-inspector":"20. Inspecting history",
+                                         "21-metering":"21. Adapting exposure",
+                                         "22-lab":"22. Resource pack materials",
+                                         "23-profiles":"23. Quality presets"},
         "All lessons": {"getting-started":"Course map and downloads"},
     },
     "Index": {
@@ -206,6 +219,106 @@ def json_fields(prefix, value):
         yield from json_fields(key,child)
 
 
+# The section that actually teaches a concept is often later than the first
+# occurrence of its name in a complete example. Keys below are lesson and step.
+LESSON_TOPICS = {
+    (1, 3): "pack.api pack.id pack.name pack.resources pack.graph",
+    (1, 4): "resources.images resources.images[].binding resources.images[].format resources.images[].usage resources.presentation resources.presentation.color rgba8",
+    (1, 6): "graph[].name graph[].work graph[].program graph[].program.stages graph[].program.stages.compute",
+    (1, 8): "resources.imports resources.imports.*.source resources.imports.*.binding view.color KV_BIND_*",
+    (2, 1): "view.depth frame.camera",
+    (2, 2): "kvViewPosition kvOpticalOffset Camera.viewSize",
+    (2, 4): "pack.options options.options options.options[].key options.options[].initial options.options[].step options.options[].min options.options[].max",
+    (2, 5): "pack.frame frame.queries camera.medium pack.parameters frame.parameters",
+    (2, 6): "pack.prelude resources.images[].sampled rgba16f",
+    (3, 2): "resources.images[].size",
+    (3, 4): "sunAngle Camera.vp",
+    (4, 4): "options.options[].unit",
+    (5, 1): "scene.surfaces surfaces.blocks surfaces.Rule.select surfaces.Rule.value",
+    (5, 2): "pack.scene scene.programs scene.programs.*.vertex scene.programs.*.fragment scene.programs.*.targets scene.programs.*.samplers scene.programs.*.samplers.*.binding scene.programs.*.samplers.*.after scene.attachments TRANSPARENT CUTOUT",
+    (5, 4): "frame.sceneParameters wallSeconds",
+    (5, 5): "graph[].scene attachment.<name>",
+    (5, 6): "opaque.color",
+    (6, 1): "blockMaterials.defaults blockMaterials.rules blockMaterials.rules[].blocks blockMaterials.rules[].id blockMaterials.rules[].emissionColor blockMaterials.rules[].attributes",
+    (6, 2): "pack.sections WorldGrid.x WorldGrid.y WorldGrid.z pack.blockMaterials world.cells world.states scene.lights",
+    (6, 3): "worldCell worldResident worldAttribute Camera.viewEye KV_ATTR_*",
+    (6, 4): "mobile movingRange movingRecord",
+    (7, 1): "depth32f game.blocks terrain.mesh",
+    (7, 3): "terrainQuad terrainVertex TERRAIN_TRANSLUCENT TerrainVertex.position Camera.viewOrigin",
+    (7, 4): "graph[].push graph[].push[].type graph[].push[].value graph[].program.stages.vertex graph[].program.stages.fragment graph[].program.graphics graphics.topology graphics.depth graphics.depth.target graphics.depth.clear graphics.depth.compare terrainSlots",
+    (8, 1): "pack.actorRadius pack.modelTextures scene.actors",
+    (8, 2): "graph[].defines actorTriangles graphics.depth.load",
+    (8, 3): "actorDraw actorVertex triangleVertices ActorDraw.firstTriangle ActorDraw.flags",
+    (8, 4): "actorTexture modelSampleLod KV_TEXTURE_*",
+    (9, 1): "pack.jitter Camera.jitterPixels",
+    (9, 2): "resources.presentation.resolve resources.presentation.resolve.pass resources.presentation.resolve.target resources.images[].previous resources.images[].publish resources.images[].valid resources.images[].samplePrevious present.hdr present.motion present.depth present.reactive",
+    (9, 3): "Camera.previousVP Camera.viewDelta",
+    (9, 4): "hasPrevious fresh mediumChanged travel changedSections",
+    (9, 6): "kvStoreFrame kvResolved present.inputs exports",
+    (10, 1): "pack.host pack.host.owns layer.hand",
+    (10, 2): "hand.color resources.presentation.foreground",
+    (11, 2): "frame.state frame.shared world.lightningFlash rain gameDelta",
+    (11, 3): "pack.sceneParameters frame.sceneParameters frame.parameters seconds",
+    (11, 4): "scene.attachments scene.attachments.*.format scene.programs.*.targets",
+    (11, 5): "attachment.<name> resources.imports.*.missing resources.imports.*.valid KV_BIND_*",
+    (12, 1): "blockMaterials.rules[].faces KV_ATTR_*",
+    (12, 2): "world.precipitation",
+    (12, 3): "worldPrecipitation worldFaceAttribute worldState stateHas STATE_SOLID_RENDER",
+    (13, 1): "resources.images[].sampler periodic r16f rg16f",
+    (13, 4): "graph[].once graph[].when",
+    (13, 5): "Camera.viewOrigin",
+    (14, 2): "frame.queries camera.skyColor.r camera.skyColor.g camera.skyColor.b world.thunder",
+    (14, 3): "Camera.vp kvViewPosition kvOpticalOffset",
+    (14, 5): "kvViewRay",
+    (15, 1): "world.geometry resources.buffers resources.buffers[].binding resources.buffers[].bytes",
+    (15, 2): "worldStates BlockStateData.identity BlockStateData.color BlockStateData.rule modelPower graph[].changes worldGeneration stateCount",
+    (15, 3): "stateBounds BlockBounds.lo BlockBounds.hi BlockStateData.shapes STATE_AIR STATE_SOLID_RENDER",
+    (15, 4): "worldCell worldResident worldState",
+    (16, 1): "rg32ui worldPages resources.images[].previous resources.images[].publish resources.images[].valid resources.images[].samplePrevious nearest",
+    (16, 2): "frame.variables frame.state worldGeneration",
+    (16, 3): "worldCellIndex",
+    (16, 4): "worldPagePosition worldContains Camera.previousViewOrigin STATE_AIR STATE_WATER STATE_LAVA",
+    (16, 5): "graph[].store graph[].push",
+    (17, 1): "pack.host.owns weather.precipitation",
+    (17, 2): "scene.precipitation resources.buffers[].vertex",
+    (17, 3): "WeatherColumn.xz WeatherColumn.bottom WeatherColumn.top columns rainCount snowCount weatherRadius weatherIntensity",
+    (17, 4): "Camera.viewRotation view.depth",
+    (17, 5): "weatherColumns graphics.colors graphics.colors[].target graphics.colors[].load graphics.colors[].clear graphics.colors[].blend graphics.streams graphics.streams[].buffer graphics.streams[].stride graphics.streams[].offset graphics.streams[].rate graphics.streams[].attributes graphics.streams[].attributes[].format graphics.streams[].attributes[].location graphics.streams[].attributes[].offset",
+    (18, 1): "frame.shared daylight camera.medium",
+    (18, 3): "kvViewRay worldSkyLight movingRange movingRecord",
+    (19, 1): "frame.device vulkan.rayQuery options.options[].capability options.options[].deferred options.options[].enabled",
+    (19, 2): "ray.scene ray.sections trace rays graph[].captureWhen graph[].triangles graph[].triangles.ranges graph[].triangles.ranges[].layer graph[].triangles.ranges[].mode graph[].triangles.payload graph[].triangles.attributes graph[].requires graph[].extensions graph[].defines",
+    (19, 3): "rayFace rayUv rays.anchor game.blocks",
+    (19, 4): "meshPresent",
+    (20, 3): "kvStoreFrame present.reactive",
+    (20, 4): "options.options[].choices options.options[].labels",
+    (20, 5): "graph[].kind graph[].copy graph[].copy.source graph[].copy.target resources.images[].when",
+    (21, 2): "r32f resources.images[].publish",
+    (21, 3): "options.options[].preserveHistory",
+    (22, 1): "scene.attachments.*.lab",
+    (22, 2): "LAB_ATLAS LAB_PBR sampleLab LabSample.normal LabSample.spec LabSample.flags",
+    (22, 3): "lab attachment.<name>",
+    (23, 1): "options.options[].deferred options.options[].choices",
+    (23, 2): "options.presets options.presets[].name options.presets[].values options.pages options.pages.*.columns options.pages.*.items options.pages.*.items[].option options.pages.*.items[].page options.pages.*.items[].presets",
+    (23, 3): "graph[].work resources.images[].size",
+    (23, 6): "graphics.colors[].load graph[].when",
+}
+
+
+def connect_lessons(pages, refs, paths):
+    chapters = {int(k.split("-")[0]):k for k in pages if k[0].isdigit()}
+    for (number, step), names in LESSON_TOPICS.items():
+        key = chapters[number]
+        heads = [h for h in pages[key]["heads"] if h[2]=="2"]
+        numbered = [h for h in heads if re.match(r"^\d+\. ",h[1])]
+        if numbered:
+            head, = [h for h in numbered if h[1].startswith(f"{step}. ")]
+        else:
+            head = heads[step-1]
+        for name in names.split():
+            for ref in paths[name]:
+                refs[ref].setdefault("learn",[]).append(key+"/"+head[0])
+
 def build():
     inputs=check()
     pages={}
@@ -225,7 +338,7 @@ def build():
     add_file(renderer/"pack.json")
     for path in sorted((renderer/"graph").glob("*.json")):
         add_file(path)
-    for root in (API, ROOT/"examples/course", ROOT/"examples/shaderpacks"):
+    for root in (API, ROOT/"examples/course", ROOT/"examples/after-the-rain", ROOT/"examples/shaderpacks"):
         for path in sorted(root.rglob("*")):
             if path.is_file() and path.suffix in {".json",".glsl",".vsh",".fsh",".comp",".vert",".frag",".py",".properties"}:
                 add_file(path)
@@ -321,6 +434,7 @@ def build():
                     raise ValueError("Not enough rows in "+page)
             pages[page]={"title":label,"group":group,"content":content,"heads":heads}
 
+    connect_lessons(pages, refs, paths)
     # Only bundled, human-readable sources are exposed. No local or upstream private packs.
     for name,source in sorted(code.items()):
         if name.startswith("src/") or name.endswith(".md"):
@@ -349,7 +463,12 @@ def course():
     # Read the same installable archives that readers download.
     result={}
     before={}
-    for n in range(11):
+    chapters = [int(key.split("-")[0]) for group in SECTIONS["Getting Started"].values()
+                for key in group if key[0].isdigit()]
+    if chapters != list(range(1, len(chapters)+1)):
+        raise ValueError("Numbered chapters must follow one another in reading order")
+    examples = {10: "course", 23: "after-the-rain"}
+    for n in [0, *chapters]:
         filename=f"afterglow-{n}.zip" if n else "amber.zip"
         with zipfile.ZipFile(DOC/"downloads"/filename) as archive:
             files={path[7:]:archive.read(path).decode("utf-8-sig").replace("\r\n","\n") for path in sorted(archive.namelist())
@@ -358,6 +477,11 @@ def course():
             pattern=r"### kavora/([^\n]+)\n\n\x60{3}\w+\n(.*?)\n\x60{3}"
             if files!={name:t+"\n" for name,t in re.findall(pattern,read(SOURCES["overview"]),re.S)}:
                 raise ValueError("Amber and the architecture example differ")
+        if n in examples:
+            root = ROOT/"examples"/examples[n]/"kavora"
+            source = {p.relative_to(root).as_posix():read(p) for p in root.rglob("*") if p.is_file()}
+            if files != source:
+                raise ValueError(f"{filename} and {root} differ")
         changes={}
         for name in sorted(files.keys() | before.keys()):
             if files.get(name)==before.get(name):

@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "leaf": 0,
+    "pool": 0.68
+  },
+  "rules": [
+    {
+      "blocks": [
+        "#minecraft:leaves"
+      ],
+      "id": 2,
+      "attributes": {
+        "leaf": 1,
+        "pool": 0
+      }
+    },
+    {
+      "blocks": [
+        "torch"
+      ],
+      "id": 3,
+      "emissionColor": "#ff9b45"
+    },
+    {
+      "blocks": [
+        "soul_torch"
+      ],
+      "id": 4,
+      "emissionColor": "#57ceff"
+    },
+    {
+      "blocks": [
+        "#minecraft:planks"
+      ],
+      "id": 5,
+      "attributes": {
+        "pool": 0.16
+      }
+    },
+    {
+      "blocks": [
+        "polished_andesite",
+        "smooth_stone",
+        "polished_blackstone",
+        "stone_bricks"
+      ],
+      "id": 6,
+      "attributes": {
+        "pool": 0.5
+      },
+      "faces": {
+        "up": {
+          "pool": 1.0
+        }
+      }
+    },
+    {
+      "blocks": [
+        "grass_block",
+        "dirt",
+        "sand",
+        "gravel"
+      ],
+      "id": 7,
+      "attributes": {
+        "pool": 0.05
+      }
+    },
+    {
+      "blocks": [
+        "lantern"
+      ],
+      "id": 8,
+      "emissionColor": "#ffad45"
+    },
+    {
+      "blocks": [
+        "soul_lantern"
+      ],
+      "id": 9,
+      "emissionColor": "#44ecff"
+    }
+  ]
+}

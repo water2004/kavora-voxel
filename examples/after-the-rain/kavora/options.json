@@ -1,0 +1,211 @@
+{
+  "options": [
+    {
+      "key": "mist",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 75
+    },
+    {
+      "key": "shafts",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 90
+    },
+    {
+      "key": "bloom",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 55,
+      "preserveHistory": true
+    },
+    {
+      "key": "exposure",
+      "unit": "EV",
+      "min": -20,
+      "max": 20,
+      "step": 1,
+      "initial": 1,
+      "preserveHistory": true
+    },
+    {
+      "key": "grade",
+      "unit": "PCT",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "initial": 80,
+      "preserveHistory": true
+    },
+    {
+      "key": "fogDensity",
+      "min": 0,
+      "max": 200,
+      "step": 5,
+      "unit": "PCT",
+      "initial": 95
+    },
+    {
+      "key": "preciseFog",
+      "unit": "TOGGLE",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "initial": 1,
+      "capability": "vulkan.rayQuery",
+      "deferred": true,
+      "enabled": "fogDensity > 0"
+    },
+    {
+      "key": "visualize",
+      "choices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "initial": 0,
+      "labels": [
+        "ag.beauty",
+        "ag.reactive",
+        "ag.fog",
+        "ag.drops"
+      ]
+    },
+    {
+      "key": "adapt",
+      "unit": "PCT",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "initial": 70,
+      "preserveHistory": true
+    },
+    {
+      "key": "detail",
+      "choices": [
+        8,
+        12,
+        16
+      ],
+      "initial": 8,
+      "labels": [
+        "ag.fine",
+        "ag.medium",
+        "ag.coarse"
+      ],
+      "enabled": "fogDensity > 0",
+      "deferred": true
+    },
+    {
+      "key": "reflections",
+      "choices": [
+        0,
+        1,
+        2
+      ],
+      "initial": 2,
+      "labels": [
+        "ag.sky",
+        "ag.screen",
+        "ag.hybrid"
+      ]
+    },
+    {
+      "key": "dropStrength",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "ag.fast",
+      "values": {
+        "detail": 16,
+        "fogDensity": 60,
+        "preciseFog": 0,
+        "reflections": 0
+      }
+    },
+    {
+      "name": "ag.full",
+      "values": {
+        "detail": 8,
+        "fogDensity": 95,
+        "preciseFog": 1,
+        "reflections": 2
+      }
+    }
+  ],
+  "pages": {
+    "root": {
+      "columns": 2,
+      "items": [
+        {
+          "presets": true
+        },
+        {
+          "page": "weather"
+        },
+        {
+          "page": "camera"
+        },
+        {
+          "option": "visualize"
+        }
+      ]
+    },
+    "weather": {
+      "columns": 2,
+      "items": [
+        {
+          "option": "mist"
+        },
+        {
+          "option": "shafts"
+        },
+        {
+          "option": "fogDensity"
+        },
+        {
+          "option": "detail"
+        },
+        {
+          "option": "preciseFog"
+        },
+        {
+          "option": "reflections"
+        },
+        {
+          "option": "dropStrength"
+        }
+      ]
+    },
+    "camera": {
+      "columns": 2,
+      "items": [
+        {
+          "option": "grade"
+        },
+        {
+          "option": "bloom"
+        },
+        {
+          "option": "exposure"
+        },
+        {
+          "option": "adapt"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "api": 8,
+  "id": "afterglow-23",
+  "name": "Afterglow 23",
+  "prelude": "common.glsl",
+  "options": "options.json",
+  "frame": "frame.json",
+  "resources": "resources.json",
+  "graph": "passes.json",
+  "scene": "scene.json",
+  "sections": {
+    "x": 6,
+    "y": 4,
+    "z": 6
+  },
+  "blockMaterials": "materials.json",
+  "actorRadius": 24,
+  "modelTextures": [
+    "Sampler0"
+  ],
+  "jitter": [
+    [
+      0.125,
+      -0.375
+    ],
+    [
+      -0.125,
+      0.375
+    ],
+    [
+      0.375,
+      0.125
+    ],
+    [
+      -0.375,
+      -0.125
+    ]
+  ],
+  "host": {
+    "owns": [
+      "layer.hand",
+      "weather.precipitation"
+    ]
+  }
+}

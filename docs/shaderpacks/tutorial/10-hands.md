@@ -292,8 +292,8 @@ The example deliberately puts the hand outside the world color treatment. A pack
 4. Move the ZIP to a separate test profile's `shaderpacks/` folder. Keep the original folder in your development profile. Open the test profile and select the pack with **I**.
 5. Try the same view at a different window size and with no saved settings. Check rain, cutout leaves, a moving model and the off hand.
 
-[Download the finished Afterglow pack](../downloads/afterglow-10.zip). The [source tree](../../../examples/course/kavora/) has the same files.
+[Download Afterglow 10](../downloads/afterglow-10.zip). The [source tree](../../../examples/course/kavora/) has the same files.
 
-## Where to go next
+## Next project · After the rain
 
-The near window, simple shadow projection and camera-only motion are deliberate simplifications. A useful next experiment is to stop wetting the inside of a building. Start with [gradual wetness](../how-to/wetness.md), then [restrict rain to upward-facing surfaces](../how-to/exposed-ground.md). You now have all the ingredients to compare a post-process estimate with a value captured during a game draw.
+Keep your editable folder. The image now holds up while you walk, but a street in a downpour still looks much the same as it did a moment before the storm. In the [next lesson](11-weather.md) you will give the pavement a memory of the rain. By [lesson 23](23-profiles.md) you will have reflections, moving drops, light in the mist and a settings menu for the finished pack.
