@@ -45,7 +45,7 @@ public final class ActorSun implements AutoCloseable {
         if (cutoff != null) b.withShaderDefine("ALPHA_CUTOUT",Float.parseFloat(cutoff))
                 .withBindGroupLayout(BindGroupLayouts.SAMPLER0);
         if (format == DefaultVertexFormat.BLOCK) b.withShaderDefine("BLOCK_INPUT");
-        return SceneShaders.build(b,SceneSpec.Stage.shadow);
+        return b.build();
     }
 
     private static float snap(double position,SceneSpec.Shadow options) {
@@ -69,7 +69,6 @@ public final class ActorSun implements AutoCloseable {
         var descriptor = RenderPassDescriptor.builder(() -> "Actor sunlight")
                 .withDepthAttachment(target.getDepthTextureView(),OptionalDouble.of(0)).build();
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
-            SceneShaders.bind(pass,SceneSpec.Stage.shadow);
             for (var d : draws) {
                 var type = d.type();
                 var pipeline = pipelines.computeIfAbsent(type.pipeline(),ActorSun::variant);

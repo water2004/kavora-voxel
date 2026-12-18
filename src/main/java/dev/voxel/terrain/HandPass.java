@@ -72,7 +72,6 @@ public final class HandPass {
                 var descriptor=RenderPassDescriptor.builder(()->"First person attributes").withDepthAttachment(depth);
                 targets.attach(descriptor,targets.spec.targets(Stage.hand));
                 try (var pass=encoder.createRenderPass(descriptor.build())) {
-                    SceneShaders.bind(pass,Stage.hand);
                     if (uniforms!=null) pass.setUniform("HeldLights",uniforms);
                     for (var d:replay) {
                         if (d.objects!=null) pass.setVertexBuffer(1,d.objects);
@@ -109,7 +108,6 @@ public final class HandPass {
     public void draw(RenderPass pass, Runnable features) {
         if (enabled) {
             rendering = pass;
-            SceneShaders.bind(pass,Stage.hand);
         }
         try {
             features.run();
@@ -161,7 +159,7 @@ public final class HandPass {
         String cutoff = source.getShaderDefines().values().get("ALPHA_CUTOUT");
         if (cutoff != null) builder.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(cutoff));
         if (source.getShaderDefines().flags().contains("NO_OVERLAY")) builder.withShaderDefine("NO_OVERLAY");
-        return SceneShaders.build(builder,Stage.hand);
+        return builder.build();
     }
 
     void reset() {

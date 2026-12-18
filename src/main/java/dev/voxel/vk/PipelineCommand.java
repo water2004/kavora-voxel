@@ -9,8 +9,8 @@ import static org.lwjgl.vulkan.VK12.*;
 /** Compiled once per operation. Shared layout, descriptor reflection and push data
  * are handled by GraphPipelines. Only the backend command knows how to issue work. */
 interface PipelineCommand {
-    static PipelineCommand link(Program program,PackSpec spec,DeviceProfile device) {
-        return program.graphics==null?DISPATCH:new GraphicsCommand(program.graphics,spec,device);
+    static PipelineCommand link(Program program) {
+        return program.surface==null?DISPATCH:new SurfaceRaster(program.surface);
     }
 
     int point();

@@ -97,7 +97,7 @@ vec3 dropLight(ivec3 q,bool snow) {
 void splash(vec3 p,float age,ivec3 ground,vec4 seed) {
     float radius = float(rainRadius);
     float d = length(p-eye);
-    float fade = (1.-smoothstep(.67*radius,radius,d))*weather;
+    float fade = (1.-smoothstep(.67*radius,radius,d))*precipitationStrength;
     if (fade<=.001) return;
     if (seed.w>.25 && d<8.)
         ripple(p.xz,age,fade*mix(.04,.083,seed.w));
@@ -232,7 +232,7 @@ void main() {
     ivec3 q = ivec3(floor(eye+start));
     vec3 source = dropLight(q,snow);
     uint rgb = packUnorm4x8(vec4(sqrt(max(vec3(0.),source*.25)),0.));
-    float weight = weather*fade;
+    float weight = precipitationStrength*fade;
     if (snow) flake(a,clamp(pixel*.012,.55,4.),clip.z/clip.w,rgb,.7*weight);
     else streak(a,b,clip.z/clip.w,rgb,weight*min(.54,pixel*(.00056+.00065*seed.w)));
 }

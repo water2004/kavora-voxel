@@ -73,6 +73,12 @@ vec3 beamAt(float h, float mu, float rain) {
 // No reads from concurrent writes to this image, no per-fragment quadrature.
 shared vec4 samplesSky[64];
 shared vec3 beams[4];
+// A flash is a short-lived diffuse sky source. Both cloud paths and
+// surface irradiance consume this LUT. Local sky visibility still applies.
+vec3 stormLight() {
+    return lightningFlash*vec3(.30,.37,.52);
+}
+
 void prepareLight(float h, float sy, float rain) {
     uint i = gl_LocalInvocationIndex;
     // Deterministic 16x16 quadrature of E_sky/pi. The elevation measure is
@@ -97,7 +103,7 @@ void prepareLight(float h, float sy, float rain) {
     if (i==0u) {
         vec4 mean = vec4(0.);
         for (int k=0;k<64;++k) mean += samplesSky[k];
-        vec3 diffuse = mean.rgb/mean.a;
+        vec3 diffuse = mean.rgb/mean.a + stormLight();
         imageStore(skyViewOut,ivec2(4,0),vec4(diffuse,1.));
         // Statistical loss of the direct beam to diffuse cloud transmission.
         // Use the weather field for sharp cloud shadows in the surface pass.
@@ -136,6 +142,6 @@ void main() {
     float horizon = tangentMu(h);
     float v = float(p.y-17)/float(p.y<17 ? 16 : res.y-18);
     float mu = horizon+v*abs(v)*(v<0. ? 1.+horizon : 1.-horizon);
-    vec3 radiance = skyIntegral(h,mu,az,sy,weather);
+    vec3 radiance = skyIntegral(h,mu,az,sy,weather) + stormLight()*smoothstep(-.22,.28,mu);
     imageStore(skyViewOut,p,vec4(radiance,1.));
 }

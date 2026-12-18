@@ -214,14 +214,7 @@ public final class DynamicScene implements AutoCloseable {
 
     public void finish(GraphPlan plan) {
         if (actors!=null) actors.finish();
-        publish(plan,"actor",actors);
-        publish(plan,"hand",hands);
-    }
-
-    private static void publish(GraphPlan plan,String name,ActorGeometry geometry) {
-        plan.vars.set(name+"Draws",geometry==null?0:geometry.draws());
-        plan.vars.set(name+"Vertices",geometry==null?0:geometry.vertices());
-        plan.vars.set(name+"Triangles",geometry==null?0:geometry.triangles());
+        plan.vars.set("actorTriangles",actors==null?0:actors.triangles());
     }
 
     public void endFrame() {

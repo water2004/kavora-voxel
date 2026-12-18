@@ -1,0 +1,162 @@
+package dev.voxel.vk;
+
+import java.nio.ByteBuffer;
+
+import static java.lang.Math.*;
+
+/** One world clock and one submitted view. Simulation state survives a camera
+ * cut or resize. Only commit() advances the sky cache and reprojection anchors. */
+public final class FrameState {
+    public static final int BYTES=15*4*Float.BYTES;
+    private static final double SUN_RADIUS=.0265;
+    private double skyWeather,wetness;
+    private boolean initialized;
+    private double x,y,z,time,turn,travel,advance;
+    private double sunX,sunY,lightX,lightY,fade;
+    private boolean lunar,flash,wasFlashing,immersed,temporal,mediumChanged;
+    private double lastSky,lastTime;
+    private int steady,mapFrames,nextSteady,nextMapFrames;
+    private int debug,medium,particles,columnRadius;
+    private float vision,darkness,blindness;
+    private boolean captured,mobile;
+
+    public void newWorld() { initialized=false; }
+
+    private static double follow(double value,double goal,double delta,double halfLife) {
+        // Exact exponential step in game seconds. A paused world does not dry.
+        return value+(goal-value)*-expm1(-log(2)*delta/halfLife);
+    }
+
+    public void weather(double rain,boolean lightning,double delta) {
+        if (!initialized) {
+            skyWeather=wetness=rain;
+            initialized=true;
+        } else {
+            skyWeather=follow(skyWeather,rain,delta,rain>skyWeather?3:6);
+            wetness=follow(wetness,rain,delta,rain>wetness?1.5:12);
+        }
+        flash=lightning;
+    }
+
+    /** Both the actor depth map and the terrain shadow pass use this exact
+     * direction, including partial visibility of the sun at the horizon. */
+    public float sun(Expressions vars,double angle) {
+        double orbit=vars.get("end")!=0?-1.254:angle;
+        sunX=-sin(orbit);
+        sunY=cos(orbit);
+        double gap=sunY+SUN_RADIUS;
+        lunar=gap<0;
+        lightY=lunar?-sunY:max(sunY,gap*.5);
+        lightX=lunar?-sunX:sunY>=SUN_RADIUS?sunX:copySign(sqrt(1-lightY*lightY),sunX);
+        double t=min(1,lunar?-gap/.022:gap/.010);
+        fade=t*t*(3-2*t);
+        double direction=atan2(lightX,lightY);
+        vars.set("sunY",sunY);
+        vars.set("lightAngle",direction);
+        return (float)direction;
+    }
+
+    public void dimensions(Expressions vars,int w,int h,int outW,int outH,boolean horizon) {
+        vars.set("w",w); vars.set("h",h); vars.set("outW",outW); vars.set("outH",outH);
+        int scale=vars.get("full_clouds")!=0?1:2;
+        vars.set("cw",ceilDiv(w,scale)); vars.set("ch",ceilDiv(h,scale));
+        int texels=(int)vars.get("shadow_texels");
+        vars.set("sw",144*texels); vars.set("sh",128*texels);
+        vars.set("horizon",horizon);
+        vars.set("px",horizon?18*texels:1); vars.set("py",horizon?16*texels:1);
+    }
+
+    public void viewer(int medium,float vision,float darkness,float blindness,int particles,int columnRadius) {
+        this.medium=medium;
+        this.vision=vision;
+        this.darkness=darkness;
+        this.blindness=blindness;
+        this.particles=particles;
+        this.columnRadius=columnRadius;
+    }
+
+    public void view(double x,double y,double z,double time,double turn,double travel,
+                     boolean mediumChanged,boolean immersed,boolean temporal,int debug) {
+        this.x=x; this.y=y; this.z=z;
+        this.time=time;
+        this.turn=turn;
+        this.travel=travel;
+        this.advance=time-lastTime;
+        this.mediumChanged=mediumChanged;
+        this.immersed=immersed;
+        this.temporal=temporal;
+        this.debug=debug;
+    }
+
+    public void scene(boolean captured,boolean mobile) {
+        this.captured=captured;
+        this.mobile=mobile;
+    }
+
+    private int skyStride(Expressions v,boolean continuous,boolean matrix) {
+        double change=abs(skyWeather-lastSky);
+        boolean flashEdge=flash!=wasFlashing;
+        boolean still=continuous && travel==0 && advance==0 && turn==0 && change==0 && !flashEdge;
+        nextSteady=still?min(steady+1,5):0;
+        boolean fast=advance<0 || advance>.05 || abs(turn)>.0003 || change>.002 ||
+                travel+9*advance>max(0,960-y)*.001;
+        int stride;
+        if (v.get("daylight")!=0)
+            stride=v.get("full_sky")!=0 || !continuous || flashEdge ? 1 : nextSteady>=4 ? 0 : fast ? 1 : 4;
+        else stride=v.get("end")!=0 && (!continuous || floor(time*16)!=floor(lastTime*16))?1:0;
+        boolean update=matrix && stride!=0 && (stride==1 || mapFrames==0);
+        nextMapFrames=!matrix?0:stride==0?mapFrames:update?stride-1:mapFrames-1;
+        v.set("updateMap",update);
+        v.set("stride",stride);
+        return stride;
+    }
+
+    // std140 Parameters in programs/frame.glsl, one line group per vec4.
+    void write(Expressions v,ByteBuffer dst,boolean fresh,boolean matrix,boolean rayHistory) {
+        boolean continuous=!fresh && travel<4 && abs(turn)<.04;
+        boolean reuse=continuous && !mediumChanged && flash==wasFlashing;
+        int stride=skyStride(v,continuous,matrix);
+        boolean effects=v.get("particles")!=0;
+        int radius=effects && captured && v.get("weatherColumns")>0?columnRadius:0;
+        int splashes=effects?particles:0;
+        v.set("radius",radius);
+        v.set("weatherWidth",2*radius+1);
+        v.set("particleRadius",immersed && splashes!=0?max(8,radius):radius);
+        int flags=(captured?1:0) | (stride<<1) | (splashes<<8) | (immersed?1024:0)
+                | (v.get("nether")!=0?2048:0) | (v.get("end")!=0?4096:0)
+                | (v.get("surfaceInstances")>0?8192:0) | (v.get("lab")!=0?16384:0) | (mobile?32768:0);
+        double dx=10.2606042998*time,dz=28.1907786236*time;
+        double u=(x-1.5*dx)/20000,w=(z-1.5*dz)/20000;
+        dst.clear();
+        vec(dst,IEEEremainder(x-9.39692620786*time,2560000),IEEEremainder(5*time,2000),
+                IEEEremainder(z-3.42020143326*time,2560000),radius);
+        vec(dst,IEEEremainder(x-dx,3144000),IEEEremainder(z-dz,3144000),
+                IEEEremainder(-.737368878*u-.675490294*w,1),IEEEremainder(.675490294*u-.737368878*w,1));
+        vec(dst,v.get("sun")*.01,v.get("sky_light")*.01,v.get("lamps")*.01,v.get("bounce")*.01);
+        vec(dst,v.get("shadows")*.01,v.get("occlusion")*.01,v.get("emissive")*.01,v.get("glass_tint")*.01);
+        vec(dst,v.get("clouds")!=0?v.get("cover")*.01:-1,v.get("cloud_shadow")*.01,v.get("galaxy")*.01,v.get("stars")*.01);
+        vec(dst,v.get("fog")*.01,v.get("shafts")*.01,v.get("wetness")*.01,v.get("ripples")*.01);
+        vec(dst,v.get("waves")*.01,v.get("absorption")*.01,v.get("caustics")*.01,v.get("beams")*.01);
+        vec(dst,v.get("exposure")*.1,v.get("auto_exposure"),v.get("bloom")*.01,v.get("vignette")*.01);
+        vec(dst,v.get("saturation")*.01,v.get("contrast")*.01,v.get("warmth")*.01,temporal?1:0);
+        vec(dst,flags,debug,floor(time/256)%1024,time%256);
+        vec(dst,medium,vision,darkness,blindness);
+        vec(dst,sunX,sunY,SUN_RADIUS,skyWeather);
+        vec(dst,lightX,lightY,lunar?1:0,fade);
+        vec(dst,wetness,continuous?1:0,reuse?1:0,reuse && advance>0 && advance<.125?advance:0);
+        vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,0);
+        dst.flip();
+    }
+
+    private static void vec(ByteBuffer dst,double a,double b,double c,double d) {
+        dst.putFloat((float)a).putFloat((float)b).putFloat((float)c).putFloat((float)d);
+    }
+
+    void commit() {
+        lastTime=time;
+        lastSky=skyWeather;
+        wasFlashing=flash;
+        steady=nextSteady;
+        mapFrames=nextMapFrames;
+    }
+}

@@ -31,7 +31,6 @@ final class GraphPipelines {
     private final Binding[][] resources;
     private final DescriptorSets[] allocated;
     private final PipelineCommand[] commands;
-    private final int[] stageMasks;
     private final PackSpec spec;
     private final TextureDescriptors textures;
     private final boolean[] indexed;
@@ -41,7 +40,7 @@ final class GraphPipelines {
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
         this.device=profile.backend.vkDevice();
-        if ((long)Math.max(spec.params.parameters.length,spec.params.sceneParameters.length)*Float.BYTES>profile.uniformRange)
+        if (FrameState.BYTES>profile.uniformRange)
             throw new IllegalArgumentException("Pack parameters exceed maxUniformBufferRange "+profile.uniformRange);
         int count=spec.steps.length;
         sets=new long[count];
@@ -50,7 +49,6 @@ final class GraphPipelines {
         resources=new Binding[count][];
         allocated=new DescriptorSets[count];
         commands=new PipelineCommand[count];
-        stageMasks=new int[count];
         int limit=profile.modelTextureLimit(spec);
         textures=limit>0?new TextureDescriptors(device,limit):null;
         if (spec.modelTextures.length!=0)
@@ -63,10 +61,8 @@ final class GraphPipelines {
             for (Pass pass:spec.steps) {
                 if (pass.program==null || !profile.allows(pass.requires,matrix)) continue;
                 int i=pass.ordinal();
-                if (pass.push.length>profile.maxPushBytes/4)
-                    throw new IllegalArgumentException(pass+" exceeds maxPushConstantsSize "+profile.maxPushBytes);
                 stage.accept(pass.name);
-                commands[i]=PipelineCommand.link(pass.program,spec,profile);
+                commands[i]=PipelineCommand.link(pass.program);
                 String name=pass.name;
                 if (textureLimit()>0 && descriptors.containsKey(name+".indexed")) {
                     name+=".indexed";
@@ -118,7 +114,6 @@ final class GraphPipelines {
                 int flag=program[n].flag;
                 modules[n]=module(pass,Files.readAllBytes(spec.file("spirv/"+name+"."+program[n]+".spv")));
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
-                stageMasks[i]|=flag;
             }
             boolean push = resources[i].length <= maxPush;
             if (!push) {
@@ -137,8 +132,8 @@ final class GraphPipelines {
             sets[i] = result.get(0);
             var layoutsUsed=indexed[i]?s.longs(sets[i],textures.layout):s.longs(sets[i]);
             var layout = VkPipelineLayoutCreateInfo.calloc(s).sType$Default().pSetLayouts(layoutsUsed);
-            if (pass.push.length!=0) layout.pPushConstantRanges(VkPushConstantRange.calloc(1,s)
-                    .stageFlags(stageMasks[i]).size(4*pass.push.length));
+            if (pass.program.surface!=null) layout.pPushConstantRanges(VkPushConstantRange.calloc(1,s)
+                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(Integer.BYTES));
             check(vkCreatePipelineLayout(device, layout, null, result), pass + " pipeline layout");
             layouts[i] = result.get(0);
             pipelines[i]=commands[i].create(device,s,layouts[i],stages);
@@ -216,11 +211,8 @@ final class GraphPipelines {
                 encoder.queueForDestroy(() -> pool.free.add(set));
             }
             if (indexed[i]) textures.bind(cmd,stack,layouts[i],point);
-            if (pass.push.length!=0) {
-                var constants=stack.malloc(4*pass.push.length);
-                op.push(constants);
-                vkCmdPushConstants(cmd,layouts[i],stageMasks[i],0,constants);
-            }
+            if (pass.program.surface!=null)
+                vkCmdPushConstants(cmd,layouts[i],VK_SHADER_STAGE_VERTEX_BIT,0,stack.ints(op.lab()));
             commands[i].record(cmd,stack,op,targets);
         }
     }

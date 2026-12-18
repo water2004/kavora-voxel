@@ -28,9 +28,6 @@ public final class DeviceProfile {
     public interface Owner { DeviceProfile voxel$profile(); }
 
     public static final FeatureSet MATRICES = CooperativeMatrix.featureSet();
-    public static final FeatureSet INDEPENDENT_BLEND=new FeatureSet("Independent attachment blending",Set.of(),
-            Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT,"independentBlend")));
-    final boolean independentBlend;
     public static final FeatureSet TEXTURES = new FeatureSet("Kavora Voxel indexed textures",Set.of(),
             Set.of(new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT,"runtimeDescriptorArray"),
                     new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT,"descriptorBindingVariableDescriptorCount"),
@@ -48,7 +45,7 @@ public final class DeviceProfile {
     public final long uniformRange;
     final long storageRange, storageAlignment, allocationLimit;
     final RayLimits rayLimits;
-    final int pushDescriptors,maxPushBytes,maxColors,maxStreams,maxAttributes,maxStride,maxAttributeOffset;
+    final int pushDescriptors;
     private final long samplers,stageResources;
     final CooperativeMatrix matrix;
     public final List<AddonSupport> addons;
@@ -65,7 +62,6 @@ public final class DeviceProfile {
         VkDevice device = backend.vkDevice();
         var gpu = device.getPhysicalDevice();
         allocationLimit = backend.getDeviceInfo().limits().maxMemoryAllocationSize();
-        independentBlend=enabled.contains(INDEPENDENT_BLEND);
         boolean rayQueries = enabled.contains(RAYS) && addressable(device);
         try (var stack = MemoryStack.stackPush()) {
             var push = VkPhysicalDevicePushDescriptorPropertiesKHR.calloc(stack).sType$Default();
@@ -78,12 +74,6 @@ public final class DeviceProfile {
             pushDescriptors = push.maxPushDescriptors();
             var limits=props.properties().limits();
             uniformRange=Integer.toUnsignedLong(limits.maxUniformBufferRange());
-            maxPushBytes=limits.maxPushConstantsSize();
-            maxColors=limits.maxColorAttachments();
-            maxStreams=limits.maxVertexInputBindings();
-            maxAttributes=limits.maxVertexInputAttributes();
-            maxStride=limits.maxVertexInputBindingStride();
-            maxAttributeOffset=limits.maxVertexInputAttributeOffset();
             samplers=enabled.contains(TEXTURES) ? java.util.stream.IntStream.of(
                     limits.maxPerStageDescriptorSamplers(),limits.maxDescriptorSetSamplers(),
                     limits.maxPerStageDescriptorSampledImages(),limits.maxDescriptorSetSampledImages())
@@ -110,7 +100,6 @@ public final class DeviceProfile {
                 RAY_QUERY, () -> rays()?1:0,
                 BATCH, () -> matrices()?1:0,
                 INPUTS, () -> exports?1:0,
-                "vulkan.independentBlend", () -> independentBlend?1:0,
                 "vulkan.indexedTextures", () -> samplers>0?1:0,
                 "limits.samplers", () -> samplers,
                 "limits.storageRange", () -> storageRange,

@@ -1,6 +1,5 @@
 package dev.voxel.shader.pack;
 
-import dev.voxel.terrain.SceneShaders;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.Input;
@@ -18,7 +17,7 @@ import org.joml.Matrix4f;
 /** One independently bound std140 block per requested service. */
 final class FrameUniforms {
     final Map<Input,ByteBuffer> blocks=new LinkedHashMap<>();
-    private final ByteBuffer camera,environment,shadow,scene;
+    private final ByteBuffer camera,environment,shadow;
     private final Matrix4f projection=new Matrix4f(),rotation=new Matrix4f();
     private final Matrix4f lastProjection=new Matrix4f(),lastRotation=new Matrix4f();
     private final org.joml.Vector3f optical=new org.joml.Vector3f(), lastOptical=new org.joml.Vector3f();
@@ -28,9 +27,7 @@ final class FrameUniforms {
         camera=block(plan,Input.camera,8*64+8*16);
         environment=block(plan,Input.environment,3*16);
         shadow=block(plan,Input.shadowView,64+16);
-        block(plan,Input.parameters,plan.parameterBytes());
-        scene=plan.sceneParameterBytes()==0 ? null : ByteBuffer.allocateDirect(plan.sceneParameterBytes()).order(ByteOrder.nativeOrder());
-        if (plan.spec.reads(Input.sceneParameters)) blocks.put(Input.sceneParameters,scene);
+        block(plan,Input.parameters,dev.voxel.vk.FrameState.BYTES);
     }
 
     private ByteBuffer block(GraphPlan plan,Input input,int bytes) {
@@ -114,10 +111,5 @@ final class FrameUniforms {
         else while (shadow.position()<64) shadow.putLong(0);
         shadow.putFloat(settings.width()).putFloat(settings.depth())
               .putFloat(settings.width()/settings.resolution()).putInt(projection!=null?1:0).flip();
-    }
-
-    void scene(GraphPlan plan,boolean reset) {
-        plan.beginScene(reset,scene==null ? null : scene.clear());
-        if (scene!=null) SceneShaders.upload(scene.flip().duplicate());
     }
 }

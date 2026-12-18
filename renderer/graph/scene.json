@@ -2,9 +2,7 @@
   "shadow": {
     "resolution": 512,
     "width": 32,
-    "depth": 128,
-    "angle": "lightAngle",
-    "when": "!nether"
+    "depth": 128
   },
   "surfaces": "graph/surfaces.json",
   "attachments": {

@@ -18,7 +18,6 @@ abstract class OptionalFeaturesMixin {
         features.add(DeviceProfile.MATRICES);
         features.add(DeviceProfile.RAYS);
         features.add(DeviceProfile.TEXTURES);
-        features.add(DeviceProfile.INDEPENDENT_BLEND);
         return features;
     }
 }

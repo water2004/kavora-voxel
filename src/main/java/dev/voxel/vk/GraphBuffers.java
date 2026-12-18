@@ -43,48 +43,20 @@ final class GraphBuffers implements AutoCloseable {
     private final DeviceProfile profile;
     private final VulkanCommandEncoder encoder;
     private final long limit;
-    private final int buildSlot;
-    private final java.util.HashSet<Integer> vertexSlots=new java.util.HashSet<>();
-    private Slot primitiveSource;
     private long bytes;
 
     GraphBuffers(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
         this.profile=profile;
         this.encoder=encoder;
         limit=Math.min(profile.storageRange,profile.allocationLimit)&~3L;
-        buildSlot=plan.spec.primitives==null || !DeviceProfile.raysAvailable()
-                ? -1 : plan.spec.slot(plan.spec.primitives.binding());
-        for (var b:plan.spec.data.imports.values()) if (b.vertex()) {
-            int index=plan.spec.slot(b.binding());
-            if (streams.keySet().stream().noneMatch(k->plan.spec.slot(k)==index))
-                throw new IllegalArgumentException("Vertex input requires a scene stream: "+b.source());
-            vertexSlots.add(index);
-        }
-        for (var b:plan.spec.data.buffers) if (b.vertex()) vertexSlots.add(plan.spec.slot(b.binding()));
         plan.bufferSizes.forEach((index,expression)->slots.add(new Slot(index,expression,null)));
         streams.forEach((input,stream)->slots.add(new Slot(plan.spec.slot(input),null,stream)));
     }
 
     long bytes() { return bytes; }
 
-    record BuildInput(long address,long bytes) {}
-
-    BuildInput buildInput(MemoryStack stack) {
-        if (primitiveSource==null) throw new IllegalStateException("No addressable build buffer");
-        var info=VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(primitiveSource.allocation.buffer);
-        long address=vkGetBufferDeviceAddress(profile.backend.vkDevice(),info);
-        if (address==0) throw new IllegalStateException("Missing primitive buffer address");
-        return new BuildInput(address,primitiveSource.range);
-    }
-
     private Allocation allocate(Slot slot,long size,MemoryStack stack) {
         int usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        if (vertexSlots.contains(slot.index)) usage|=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-        if (slot.index==buildSlot) {
-            primitiveSource=slot;
-            usage|=VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                    KHRAccelerationStructure.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-        }
         var info=VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
                 .usage(usage);
         var request=VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
@@ -168,11 +140,6 @@ final class GraphBuffers implements AutoCloseable {
             }
         }
         return transferred;
-    }
-
-    long vertex(int index,long bytes) {
-        for (var slot:slots) if (slot.index==index && bytes<=slot.range) return slot.allocation.buffer;
-        throw new IllegalArgumentException("Vertex input exceeds the declared buffer range");
     }
 
     void bind(MemoryStack stack,VkWriteDescriptorSet.Buffer sets) {

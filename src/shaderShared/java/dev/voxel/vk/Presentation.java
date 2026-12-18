@@ -33,10 +33,8 @@ record Presentation(Integer color, Integer foreground, Resolve resolve) {
         var pass=java.util.Arrays.stream(pack.steps).filter(this::boundary).findFirst()
                 .orElseThrow(()->new IOException("Missing resolve pass "+resolve.pass));
         if (pass.kind!=Pass.Kind.program || !pass.when.equals("1") || pass.once || pass.changes!=null ||
-                pass.requires.length!=0 || pass.workspace!=null || !pass.store.isEmpty())
+                pass.requires.length!=0 || pass.workspace!=null)
             throw new IOException("Resolve must be a replaceable, unconditional program");
-        if (!pack.schedule.available(SceneSpec.Stage.translucent,pass.index))
-            throw new IOException("Cannot reconstruct before terrain is drawn");
     }
 
     // A service may replace the entire resolve pass. Only the sampled view

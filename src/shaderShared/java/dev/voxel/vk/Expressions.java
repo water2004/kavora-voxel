@@ -24,30 +24,8 @@ public final class Expressions {
     }
     private final Map<String,Slot> slots = new HashMap<>();
 
-    public void declare(String name) { declare(name,false); }
-    void declarePrevious(String name) { declare(name,true); }
-    private void declare(String name,boolean previous) {
-        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*") || slots.putIfAbsent(previous?"prev."+name:name,new Slot()) != null)
-            throw new IllegalArgumentException("Invalid or duplicate variable " + name);
-    }
-    // Resolve references between definitions in the same phase without relying
-    // on JSON object order. The parser still binds reads to slots just once.
-    private java.util.function.Consumer<String> dependency;
-    void definitions(Map<String,String> definitions,java.util.function.BiConsumer<String,Value> output) {
-        var visiting=new java.util.HashSet<String>();
-        var done=new java.util.HashSet<String>();
-        dependency=name -> {
-            if (!definitions.containsKey(name) || done.contains(name)) return;
-            if (!visiting.add(name))
-                throw new IllegalArgumentException("Cyclic definition "+name+" (use prev."+name+" for history)");
-            var value=compile(definitions.get(name));
-            declare(name);
-            output.accept(name,value);
-            visiting.remove(name);
-            done.add(name);
-        };
-        try { definitions.keySet().forEach(dependency); }
-        finally { dependency=null; }
+    public void declare(String name) {
+        if (slots.putIfAbsent(name,new Slot())!=null) throw new IllegalArgumentException("Duplicate variable "+name);
     }
 
     private Slot slot(String name) {
@@ -117,7 +95,6 @@ public final class Expressions {
                 return () -> n;
             }
             if (!take("(")) {
-                if (dependency!=null) dependency.accept(name);
                 return slot(name);
             }
             var a=expr();

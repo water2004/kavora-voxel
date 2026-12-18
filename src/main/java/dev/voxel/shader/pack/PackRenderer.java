@@ -44,7 +44,6 @@ import static dev.voxel.KavoraVoxel.LOG;
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
 public final class PackRenderer implements PackAdapter {
     private final PackControls controls;
-    private final GameValues values;
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
@@ -68,7 +67,6 @@ public final class PackRenderer implements PackAdapter {
         }
         plan=new GraphPlan(spec);
         controls=new PackControls(spec,loader.getConfigDir().resolve("kavora-voxel/quality.json"));
-        values=new GameValues(spec.params.queries,spec.biomes);
         samples=java.util.Arrays.stream(spec.jitter).map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=new WorldInputs(spec);
         dynamic=new DynamicScene(spec);
@@ -93,10 +91,10 @@ public final class PackRenderer implements PackAdapter {
     private PipelineJob preparing;
     private int frame;
     private FogType previousMedium;
-    private float sunAngle, rain, prevSun, prevRain, captureOffset;
-    private double prevTime, seconds;
-    private float elapsed, advance;
-    private double previousGameTime, wallSeconds;
+    private float sunAngle, rain, prevSun, captureOffset;
+    private double seconds;
+    private float elapsed;
+    private double previousGameTime;
     private long previousNanos;
     private final int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
@@ -156,7 +154,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void beginFrame(boolean enabled) {
-        if (!started) SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
+        if (!started) SceneShaders.install(spec.capture);
         started=true;
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
@@ -167,24 +165,18 @@ public final class PackRenderer implements PackAdapter {
             scene.observe(null);
             level = client.level;
             previousNanos = 0;
-            wallSeconds = 0;
+            plan.frame.newWorld();
             skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
         if (!enabled) skipWorld();
         if (disabled) return;
         if (controls.bind(plan.vars)) history=false;
-        if (!spec.params.device.isEmpty()) {
-            var profile=DeviceProfile.of(RenderSystem.tryGetDevice());
-            boolean batch=batchAvailable();
-            spec.params.device.forEach((name,path) -> plan.vars.set(name,profile==null?0:profile.property(path,batch)));
-        }
         plan.vars.set("daylight",skybox==Skybox.OVERWORLD);
         plan.vars.set("nether",level!=null && level.dimension()==Level.NETHER);
         plan.vars.set("end",skybox==Skybox.END);
-        boolean trace=enabled && spec.reads(Input.acceleration) && DeviceProfile.raysAvailable() && plan.trace.test();
-        plan.vars.set("trace",trace);
-        boolean terrainTrace=trace && spec.terrainRays();
+        boolean terrainTrace=enabled && skybox==Skybox.OVERWORLD && plan.vars.get("shadow_mode")!=0 && DeviceProfile.raysAvailable();
+        plan.vars.set("trace",terrainTrace);
         if (terrainTrace!=capturingMeshes) {
             history=false;
             if (terrainTrace) geometry.requestRefresh();
@@ -200,9 +192,9 @@ public final class PackRenderer implements PackAdapter {
             try {
                 compute = new GraphExecutor(plan,worldInputs,geometry,dynamic,useDistant,job);
                 preparing = null;
-                LOG.info("Shader pack {} initialized on {}", spec.id,device.getDeviceInfo().name());
+                LOG.info("Kavora Voxel initialized on {}",device.getDeviceInfo().name());
             } catch (IOException | RuntimeException e) {
-                LOG.error("Could not initialize shader pack, keeping base rendering", e);
+                LOG.error("Could not initialize Voxel, keeping base rendering", e);
                 close();
                 disabled = true;
                 return;
@@ -212,7 +204,6 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void endFrame() {
-        SceneShaders.endFrame();
         dynamic.endFrame();
         if (compute != null) compute.endFrame();
     }
@@ -252,15 +243,9 @@ public final class PackRenderer implements PackAdapter {
             sunAngle = degrees * ((float)Math.PI / 180);
             rain = level.getRainLevel(partial);
         }
-        values.sample(plan,renderer,level);
-        plan.vars.set("sunAngle",sunAngle);
-        plan.vars.set("rain",rain);
         sampleFrame(renderer,output);
-        var reset=!history || output.resetHistory();
-        // Camera cuts invalidate image histories, not simulation state such as wetness.
-        uniforms.scene(plan,!history);
-        scene.begin(level,camera.pos,plan.shadowEnabled.test(),(float)plan.shadowAngle.get(),spec);
-        SceneShaders.sampleFrom(compute.beginScene(reset));
+        float direction=plan.frame.sun(plan.vars,sunAngle);
+        scene.begin(level,camera.pos,level.dimension()!=Level.NETHER,direction,spec);
         dynamic.beginFrame(renderer);
     }
 
@@ -268,39 +253,41 @@ public final class PackRenderer implements PackAdapter {
         var state=renderer.gameRenderState().levelRenderState;
         var camera=state.cameraRenderState;
         var eye=camera.pos;
-        // Pack expressions can use either simulation time or the render clock.
-        // Neither clock depends on TAA validity, camera cuts or time of day.
         long now=System.nanoTime();
         boolean first=previousNanos==0;
         elapsed=first?0:(now-previousNanos)*1e-9f;
         previousNanos=now;
-        wallSeconds+=elapsed;
         double gameTime=(state.gameTime+(double)state.worldPartialTicks)*.05;
-        var vars=plan.vars;
-        vars.set("wallDelta",elapsed);
-        vars.set("wallSeconds",fixedTime>=0 ? fixedTime+captureOffset : wallSeconds);
-        vars.set("gameDelta",first?0:Math.max(0,gameTime-previousGameTime));
+        double delta=first?0:Math.max(0,gameTime-previousGameTime);
         previousGameTime=gameTime;
-        vars.set("hasPrevious",history && !output.resetHistory());
-        vars.set("mediumChanged",history && camera.fogType!=previousMedium);
         seconds=fixedTime>=0 ? (double)fixedTime+captureOffset : gameTime;
-        advance=(float)(seconds-prevTime);
-        vars.set("w",output.renderSize().width()); vars.set("h",output.renderSize().height());
-        vars.set("outW",output.displaySize().width()); vars.set("outH",output.displaySize().height());
-        vars.set("eyeX",eye.x); vars.set("eyeY",eye.y); vars.set("eyeZ",eye.z);
-        vars.set("travel",eye.distanceTo(prevEye));
-        vars.set("advance",advance); vars.set("sunTravel",sunTravel(sunAngle)); vars.set("rainChange",Math.abs(prevRain-rain));
-        vars.set("solarTurn",Math.IEEEremainder(prevSun-sunAngle,2*Math.PI));
-        vars.set("seconds",seconds); vars.set("lastTime",prevTime);
-        vars.set("immersed",camera.fogType==FogType.WATER);
-        vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
-        vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
-        vars.set("horizon",useDistant);
-        vars.set("debugView",debugView);
-    }
 
-    private double sunTravel(float angle) {
-        return Math.abs(Math.IEEEremainder(angle - prevSun, 2 * Math.PI));
+        var player=Minecraft.getInstance().player;
+        var blind=player==null?null:player.getEffect(net.minecraft.world.effect.MobEffects.BLINDNESS);
+        float vision=player!=null && player.hasEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION)
+                ? GameRenderer.nightVisionScale(player,state.worldPartialTicks) : 0;
+        int medium=switch(camera.fogType) {
+            case NONE -> 0;
+            case WATER -> 1;
+            case LAVA -> 2;
+            case POWDER_SNOW -> 3;
+            case ATMOSPHERIC -> 4;
+        };
+        int particles=switch(Minecraft.getInstance().options.particles().get()) {
+            case MINIMAL -> 0;
+            case DECREASED -> 1;
+            case ALL -> 2;
+        };
+        var frameState=plan.frame;
+        frameState.viewer(medium,vision,renderer.gameRenderState().lightmapRenderState.darknessEffectScale,
+                blind==null?0:blind.isInfiniteDuration()?1:Math.clamp(blind.getDuration()/20f,0,1),
+                particles,state.weatherRenderState.radius);
+        boolean flash=skybox==Skybox.OVERWORLD && ((dev.voxel.mixin.ClientLevelAccess)level).voxel$skyFlashTime()>0;
+        frameState.weather(rain,flash,delta);
+        frameState.view(eye.x,eye.y,eye.z,seconds,Math.IEEEremainder(prevSun-sunAngle,2*Math.PI),eye.distanceTo(prevEye),
+                camera.fogType!=previousMedium,camera.fogType==FogType.WATER,output.temporal()!=ShaderFrame.Temporal.OFF,debugView);
+        frameState.dimensions(plan.vars,output.renderSize().width(),output.renderSize().height(),
+                output.displaySize().width(),output.displaySize().height(),useDistant);
     }
 
     @Override public boolean shade(GameRenderer renderer,ShaderFrame output,Runnable translucent) {
@@ -357,17 +344,11 @@ public final class PackRenderer implements PackAdapter {
 
         current.invert(inverse);
         float a = sunAngle;
-        // Presentation callbacks receive only continuity of the source. Each
-        // pack owns its per-effect rejection thresholds and medium transitions.
-        vars.set("hasPrevious",history);
         uniforms.view(state,output,inverse,current,previous,world,prevEye,frame,history,terrainRadius);
         dynamic.precipitation(plan,state.weatherRenderState);
-        vars.set("captured",terrain.captured()); vars.set("surface",surfaceInstances>0);
+        plan.frame.scene(terrain.captured(),mobile!=null && mobile.hasRemaining());
         vars.set("surfaceInstances",surfaceInstances);
-        vars.set("lab",terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
-        vars.set("meshGeneration",geometry.generation());
-        vars.set("meshChanges",geometry.count());
-        vars.set("meshQuads",geometry.quads());
+        vars.set("lab",terrain.labIndex()!=null);
         vars.set("worldGeneration",worldInputs.generation());
         vars.set("stateCount",world==null?0:world.stateCount());
         vars.set("geometryWords",worldInputs.geometryWords());
@@ -380,12 +361,10 @@ public final class PackRenderer implements PackAdapter {
         uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
         var hands=ActorPass.INSTANCE.hands;
         hands.prepare(mobile==null?null:held.viewLighting());
-        var draws=new java.util.EnumMap<SceneSpec.Stage,Runnable>(SceneSpec.Stage.class);
-        if (translucent!=null) draws.put(SceneSpec.Stage.translucent,translucent);
-        if (spec.capturesHand()) draws.put(SceneSpec.Stage.hand,() ->
-                dynamic.renderHands(output.displaySize().width(),output.displaySize().height()));
         try {
-            history=compute.render(output,history,elapsed,target,uniforms.blocks,mobile,scene::layers,draws);
+            if (translucent!=null) translucent.run();
+            dynamic.renderHands(output.displaySize().width(),output.displaySize().height());
+            history=compute.render(output,history,elapsed,target,uniforms.blocks,mobile,scene.layers());
         } finally {
             scene.end();
         }
@@ -393,15 +372,13 @@ public final class PackRenderer implements PackAdapter {
             scene.observe(null);
             return false;
         }
-        if (spec.owns(HostSpec.Effect.HAND)) hands.composed();
+        hands.composed();
         uniforms.commit();
         frame++;
-        prevTime=seconds;
         previousMedium=camera.fogType;
         previous.set(current);
         prevEye = eye;
         prevSun = a;
-        prevRain = rain;
         return history;
     }
 

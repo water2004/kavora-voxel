@@ -17,7 +17,7 @@ import org.lwjgl.vulkan.VkWriteDescriptorSet;
 /** Link pack imports once. Only game views and the current allocation are borrowed per frame. */
 final class SceneBindings {
     private record Texture(Input input,int slot,Function<Layers,GpuTextureView> read,long sampler,
-                           String valid,long empty) {}
+                           long empty) {}
     private record Region(int slot,int offset,int bytes) {}
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Region> regions=new ArrayList<>();
@@ -46,10 +46,6 @@ final class SceneBindings {
                 String name=input.path().substring("attachment.".length());
                 texture(input,l -> l.attachments()==null ? null : l.attachments().view(name),false,"nearest");
             }
-            if (input.path().startsWith("texture:")) {
-                var id=Identifier.parse(input.path().substring("texture:".length()));
-                texture(input,l -> Minecraft.getInstance().getTextureManager().getTexture(id).getTextureView(),false,"mipmapped");
-            }
         }
     }
 
@@ -64,11 +60,7 @@ final class SceneBindings {
                 format=PackSpec.Format.valueOf(spec.capture.attachments.get(input.path().substring(11)).format());
             empty=resources.zero(format,false).view();
         }
-        textures.add(new Texture(input,spec.slot(input),reader,resources.sampler(sampler),def.valid(),empty));
-    }
-
-    void observe(Layers layers,Expressions vars) {
-        for (var t:textures) if (t.valid!=null) vars.set(t.valid,t.read.apply(layers)!=null);
+        textures.add(new Texture(input,spec.slot(input),reader,resources.sampler(sampler),empty));
     }
 
     private static long view(GpuTextureView texture) {
@@ -84,8 +76,6 @@ final class SceneBindings {
         for (var t:textures) {
             var selected=t.read.apply(layers);
             long image=selected==null?t.empty:view(selected);
-            // A scheduled draw can still supply this binding. Required views
-            // are checked at the first actual consumer, after rebinding.
             var set=sets.get(t.slot);
             if (image==0) set.descriptorType(-1);
             else PackResources.image(stack,set,image,t.sampler);

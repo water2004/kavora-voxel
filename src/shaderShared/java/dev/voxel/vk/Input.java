@@ -48,7 +48,6 @@ public record Input(String path,Port port) {
 
     public static final Input environment=define("frame.environment",Port.uniform);
     public static final Input weatherColumns=define("scene.precipitation",Port.buffer);
-    public static final Input sceneParameters=define("pack.sceneParameters",Port.uniform);
     public static final Input parameters=define("pack.parameters",Port.uniform);
 
     boolean captured() {
@@ -62,8 +61,6 @@ public record Input(String path,Port port) {
         var input=fixed.get(path);
         if (input!=null) return input;
         if (path.startsWith("attachment.") && scene!=null && scene.attachments.containsKey(path.substring("attachment.".length())))
-            return new Input(path,Port.sampler);
-        if (path.matches("texture:[a-z0-9_.-]+:[a-z0-9_./-]+") && !path.contains(".."))
             return new Input(path,Port.sampler);
         throw new IOException("Unknown resource "+path);
     }

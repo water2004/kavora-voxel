@@ -39,7 +39,8 @@ void main() {
     if (float(viewContinuous)>0.) {
         float old = imageLoad(meter,ivec2(0)).x;
         float rate = aim>old ? 2.12 : 4.35;
-        ev = mix(aim,old,exp(-wallDelta*rate));
+        // A short flash should not dim the frames immediately after it.
+        ev = lightningFlash>0. ? old : mix(aim,old,exp(-wallDelta*rate));
     }
     imageStore(meter,ivec2(0),vec4(ev,average,aim,wallDelta));
 }

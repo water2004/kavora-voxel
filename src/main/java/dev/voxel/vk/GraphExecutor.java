@@ -16,10 +16,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Map;
-import dev.voxel.vk.SceneSpec.Stage;
-import java.util.function.Supplier;
-import java.util.function.IntFunction;
-import com.mojang.renderpearl.util.TextureViewAndSampler;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
@@ -114,12 +110,6 @@ public final class GraphExecutor implements AutoCloseable {
         encoder.execute(cmd);
     }
 
-    public IntFunction<TextureViewAndSampler> beginScene(boolean reset) {
-        fresh|=reset;
-        if (plan.sceneAccess.empty()) return null;
-        resources.beginScene(fresh);
-        return resources::sceneView;
-    }
 
     public void mark(PackAdapter.Boundary boundary) {
         if (profile != null) profile.late(boundary.ordinal());
@@ -270,34 +260,25 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
-                          Supplier<Layers> layers,Map<Stage,Runnable> draws) {
+                          Layers captured) {
         if (closed || !supports(target)) {
-            draws.values().forEach(Runnable::run);
             uploads.clear();
             return false;
         }
         try (MemoryStack stack=MemoryStack.stackPush()) {
-            for (var stage:spec.schedule.at(0)) {
-                var draw=draws.get(stage);
-                if (draw!=null) draw.run();
-            }
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
             if (profile!=null) profile.mark(cmd,1);
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
+            fresh|=!historyValid;
             fresh|=resources.resize(cmd,reconstruct,fresh);
             boolean matrix=prepareBatch(cmd,stack);
             geometry.prepare();
-            plan.vars.set("terrainSlots",geometry.resident==null?0:geometry.resident.slots());
-            var captured=layers.get();
-            scene.observe(captured,plan.vars);
             plan.prepare(fresh,distantDirty,matrix,uniforms.get(Input.parameters));
             if (trace()) {
-                if (rayScene==null) rayScene=spec.terrainRays()
-                        ? new TerrainScene(capabilities,encoder,geometry,spec.triangles)
-                        : new PrimitiveScene(capabilities,encoder,resources.buffers,plan);
+                if (rayScene==null) rayScene=new TerrainScene(capabilities,encoder,geometry,spec.triangles);
                 rayScene.collect();
             }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
@@ -318,15 +299,6 @@ public final class GraphExecutor implements AutoCloseable {
             Space active=null;
             for(var op:plan.operations) {
                 var pass=op.pass;
-                if (pass.index!=0) for (var stage:spec.schedule.at(pass.index)) {
-                    if (profile!=null) profile.mark(cmd,++mark);
-                    var draw=draws.get(stage);
-                    if (draw!=null) {
-                        resources.beforeDraw(stage);
-                        cmd=draw(cmd,stack,draw);
-                        scene.bind(stack,sets,inputs,target,layers.get(),worldBuffer);
-                    }
-                }
                 if (pass.index>0 && profile!=null) profile.mark(cmd,++mark);
                 cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
@@ -349,7 +321,6 @@ public final class GraphExecutor implements AutoCloseable {
                     active=next;
                 }
                 switch(pass.kind) {
-                    case copy -> resources.copy(cmd,stack,pass.copy);
                     case batch -> active.workspace.run(cmd,stack,sets);
                     case program -> {
                         if (reconstruct && spec.data.presentation.boundary(pass)) frame.reconstruct(cmd,stack);
@@ -375,15 +346,6 @@ public final class GraphExecutor implements AutoCloseable {
             geometry.publish();
             return true;
         }
-    }
-
-    private VkCommandBuffer draw(VkCommandBuffer cmd,MemoryStack stack,Runnable sceneDraw) {
-        check(vkEndCommandBuffer(cmd),"graph before scene draw");
-        encoder.execute(cmd);
-        sceneDraw.run();
-        var next=encoder.allocateAndBeginTransientCommandBuffer();
-        VulkanCommandEncoder.memoryBarrier(next,stack);
-        return next;
     }
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,

@@ -24,7 +24,7 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     vec4 sunState;
     vec4 shadowState;
     float wetnessLevel,viewContinuous,temporalReuse,simulationDelta;
-    float rayReuse,solarDelta;
+    float rayReuse,solarDelta,lightningFlash;
 };
 #include "world.glsl"
 layout(binding=4) uniform sampler2D history;

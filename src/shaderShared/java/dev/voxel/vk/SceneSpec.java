@@ -7,10 +7,9 @@ import java.util.Map;
 /** Programs consume the vertex stream of the original game draw. */
 public final class SceneSpec {
     public enum Stage {
-        opaque(false,1), actor(false,0), shadow(false,0), translucent(true,1), hand(true,0);
-        final boolean scheduled;
+        opaque(1), actor(0), shadow(0), translucent(1), hand(0);
         public final int primaryColors;
-        Stage(boolean scheduled,int primaryColors) { this.scheduled=scheduled; this.primaryColors=primaryColors; }
+        Stage(int primaryColors) { this.primaryColors=primaryColors; }
     }
     // Optional flat vertex inputs. Ref is one-based within scene.actors or
     // scene.hands. All other fields can be requested without a mesh snapshot.
@@ -19,19 +18,7 @@ public final class SceneSpec {
         /** Atlas-space centroid of the original four UVs, before Sodium's inset. */
         QuadMidUV
     }
-    /** Static textures and published histories are available at the start of a
-     * frame. A current image also names the pass that makes it ready. */
-    public enum OnSkip { required, zero, retain }
-    public record Sampler(Integer binding,String after,OnSkip onSkip) {}
-    public record Program(String vertex,String fragment,java.util.List<Attribute> attributes,Map<String,Sampler> samplers,String[] targets) {}
-
-    public Map<String,Sampler> samplers(Stage stage) {
-        var p=program(stage);
-        return p==null ? Map.of() : p.samplers;
-    }
-
-    private final transient java.util.Set<Integer> volumes=new java.util.HashSet<>();
-    public boolean volume(int binding) { return volumes.contains(binding); }
+    public record Program(String vertex,String fragment,java.util.List<Attribute> attributes,String[] targets) {}
 
     public record Rule(String[] select,int value,int group) {}
     public static final class Surfaces {
@@ -60,9 +47,9 @@ public final class SceneSpec {
         }
     }
 
-    public record Shadow(int resolution,float width,float depth,String angle,String when) {
+    public record Shadow(int resolution,float width,float depth) {
         public Shadow {
-            if (angle==null || when==null || resolution<1 || !(width>0) || !(depth>0) || !Float.isFinite(depth) || !Float.isFinite(width))
+            if (resolution<1 || !(width>0) || !(depth>0) || !Float.isFinite(depth) || !Float.isFinite(width))
                 throw new IllegalArgumentException("Invalid shadow projection");
         }
     }
@@ -74,18 +61,6 @@ public final class SceneSpec {
         var program=sources.get(stage);
         return program==null ? NONE : program.targets;
     }
-    Stage producer(Input input) {
-        if (input==Input.handColor || input==Input.handDepth) return Stage.hand;
-        if (input==Input.actorDepth) return Stage.shadow;
-        if (input.path().startsWith("attachment.")) {
-            String name=input.path().substring("attachment.".length());
-            for (var stage:Stage.values()) for (String target:targets(stage))
-                if (target.equals(name)) return stage;
-            throw new IllegalArgumentException("No producer for "+name);
-        }
-        return Stage.opaque;
-    }
-
     private void validateTargets() throws IOException {
         var existing=new java.util.HashSet<String>();
         for (var stage:Stage.values()) {
@@ -124,24 +99,8 @@ public final class SceneSpec {
     }
 
     static SceneSpec open(PackSpec spec) throws IOException {
-        var json=PackSpec.read(spec.root,"graph/scene.json",com.google.gson.JsonObject.class);
-        PackSpec.keys(json,"graph/scene.json","shadow","attachments","surfaces","programs");
-        if (json.has("programs")) for (var e:json.getAsJsonObject("programs").entrySet()) {
-            var program=e.getValue().getAsJsonObject();
-            PackSpec.keys(program,e.getKey(),"vertex","fragment","attributes","samplers","targets");
-            if (program.has("samplers")) for (var read:program.getAsJsonObject("samplers").entrySet()) {
-                var sampler=read.getValue().getAsJsonObject();
-                PackSpec.keys(sampler,read.getKey(),"binding","after","onSkip");
-                if (sampler.has("onSkip")) OnSkip.valueOf(sampler.get("onSkip").getAsString());
-            }
-        }
-        var scene=PackSpec.JSON.fromJson(json,SceneSpec.class);
-        if (scene.surfaces!=null) scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
-        for (var t:spec.data.textures) if (t.size().length==3) scene.volumes.add(t.binding());
-        for (var image:spec.data.images) if (image.size.length==3) {
-            scene.volumes.add(image.sampled>=0?image.sampled:image.binding);
-            if (image.previous>=0) scene.volumes.add(image.previous);
-        }
+        var scene=PackSpec.read(spec.root,"graph/scene.json",SceneSpec.class);
+        scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
         scene.tags.validate();
         for (var entry:scene.programs.entrySet()) {
             Stage stage=Stage.valueOf(entry.getKey());
@@ -156,14 +115,9 @@ public final class SceneSpec {
                 };
                 if (!supported) throw new IOException(a+" is not available in "+stage);
             }
-            var samplers=p.samplers==null ? Map.<String,Sampler>of() : Map.copyOf(p.samplers);
-            for (var name:samplers.keySet()) {
-                if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]*") || name.equals("SceneParameters") || samplers.get(name).binding==null)
-                    throw new IOException("Invalid sampler in "+stage+": "+name);
-            }
             scene.sources.put(stage,new Program(java.nio.file.Files.readString(spec.file("programs/"+p.vertex)),
                     java.nio.file.Files.readString(spec.file("programs/"+p.fragment)),
-                    java.util.List.copyOf(attributes),samplers,p.targets==null?NONE:p.targets));
+                    java.util.List.copyOf(attributes),p.targets==null?NONE:p.targets));
         }
         scene.validateTargets();
         if ((scene.shadow!=null)!=scene.sources.containsKey(Stage.shadow))

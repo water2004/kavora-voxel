@@ -55,7 +55,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
     }
     if (hasSpec(lab)) {
         float r=mat.roughness;
-        float damp=weather*open*mat.porosity;
+        float damp=wetnessLevel*open*mat.porosity;
         spec=mix(spec,diffuseSky()*open,r*r);
         frost*=1.-.55*damp;
         frost+=labScatter(lab)*directLight()*max(0.,-dot(mainLight(),ns))*open;

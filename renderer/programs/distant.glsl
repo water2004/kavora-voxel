@@ -130,7 +130,7 @@ vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path)
 vec3 distantFinish(Lab lab,vec3 paint,vec3 n,vec3 ray,vec3 L,vec3 ambient,vec3 sun,float open) {
     vec3 ns=visibleNormal(n,lab.normal,-ray);
     DryMaterial mat=labFinish(lab,paint,dryMaterial(1,paint));
-    float wet=terrestrial ? max(weather,wetnessLevel)*open*max(0.,n.y) : 0.;
+    float wet=terrestrial ? wetnessLevel*open*max(0.,n.y) : 0.;
     vec3 albedo=paint*(1.-(.19+.43*mat.porosity)*wet*(1.-mat.metallic));
     float coat=wet*(.34-.24*mat.porosity);
     vec3 f0=filmFresnel(mat,coat);

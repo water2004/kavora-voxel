@@ -45,8 +45,8 @@ float poolSupport(vec2 p,ivec2 cell,int height) {
 
 float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMaterial mat) {
     if (!terrestrial || id==0 || id==16 || id==15 || id==7 || n.y<-.01) return 0.;
-    // Without a reservoir, the existing weather ramp controls both terms.
-    float level = saturate(mistScale.z*max(weather,wetnessLevel));
+    // The retained water film outlasts the last visible drops.
+    float level = saturate(mistScale.z*wetnessLevel);
     if (level<=.001) return 0.;
     bool top = n.y>.65;
     ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));
@@ -95,7 +95,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     float r = mat.roughness;
     float dampR = mix(r,min(r,.18+.31*pore*pore),dampCoat);
     // Calmer water after the rain. Keep a finite lobe for direct sunlight.
-    float poolR = .108+.036*weather+.06*pore*pore;
+    float poolR = .108+.036*precipitationStrength+.06*pore*pore;
     mat.roughness = mix(dampR,min(dampR,poolR),pool);
     return film;
 }
@@ -115,7 +115,7 @@ vec3 pavingNormal(vec3 p,vec3 n,vec3 ns,float film) {
             // A shallow meniscus bends the reflected image near its edge.
             normal.xz += .027*rim*(1.-smoothstep(.025,.12,footprint))*slope;
         }
-        if (weather>.001 && footprint<.12)
+        if (precipitationStrength>.001 && footprint<.12)
             normal -= 1.38*smoothstep(.36,.92,film)*rainPatch(p,footprint,false)[2];
     }
     return normalize(normal);

@@ -26,9 +26,8 @@ final class ProgramBindings {
     }
 
     private void add(Binding b) {
-        SceneAccess.checkRead(spec,pass,b.index());
-        var graphics=pass.program.graphics;
-        if (graphics!=null && graphics.conflicts(spec.data,b.index()))
+        var graphics=pass.program.surface;
+        if (graphics!=null && graphics.conflicts(b.index()))
             throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index());
         var expected=spec.port(b.index());
         if (expected==null || descriptor(expected)!=b.type())
@@ -38,7 +37,6 @@ final class ProgramBindings {
 
     Binding[] finish() {
         java.util.function.IntPredicate writes=binding -> used.containsKey(binding) && used.get(binding).writable();
-        SceneAccess.checkWrites(spec,pass,writes);
         spec.data.presentation.checkProgram(spec,pass,used::containsKey,writes);
         return used.values().toArray(Binding[]::new);
     }
