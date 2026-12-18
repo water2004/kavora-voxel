@@ -1,16 +1,16 @@
 package dev.voxel.vk;
 
 import com.google.gson.Gson;
-import dev.voxel.shader.spi.HostSpec;
-import dev.voxel.shader.spi.HostSpec.Effect;
-import dev.voxel.shader.spi.HostSpec.Terrain;
+import dev.voxel.frame.HostSpec;
+import dev.voxel.frame.HostSpec.Effect;
+import dev.voxel.frame.HostSpec.Terrain;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
 /** Fixed world and scene contract shared by the asset compiler and renderer. */
-public final class PackSpec {
+public final class RenderLayout {
     static final Gson JSON = new Gson();
     enum Missing { required, zero }
     record Import(String source,int binding,Missing missing) {}
@@ -185,16 +185,14 @@ public final class PackSpec {
             return Objects.requireNonNull(JSON.fromJson(reader,type),file);
         }
     }
-    public static PackSpec open(Path root) throws IOException {
+    public static RenderLayout open(Path root) throws IOException {
         var spec=layout(root);
         if (spec.hasBatch()) spec.program=read(root,spec.data.batch.program,BatchProgram.class);
         return spec;
     }
-    public boolean interpolation() { return reads(Input.motion); }
-    public boolean reconstruction() { return data.presentation.resolve()!=null; }
 
-    static PackSpec layout(Path root) throws IOException {
-        var spec=new PackSpec();
+    static RenderLayout layout(Path root) throws IOException {
+        var spec=new RenderLayout();
         spec.root=root;
         spec.data=read(root,"graph/resources.json",Resources.class);
         spec.controls=read(root,"graph/options.json",Controls.class);

@@ -200,9 +200,9 @@ final class TerrainScene extends RayScene {
         pending.clear();
     }
 
-    @Override void bindSections(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,PackSpec spec) {
+    @Override void bindSections(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,RenderLayout spec) {
         if (spec.reads(Input.raySections))
-            PackResources.buffer(stack,sets.get(spec.slot(Input.raySections)),instances.handle,0,tableBytes);
+            RenderResources.buffer(stack,sets.get(spec.slot(Input.raySections)),instances.handle,0,tableBytes);
     }
 
     @Override public void close() {

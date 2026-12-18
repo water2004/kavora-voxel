@@ -7,9 +7,6 @@ import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
 import dev.kavora.sdk.NativeEffect;
-import dev.voxel.shader.spi.ShaderFrame;
-import dev.voxel.shader.spi.PackAdapter;
-import dev.voxel.shader.spi.PackAdapter.Exports;
 import dev.voxel.frame.FrameEffects.Plan;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
@@ -33,10 +30,9 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** Owns the transition from render resolution to presentation resolution.
  * All GPU work uses the game's queue. Retire the SDKs with the images they used. */
-final class FramePipeline implements AutoCloseable, ShaderFrame {
+final class FramePipeline implements AutoCloseable, PresentationFrame {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
-    private final java.util.List<PackAdapter.Sample> samples;
-    private final Exports exports;
+    private final java.util.List<WorldRenderer.Sample> samples;
     private final FramePresenter presenter;
     private CameraRenderState state;
     private Matrix4f projection;
@@ -55,7 +51,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private final Foreground foreground = new Foreground();
     private final ArrayList<StorageImage> images = new ArrayList<>();
     private RenderTarget main;
-    private TextureTarget reduced, packLayer;
+    private TextureTarget reduced, foregroundLayer;
     private PresentationBatch batch;
     private InterpolationResolve unpack;
     private StorageImage previousScene;
@@ -67,17 +63,16 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     private int width, height;
     private long bytes;
 
-    FramePipeline(DeviceProfile profile, PackAdapter pack, FramePresenter presenter) {
+    FramePipeline(DeviceProfile profile, WorldRenderer world, FramePresenter presenter) {
         this.profile = profile;
-        exports = pack.exports();
-        samples = pack.jitter();
+        samples = world.jitter();
         this.presenter = presenter;
         device = profile.backend();
         encoder = device.createCommandEncoder();
     }
 
     void prewarm(RenderTarget target) {
-        if (pending == null && plan == null) schedule(Plan.current(target,exports));
+        if (pending == null && plan == null) schedule(Plan.current(target));
     }
 
     boolean preparing() { return pending != null && !pending.isDone(); }
@@ -107,7 +102,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
 
     void begin(RenderTarget target, CameraRenderState state, Matrix4f matrix) {
         main = target;
-        var next = Plan.current(target,exports);
+        var next = Plan.current(target);
         boolean changed = !next.equals(plan) || failed;
         if (changed && !failed && sr != null && next.sameReconstruction(plan)) {
             releaseGeneration();
@@ -158,8 +153,8 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         inWorld = true;
         this.state = state;
         projection = matrix;
-        var mode = sr != null ? Temporal.LOADER :
-                !samples.isEmpty() && VideoSettings.current().on(VideoOption.TAA) ? Temporal.PACK : Temporal.OFF;
+        var mode = sr != null ? Temporal.SDK :
+                !samples.isEmpty() && VideoSettings.current().on(VideoOption.TAA) ? Temporal.TAA : Temporal.OFF;
         resetHistory = changed || !previousRendered || mode != temporal;
         acquired = reconstructed = false;
         temporal = mode;
@@ -191,7 +186,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
 
     private void jitterProjection() {
         float tx = 0, ty = 0;
-        if (temporal == Temporal.PACK) {
+        if (temporal == Temporal.TAA) {
             var sample = samples.get(Math.floorMod(frame,samples.size()));
             tx = sample.x();
             ty = sample.y();
@@ -220,10 +215,8 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         if (!initialized) {
             depth = allocate(width,height,VK_FORMAT_R32_SFLOAT);
             motion = allocate(width,height,VK_FORMAT_R16G16_SFLOAT);
-            if (exports.reconstruction()) {
-                hdr = allocate(width,height,VK_FORMAT_R16G16B16A16_SFLOAT);
-                mask = allocate(width,height,VK_FORMAT_R8_UNORM);
-            }
+            hdr = allocate(width,height,VK_FORMAT_R16G16B16A16_SFLOAT);
+            mask = allocate(width,height,VK_FORMAT_R8_UNORM);
             if (sr != null) {
                 resolved = allocate(plan.width(),plan.height(),VK_FORMAT_R16G16B16A16_SFLOAT);
             }
@@ -333,15 +326,15 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     }
 
     @Override public void finish(VkCommandBuffer cmd, MemoryStack s, long displayImage, long foregroundImage) {
-        if (!inWorld || (needsInputs() && !acquired) || (temporal == Temporal.LOADER && !reconstructed))
+        if (!inWorld || (needsInputs() && !acquired) || (temporal == Temporal.SDK && !reconstructed))
             throw new IllegalStateException("Incomplete world render");
         if (displayImage == 0 && reduced != null)
             throw new IllegalArgumentException("A reduced world needs display-size output");
         VulkanCommandEncoder.memoryBarrier(cmd,s);
         if (displayImage != 0) copy(cmd,s,displayImage,main);
         if (foregroundImage!=0) {
-            if (packLayer==null) packLayer=new TextureTarget("Pack foreground",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
-            copy(cmd,s,foregroundImage,packLayer);
+            if (foregroundLayer==null) foregroundLayer=new TextureTarget("Pack foreground",plan.width(),plan.height(),GpuFormat.RGBA8_UNORM,null);
+            copy(cmd,s,foregroundImage,foregroundLayer);
             layerReady=true;
         }
         if (reduced != null) {
@@ -367,7 +360,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     }
 
     void generate(boolean allowed) {
-        // A short pack may have no useful mid-frame checkpoint.
+        // A short frame may have no useful mid-frame checkpoint.
         if (inputsReady && !camera.reset) batch.drain();
         if (!inputsReady || !allowed) {
             consecutive = false;
@@ -414,7 +407,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
     void publishForeground() {
         if (!layerReady) return;
         layerReady=false;
-        var view=packLayer.getColorTextureView();
+        var view=foregroundLayer.getColorTextureView();
         Foreground.composite(main,view);
         if (middleReady) for (var target : batch.targets()) Foreground.composite(target,view);
     }
@@ -479,11 +472,11 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         releaseGeneration();
         if (sr != null) encoder.queueForDestroy(sr::close);
         if (reduced != null) reduced.destroyBuffers();
-        if (packLayer != null) packLayer.destroyBuffers();
+        if (foregroundLayer != null) foregroundLayer.destroyBuffers();
         for (var texture : images) encoder.queueForDestroy(() -> texture.destroy(device));
         images.clear();
         sr = null;
-        reduced = packLayer = null;
+        reduced = foregroundLayer = null;
         hdr = depth = motion = mask = resolved = null;
         views = null;
         rendered = false;

@@ -1,16 +1,15 @@
-package dev.voxel.shader.spi;
+package dev.voxel.frame;
 
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 /**
- * Loader services borrowed for one world render. The pack chooses its own
- * passes, descriptors, history and output transform. Never retain GPU handles
+ * Projection, SDK inputs and output handles for one frame. Never retain GPU handles
  * across frames. All images are in GENERAL on the game's graphics queue.
  */
-public interface ShaderFrame {
-    enum Temporal { OFF, PACK, LOADER }
+public interface PresentationFrame {
+    enum Temporal { OFF, TAA, SDK }
     record Size(int width, int height) {}
 
     /** Projection offsets in bottom-left render pixels, including the previous frame. */
@@ -33,13 +32,13 @@ public interface ShaderFrame {
     record Inputs(long depth, long motion, long hdr, long reactive, long resolved) {}
     boolean needsInputs();
 
-    /** Call before recording the world. A pack may invalidate more history than the loader. */
+    /** World edits and camera cuts can invalidate reconstruction history independently. */
     Inputs acquire(VkCommandBuffer cmd, MemoryStack stack, boolean historyValid, float deltaSeconds);
 
     /** Pass boundary and optional preferred split. Continue on the returned command buffer. */
     VkCommandBuffer checkpoint(VkCommandBuffer cmd, MemoryStack stack, int pass, int total, boolean preferred);
 
-    /** Only for LOADER. Replaces the pack's temporal resolve, before exposure and bloom. */
+    /** SDK reconstruction replaces native TAA before exposure and bloom. */
     void reconstruct(VkCommandBuffer cmd, MemoryStack stack);
 
     /** Publish display-size RGBA8 images, bottom-left. Zero displayImage means

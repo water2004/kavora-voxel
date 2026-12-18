@@ -1,6 +1,6 @@
 package dev.voxel.vk;
 
-import dev.voxel.vk.PackSpec.Format;
+import dev.voxel.vk.RenderLayout.Format;
 import dev.voxel.vk.Program.Binding;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
@@ -13,13 +13,13 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** Verify the optimized modules and export their actual descriptor layout. */
 final class ProgramBindings {
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final Pass pass;
     private final boolean allowIndexed;
     private final LinkedHashMap<Integer,Binding> used=new LinkedHashMap<>();
     boolean indexed;
 
-    ProgramBindings(PackSpec spec,Pass pass,boolean allowIndexed) {
+    ProgramBindings(RenderLayout spec,Pass pass,boolean allowIndexed) {
         this.spec=spec;
         this.pass=pass;
         this.allowIndexed=allowIndexed;
@@ -47,7 +47,7 @@ final class ProgramBindings {
         }
     }
 
-    private static int descriptor(PackSpec.Port port) {
+    private static int descriptor(RenderLayout.Port port) {
         return switch(port) {
             case sampler -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             case storage -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;

@@ -12,7 +12,7 @@ import static org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader;
 /** Bake the graph and descriptor layouts together. Scene programs retain only
  * the includes that RenderPearl resolves against the installed game. */
 final class CompileShaders {
-    static void compile(PackSpec spec, BatchProgram batch, Path out) throws IOException {
+    static void compile(RenderLayout spec, BatchProgram batch, Path out) throws IOException {
         new GraphPlan(spec);
         var base=new ShaderSources(spec,false);
         var indexed=new ShaderSources(spec,true);
@@ -38,7 +38,7 @@ final class CompileShaders {
                     emit(spec,pass,compiler,base,modules,layouts,false);
             }
         }
-        Files.writeString(modules.resolve("layouts.json"),PackSpec.JSON.toJson(layouts));
+        Files.writeString(modules.resolve("layouts.json"),RenderLayout.JSON.toJson(layouts));
         try (var files=Files.list(spec.file("programs/scene"))) {
             var scene=Files.createDirectories(out.resolve("programs/scene"));
             for (var path:files.toList()) {
@@ -49,7 +49,7 @@ final class CompileShaders {
         }
     }
 
-    private static boolean emit(PackSpec spec, Pass pass, ShaderCompiler compiler, ShaderSources shaders,
+    private static boolean emit(RenderLayout spec, Pass pass, ShaderCompiler compiler, ShaderSources shaders,
                                 Path modules, Map<String,Program.Binding[]> layouts, boolean allowIndexed) throws IOException {
         var bindings=new ProgramBindings(spec,pass,allowIndexed);
         var code=new LinkedHashMap<Program.Stage,byte[]>();

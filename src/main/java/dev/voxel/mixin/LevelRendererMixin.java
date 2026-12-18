@@ -12,7 +12,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.caffeinemc.mods.sodium.client.util.SodiumChunkSection;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import static dev.voxel.KavoraVoxel.SHADERS;
-import dev.voxel.shader.spi.HostSpec.Effect;
+import dev.voxel.frame.HostSpec.Effect;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.ActorPass;
 import org.joml.Vector4f;

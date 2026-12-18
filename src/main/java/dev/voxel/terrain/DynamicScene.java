@@ -7,7 +7,7 @@ import dev.voxel.mixin.FeatureBufferAccess;
 import dev.voxel.mixin.MotionDrawAccess;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.Input;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import dev.voxel.vk.SceneSpec.Attribute;
 import dev.voxel.vk.SceneSpec.Stage;
 import dev.voxel.world.SceneStream;
@@ -41,7 +41,7 @@ public final class DynamicScene implements AutoCloseable {
     private FeatureRenderDispatcher dispatcher;
     private PreparedFrame prepared;
 
-    public DynamicScene(PackSpec spec) {
+    public DynamicScene(RenderLayout spec) {
         columns=spec!=null && spec.reads(Input.weatherColumns)?new SceneStream():null;
         textures=new ModelTextures(spec==null?new String[0]:spec.modelTextures);
         actors=stream(spec,Input.actors,Stage.actor);
@@ -52,7 +52,7 @@ public final class DynamicScene implements AutoCloseable {
     public void textureLimit(int count) { textures.limit=count; }
     public List<TextureViewAndSampler> textures() { return textures.views; }
 
-    private ActorGeometry stream(PackSpec spec,Input input,Stage stage) {
+    private ActorGeometry stream(RenderLayout spec,Input input,Stage stage) {
         if (spec==null) return null;
         boolean mesh=spec.reads(input);
         var fields=spec.capture==null?List.<Attribute>of():spec.capture.attributes(stage);

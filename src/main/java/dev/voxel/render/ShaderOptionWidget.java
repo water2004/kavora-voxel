@@ -5,7 +5,7 @@
  * Adapted from Kavora's Iris UI for Kavora Voxel on 2026-12-15.
  * See META-INF/licenses/iris/NOTICE.txt.
  */
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voxel.settings.iris.IrisWidgets;

@@ -1,4 +1,4 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import com.google.gson.JsonObject;
 import dev.voxel.settings.ConfigFile;
@@ -15,11 +15,11 @@ import static dev.voxel.KavoraVoxel.LOG;
 /** An immutable draft. Loading and importing never publish or save a value. */
 final class ShaderSettings {
     private static final String FORMAT = "kavora-settings/1";
-    final PackControls owner;
+    final QualityControls owner;
     private final int[] values;
 
-    private ShaderSettings(PackControls owner,int[] values) { this.owner=owner; this.values=values; }
-    static ShaderSettings defaults(PackControls owner) {
+    private ShaderSettings(QualityControls owner,int[] values) { this.owner=owner; this.values=values; }
+    static ShaderSettings defaults(QualityControls owner) {
         return new ShaderSettings(owner,owner.options.values().stream().mapToInt(o -> o.initial).toArray());
     }
     int get(ShaderOption option) { return values[option.index]; }
@@ -38,7 +38,7 @@ final class ShaderSettings {
         return next;
     }
 
-    static ShaderSettings read(PackControls owner,Path path,boolean importing) throws IOException {
+    static ShaderSettings read(QualityControls owner,Path path,boolean importing) throws IOException {
         if (!Files.isRegularFile(path) || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
             throw new IOException("Expected a Kavora settings JSON file");
         var json=ConfigFile.read(path);

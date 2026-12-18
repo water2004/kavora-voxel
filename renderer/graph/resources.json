@@ -36,7 +36,7 @@
     "reactive": {"source":"present.reactive","binding":112},
     "environment": {"source":"frame.environment","binding":123},
     "weather": {"source":"scene.precipitation","binding":124},
-    "parameters": {"source":"pack.parameters","binding":125},
+    "parameters": {"source":"frame.parameters","binding":125},
     "actorMotion": {"source":"attachment.motion","binding":122}
   },
   "presentation": {"color": 113, "foreground": 140, "resolve": {"pass": "temporal", "target": 5}},

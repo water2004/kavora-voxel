@@ -2,7 +2,7 @@ package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.voxel.shader.spi.HostSpec.Effect;
+import dev.voxel.frame.HostSpec.Effect;
 import net.minecraft.client.renderer.ScreenEffectRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;

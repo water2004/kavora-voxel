@@ -89,6 +89,10 @@ soundCategory_master:0.0
     }
 }
 
+abstract class RendererFiles {
+    @javax.inject.Inject abstract FileSystemOperations getFiles()
+}
+
 // Compile the fixed frame graph at build time. Only RenderPearl's scene
 // programs still need the game's runtime includes and vertex layouts.
 def generated = layout.buildDirectory.dir('generated/renderer')
@@ -98,6 +102,9 @@ def compileShaders = tasks.register('compileShaders', JavaExec) {
     jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
     inputs.dir('renderer').withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generated)
+    // Remove outputs of deleted passes only when the task actually runs.
+    def fs = project.objects.newInstance(RendererFiles)
+    doFirst { fs.files.delete { delete(generated) } }
     args file('renderer').absolutePath, generated.get().asFile.absolutePath
 }
 processResources {

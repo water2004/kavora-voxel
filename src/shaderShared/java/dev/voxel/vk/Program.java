@@ -19,18 +19,18 @@ final class Program {
 
     Map<Stage,String> stages=Map.of();
     record Surface(int color,int depth) {
-        void validate(PackSpec.Resources resources) throws IOException {
+        void validate(RenderLayout.Resources resources) throws IOException {
             var c=resources.image(color);
             var d=resources.image(depth);
-            if (c.format!=PackSpec.Format.rgba32ui || d.format!=PackSpec.Format.depth32f ||
-                    !c.usage.contains(PackSpec.Usage.color) || !d.usage.contains(PackSpec.Usage.depth))
+            if (c.format!=RenderLayout.Format.rgba32ui || d.format!=RenderLayout.Format.depth32f ||
+                    !c.usage.contains(RenderLayout.Usage.color) || !d.usage.contains(RenderLayout.Usage.depth))
                 throw new IOException("Expected an integer surface target and reversed depth");
         }
         boolean conflicts(int binding) { return color==binding || depth==binding; }
     }
     Surface surface;
 
-    void validate(String name,PackSpec.Resources resources,int dimensions) throws IOException {
+    void validate(String name,RenderLayout.Resources resources,int dimensions) throws IOException {
         if (stages==null || stages.values().stream().anyMatch(s->s==null || s.isBlank()))
             throw new IOException("Invalid shader sources in "+name);
         var expected=surface==null?Set.of(Stage.compute):Set.of(Stage.vertex,Stage.fragment);

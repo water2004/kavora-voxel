@@ -3,7 +3,7 @@ package dev.voxel.vk;
 import java.util.Map;
 
 /** A reusable, fixed-layout compute batch. Push constants and workgroups
- * are evaluated at resize time. The loader never interprets model layers. */
+ * are evaluated at resize time. CloudModel expands the layer schedule at build time. */
 record BatchProgram(String data, Map<String,String> variables, String arenaBytes, String inputBytes,
                     Kernel[] kernels, Command[] commands) {
     record Kernel(String shader, int channels) {}

@@ -1,8 +1,8 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import com.google.gson.JsonParser;
 import dev.voxel.vk.Expressions;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -14,8 +14,8 @@ import java.util.*;
 import static dev.voxel.KavoraVoxel.LOG;
 
 /** Keeps preview values separate from the committed quality preset. */
-final class PackControls {
-    final PackSpec spec;
+final class QualityControls {
+    final RenderLayout spec;
     final Map<String,ShaderOption> options=new LinkedHashMap<>();
     final Expressions values=new Expressions();
     final Path settings;
@@ -23,7 +23,7 @@ final class PackControls {
     private final Map<String,String> language=new HashMap<>();
     private String locale;
 
-    PackControls(PackSpec spec,Path settings) {
+    QualityControls(RenderLayout spec,Path settings) {
         this.spec=spec;
         this.settings=settings;
         for(var o:spec.controls.options) values.declare(o.key());

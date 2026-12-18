@@ -70,7 +70,7 @@ public final class SceneSpec {
                 var definition=attachments.get(name);
                 if (!name.matches("[a-zA-Z][a-zA-Z0-9_]*") || definition==null || !used.add(name))
                     throw new IOException("Invalid draw target "+name);
-                var format=PackSpec.Format.valueOf(definition.format);
+                var format=RenderLayout.Format.valueOf(definition.format);
                 if (!definition.format.matches("rgba8|rgba16|rgba16f|r32f|rg16f|rgba32f|r32ui") || stage==Stage.shadow)
                     throw new IOException("Unsupported draw format "+definition.format+" for "+stage);
                 if (format.integer && stage==Stage.translucent)
@@ -98,9 +98,9 @@ public final class SceneSpec {
         return p==null ? java.util.List.of() : p.attributes;
     }
 
-    static SceneSpec open(PackSpec spec) throws IOException {
-        var scene=PackSpec.read(spec.root,"graph/scene.json",SceneSpec.class);
-        scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
+    static SceneSpec open(RenderLayout spec) throws IOException {
+        var scene=RenderLayout.read(spec.root,"graph/scene.json",SceneSpec.class);
+        scene.tags=RenderLayout.read(spec.root,scene.surfaces,Surfaces.class);
         scene.tags.validate();
         for (var entry:scene.programs.entrySet()) {
             Stage stage=Stage.valueOf(entry.getKey());

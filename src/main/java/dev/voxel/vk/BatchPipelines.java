@@ -24,7 +24,7 @@ final class BatchPipelines {
     final BatchProgram model;
     final DeviceProfile profile;
 
-    static BatchPipelines prepare(PackSpec spec,DeviceProfile profile,Consumer<String> stage) {
+    static BatchPipelines prepare(RenderLayout spec,DeviceProfile profile,Consumer<String> stage) {
         if (!spec.hasBatch() || !profile.matrices()) return null;
         try {
             var result = new BatchPipelines(spec,profile,stage);
@@ -38,7 +38,7 @@ final class BatchPipelines {
         }
     }
 
-    private BatchPipelines(PackSpec spec,DeviceProfile profile, Consumer<String> stage) throws IOException {
+    private BatchPipelines(RenderLayout spec,DeviceProfile profile, Consumer<String> stage) throws IOException {
         this.profile = profile;
         device = profile.backend.vkDevice();
         var batch=spec.data.batch;
@@ -71,7 +71,7 @@ final class BatchPipelines {
         }
     }
 
-    private long pipeline(PackSpec spec,BatchProgram.Kernel op, CooperativeMatrix matrix) throws IOException {
+    private long pipeline(RenderLayout spec,BatchProgram.Kernel op, CooperativeMatrix matrix) throws IOException {
         String file=op.shader();
         long module=0;
         ByteBuffer code=null;

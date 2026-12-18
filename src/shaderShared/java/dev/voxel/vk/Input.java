@@ -1,11 +1,11 @@
 package dev.voxel.vk;
 
-import dev.voxel.vk.PackSpec.Port;
+import dev.voxel.vk.RenderLayout.Port;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Typed host endpoints. Names in the pack are local aliases, independent of these paths. */
+/** Typed endpoints from world capture and presentation to the renderer. */
 public record Input(String path,Port port) {
     private static final Map<String,Input> fixed=new HashMap<>();
     private static Input define(String path,Port type) {
@@ -48,7 +48,7 @@ public record Input(String path,Port port) {
 
     public static final Input environment=define("frame.environment",Port.uniform);
     public static final Input weatherColumns=define("scene.precipitation",Port.buffer);
-    public static final Input parameters=define("pack.parameters",Port.uniform);
+    public static final Input parameters=define("frame.parameters",Port.uniform);
 
     boolean captured() {
         return this==opaqueColor || this==opaqueDepth || this==forwardColor || this==forwardDepth ||

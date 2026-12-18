@@ -2,7 +2,7 @@ package dev.voxel.world;
 
 import dev.voxel.vk.Input;
 import dev.voxel.vk.MaterialSpec;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import dev.voxel.vk.WorldGrid;
 
 import java.nio.ByteBuffer;
@@ -17,7 +17,7 @@ public final class WorldInputs {
     private final HashMap<Input,Range> ranges = new HashMap<>();
     private int bytes;
     final WorldGrid grid,regionGrid;
-    final PackSpec.BiomeRule[] biomes;
+    final RenderLayout.BiomeRule[] biomes;
     final MaterialSpec.Rule[] rules;
     final ByteBuffer attributes;
     private final HashMap<Input,SceneStream> streams=new HashMap<>();
@@ -25,7 +25,7 @@ public final class WorldInputs {
     public Map<Input,SceneStream> streams() { return Map.copyOf(streams); }
     public int geometryWords() { return geometry==null ? 0 : geometry.bytes()/4; }
 
-    private SceneStream stream(PackSpec spec,Input input) {
+    private SceneStream stream(RenderLayout spec,Input input) {
         if (!spec.reads(input)) return null;
         var stream=new SceneStream();
         streams.put(input,stream);
@@ -48,7 +48,7 @@ public final class WorldInputs {
     public final boolean active;
     final boolean heldLights;
 
-    public WorldInputs(PackSpec spec) {
+    public WorldInputs(RenderLayout spec) {
         rules = spec.materials.rules;
         biomes = spec.biomes;
         regionGrid = spec.region;
@@ -64,7 +64,7 @@ public final class WorldInputs {
         active = !streams.isEmpty() || bytes!=0 || spec.distant() || heldLights;
     }
 
-    private void add(PackSpec spec,Input input,int length) {
+    private void add(RenderLayout spec,Input input,int length) {
         if (!spec.reads(input)) return;
         ranges.put(input,new Range(bytes,length));
         // 256 is the largest permitted Vulkan minStorageBufferOffsetAlignment.

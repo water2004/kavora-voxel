@@ -110,7 +110,7 @@ public final class DeviceProfile {
 
     // Keep room for the graph's own descriptors in set zero. The layout
     // reserves a limit only. Actual allocations follow this frame's views.
-    int modelTextureLimit(PackSpec spec) {
+    int modelTextureLimit(RenderLayout spec) {
         if (samplers==0 || spec.modelTextures.length==0) return 0;
         return Math.clamp(Math.min(samplers-spec.samplerCount(),stageResources-spec.bindings),0,Integer.MAX_VALUE);
     }

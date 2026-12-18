@@ -1,4 +1,4 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import org.lwjgl.sdl.SDL_DialogFileCallback;
 import org.lwjgl.sdl.SDL_DialogFileFilter;
@@ -41,7 +41,7 @@ final class SettingsDialog {
             memFree(name);
         });
         try {
-            if (exporting) SDL_ShowSaveFileDialog(callback,NULL,window,filter,folder.resolve("preset.kavora.json").toString());
+            if (exporting) SDL_ShowSaveFileDialog(callback,NULL,window,filter,folder.resolve("preset.json").toString());
             else SDL_ShowOpenFileDialog(callback,NULL,window,filter,folder+java.io.File.separator,false);
         } catch (RuntimeException e) {
             pending.compareAndSet(result,null);
@@ -52,16 +52,12 @@ final class SettingsDialog {
 
     static Path exportPath(Path file,Path settings) throws IOException {
         var path=file.toAbsolutePath().normalize();
-        String suffix=".kavora.json";
-        String lower=path.toString().toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".kavora.settings.json")) suffix=".settings.json";
-        if (!lower.endsWith(suffix)) {
-            path=path.resolveSibling(path.getFileName()+suffix);
+        if (!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) {
+            path=path.resolveSibling(path.getFileName()+".json");
             if (Files.exists(path)) throw new IOException("Select the existing file to confirm replacement");
         }
-        String name=path.getFileName().toString();
-        var sibling=path.resolveSibling(name.substring(0,name.length()-suffix.length()));
-        if (path.equals(settings) || Files.exists(sibling) && Files.isSameFile(settings.getParent(),path.getParent()))
+        if (path.equals(settings.toAbsolutePath().normalize())
+                || Files.exists(path) && Files.exists(settings) && Files.isSameFile(path,settings))
             throw new IOException("Use Apply for live settings");
         return path;
     }

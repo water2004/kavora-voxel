@@ -1,6 +1,6 @@
 package dev.voxel;
 
-import dev.voxel.shader.spi.PackAdapter.Compilation;
+import dev.voxel.frame.WorldRenderer.Compilation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import dev.voxel.settings.ShaderMenuButton;
@@ -65,7 +65,7 @@ public final class ShaderLoadingScreen extends Screen {
 
     private Component status(Compilation.Progress p) {
         return Component.translatable("kv.progress", p.finished(), p.total(), p.stage().isEmpty()
-                ? Component.empty() : KavoraVoxel.SHADERS.active().stage(p.stage()));
+                ? Component.empty() : KavoraVoxel.RENDERER.stage(p.stage()));
     }
 
     @Override public Component getNarrationMessage() {

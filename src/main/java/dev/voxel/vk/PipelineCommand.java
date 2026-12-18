@@ -15,7 +15,7 @@ interface PipelineCommand {
 
     int point();
     long create(VkDevice device,MemoryStack stack,long layout,VkPipelineShaderStageCreateInfo.Buffer stages);
-    void record(VkCommandBuffer cmd,MemoryStack stack,GraphPlan.Operation op,PackResources resources);
+    void record(VkCommandBuffer cmd,MemoryStack stack,GraphPlan.Operation op,RenderResources resources);
 
     PipelineCommand DISPATCH=new PipelineCommand() {
         public int point() { return VK_PIPELINE_BIND_POINT_COMPUTE; }
@@ -27,7 +27,7 @@ interface PipelineCommand {
             return result.get(0);
         }
 
-        public void record(VkCommandBuffer cmd,MemoryStack s,GraphPlan.Operation op,PackResources resources) {
+        public void record(VkCommandBuffer cmd,MemoryStack s,GraphPlan.Operation op,RenderResources resources) {
             vkCmdDispatch(cmd,op.count(0),op.count(1),op.count(2));
         }
     };

@@ -12,9 +12,9 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** VMA images owned by the renderer. Retire on the device timeline. */
 public record StorageImage(long image, long view, long allocation, long allocatedBytes) {
-    static StorageImage empty(VulkanDevice device, PackSpec.Format format, boolean volume) {
+    static StorageImage empty(VulkanDevice device, RenderLayout.Format format, boolean volume) {
         int aspect=format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;
-        return create(device,1,1,1,PackResources.format(format),VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        return create(device,1,1,1,RenderResources.format(format),VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                 VK_IMAGE_USAGE_SAMPLED_BIT,aspect,1,1,volume);
     }
 
@@ -23,7 +23,7 @@ public record StorageImage(long image, long view, long allocation, long allocate
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,1,1,depth>1);
     }
 
-    static StorageImage target(VulkanDevice device,int w,int h,int d,PackSpec.Image def,boolean copyOut) {
+    static StorageImage target(VulkanDevice device,int w,int h,int d,RenderLayout.Image def,boolean copyOut) {
         int usage=copyOut?VK_IMAGE_USAGE_TRANSFER_SRC_BIT:0;
         if (def.previous>=0) usage|=VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         for (var role:def.usage) usage|=switch(role) {
@@ -33,7 +33,7 @@ public record StorageImage(long image, long view, long allocation, long allocate
             case depth -> VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
         };
         int aspect=def.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;
-        return create(device,w,h,d,PackResources.format(def.format),usage,aspect,1,1,def.size.length==3);
+        return create(device,w,h,d,RenderResources.format(def.format),usage,aspect,1,1,def.size.length==3);
     }
 
     static StorageImage sampled(VulkanDevice device, int width, int height, int depth, int layers, int levels, int format, boolean volume) {

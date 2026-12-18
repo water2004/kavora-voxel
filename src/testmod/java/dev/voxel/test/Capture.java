@@ -115,7 +115,7 @@ public final class Capture {
             }
             // Traverse the seeded world in contiguous strips with the real
             // spectator. Never request or load chunks through a server API.
-            if (ANIMATE) dev.voxel.KavoraVoxel.SHADERS.active().setCaptureOffset(scene.offset(0));
+            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(0));
             target = new Vec3(scene.x,scene.y,scene.z);
             if (CHART && stop < GRID_X*GRID_Z) {
                 int row = stop/GRID_X, col = stop%GRID_X;
@@ -220,7 +220,7 @@ public final class Capture {
             if (!Pasture.ready(mc.level)) return;
         }
         if (CHART && stop < GRID_X*GRID_Z) {
-            if (++readyTicks > 2 && dev.voxel.KavoraVoxel.SHADERS.active().horizonReady()) {
+            if (++readyTicks > 2 && dev.voxel.KavoraVoxel.RENDERER.horizonReady()) {
                 stop++;
                 readyTicks = 0;
                 preparing = null;
@@ -309,10 +309,10 @@ public final class Capture {
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
         if (WAIT_HORIZON && (stableFrames==0 || scene==Scene.LOD_RETURN && (motion==480 || motion==960)) &&
-                !dev.voxel.KavoraVoxel.SHADERS.active().horizonReady()) return;
+                !dev.voxel.KavoraVoxel.RENDERER.horizonReady()) return;
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.
-        if (stableFrames==0 && !dev.voxel.KavoraVoxel.SHADERS.active().capturePhaseReady()) return;
+        if (stableFrames==0 && !dev.voxel.KavoraVoxel.RENDERER.capturePhaseReady()) return;
         String name = scene.name().toLowerCase(Locale.ROOT);
         if (stableFrames++ == 0) {
             if (scene.name().startsWith("SCOPE")) {
@@ -398,7 +398,7 @@ public final class Capture {
             }
         }
         if (sequence && ++motion < duration) {
-            if (ANIMATE) dev.voxel.KavoraVoxel.SHADERS.active().setCaptureOffset(scene.offset(motion));
+            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(motion));
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
@@ -463,7 +463,7 @@ public final class Capture {
             }
             return;
         }
-        if (ANIMATE) dev.voxel.KavoraVoxel.SHADERS.active().setCaptureOffset(0);
+        if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(0);
         if (sequence && PROFILE_MOTION) System.setProperty("voxel.scene", "warmup");
         breakFrame = -1;
         if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());

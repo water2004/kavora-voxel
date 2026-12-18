@@ -27,7 +27,7 @@ abstract class RayScene implements AutoCloseable {
     long bytes() { return memory.live; }
     boolean expired() { return false; }
     void collect() {}
-    void bindSections(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,PackSpec spec) {}
+    void bindSections(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,RenderLayout spec) {}
     abstract void update(VkCommandBuffer cmd,MemoryStack stack,boolean rebuild);
 
     final void buildTop(VkCommandBuffer cmd,long address,int count) {
@@ -52,7 +52,7 @@ abstract class RayScene implements AutoCloseable {
     }
 
     final boolean bind(VkCommandBuffer cmd,MemoryStack stack,VkWriteDescriptorSet.Buffer sets,
-                       PackSpec spec,boolean rebuild) {
+                       RenderLayout spec,boolean rebuild) {
         try {
             update(cmd,stack,rebuild);
             if (top==null) return false;

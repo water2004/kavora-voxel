@@ -17,7 +17,7 @@ import static org.lwjgl.vulkan.VK12.*;
 
 /** Immutable pack assets and viewport-dependent targets. Pairs swap only
  * after successful submission. All retirement uses the game device timeline. */
-final class PackResources implements AutoCloseable {
+final class RenderResources implements AutoCloseable {
     private record Texture(int slot,StorageImage image,long sampler) {}
     static final class Target {
         final GraphPlan.Target plan;
@@ -32,18 +32,18 @@ final class PackResources implements AutoCloseable {
     final GraphBuffers buffers;
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Target> targets=new ArrayList<>();
-    private record Empty(PackSpec.Format format,boolean volume) {}
+    private record Empty(RenderLayout.Format format,boolean volume) {}
     private final Map<Empty,StorageImage> emptyImages=new HashMap<>();
     private final Map<String,VulkanGpuSampler> samplers=new HashMap<>();
     private final GraphPlan plan;
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final DeviceProfile profile;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
     private StorageImage output,foreground;
     private long bytes;
 
-    PackResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
+    RenderResources(GraphPlan plan,DeviceProfile profile,VulkanCommandEncoder encoder,Map<Input,SceneStream> streams) {
         buffers=new GraphBuffers(plan,profile,encoder,streams);
         this.plan=plan;
         spec=plan.spec;
@@ -55,7 +55,7 @@ final class PackResources implements AutoCloseable {
 
     // An explicitly optional view has a real, zero-initialized image of its
     // declared type. Never alias it to unrelated scene color or depth.
-    StorageImage zero(PackSpec.Format format,boolean volume) {
+    StorageImage zero(RenderLayout.Format format,boolean volume) {
         return emptyImages.computeIfAbsent(new Empty(format,volume),k->track(StorageImage.empty(device,format,volume)));
     }
 
@@ -98,7 +98,7 @@ final class PackResources implements AutoCloseable {
         throw new IllegalArgumentException("Missing image "+id);
     }
 
-    static int format(PackSpec.Format value) {
+    static int format(RenderLayout.Format value) {
         return switch (value) {
             case r8 -> VK_FORMAT_R8_UNORM;
             case rg8 -> VK_FORMAT_R8G8_UNORM;
@@ -136,11 +136,11 @@ final class PackResources implements AutoCloseable {
         }
     }
 
-    private void load(PackSpec.Texture t,VkCommandBuffer cmd,MemoryStack s) throws IOException {
+    private void load(RenderLayout.Texture t,VkCommandBuffer cmd,MemoryStack s) throws IOException {
         int[] dims=t.size();
         int w=dims[0],h=dims[1],d=dims.length>2?dims[2]:1;
         int layers=Math.max(1,t.layers()),levels=Math.max(1,t.levels());
-        var format=PackSpec.Format.valueOf(t.format());
+        var format=RenderLayout.Format.valueOf(t.format());
         if (format.depth) throw new IOException("Expected color texture data in "+t.file());
         int stride=format.bytes;
         if (w<1 || h<1 || d<1 || (dims.length==3 && layers>1) || levels>32-Integer.numberOfLeadingZeros(Math.max(w,Math.max(h,d))))
@@ -194,7 +194,7 @@ final class PackResources implements AutoCloseable {
             }
             if (spec.data.presentation.display(def.binding)) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
-                        !(def.format==PackSpec.Format.r32ui || def.format==PackSpec.Format.rgba8))
+                        !(def.format==RenderLayout.Format.r32ui || def.format==RenderLayout.Format.rgba8))
                     throw new IllegalArgumentException("Output must be a display-sized r32ui or rgba8 image");
                 if (def.binding==spec.data.presentation.color()) output=t.frames[0];
                 else foreground=t.frames[0];
@@ -216,10 +216,10 @@ final class PackResources implements AutoCloseable {
             if (t.plan.w==0) continue;
             var def=t.plan.image;
             long current=t.frames[t.current].view();
-            if (def.port()!=null) image(s,sets.get(spec.slot(def.binding)),current,def.port()==PackSpec.Port.sampler?sampler(def.sampler):0);
+            if (def.port()!=null) image(s,sets.get(spec.slot(def.binding)),current,def.port()==RenderLayout.Port.sampler?sampler(def.sampler):0);
             if (def.sampled>=0) image(s,sets.get(spec.slot(def.sampled)),current,sampler(def.sampler));
             if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[t.current^1].view(),
-                    def.historyPort()==PackSpec.Port.sampler?sampler(def.sampler):0);
+                    def.historyPort()==RenderLayout.Port.sampler?sampler(def.sampler):0);
         }
         if (resolved!=0) {
             var t=spec.data.image(spec.data.presentation.resolve().target());

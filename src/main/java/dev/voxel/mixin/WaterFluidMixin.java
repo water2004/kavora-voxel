@@ -1,7 +1,7 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import dev.voxel.shader.spi.HostSpec.Effect;
+import dev.voxel.frame.HostSpec.Effect;
 import static dev.voxel.KavoraVoxel.SHADERS;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;

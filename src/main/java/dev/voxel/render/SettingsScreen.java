@@ -5,12 +5,12 @@
  * Adapted from Kavora's Iris UI for Kavora Voxel on 2026-12-15.
  * See META-INF/licenses/iris/NOTICE.txt.
  */
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voxel.settings.ShaderMenuButton;
 import dev.voxel.settings.iris.IrisWidgets;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -32,9 +32,9 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Keep a single draft across all quality pages and the live preview. */
 final class SettingsScreen extends Screen {
-    private final PackControls model;
+    private final QualityControls model;
     private final Screen parent;
-    private final PackRenderer renderer;
+    private final VoxelRenderer renderer;
     private ShaderSettings draft;
     private final List<ShaderOptionWidget> controls=new ArrayList<>();
     private final ArrayDeque<Location> history=new ArrayDeque<>();
@@ -50,7 +50,7 @@ final class SettingsScreen extends Screen {
     private Component presetName;
     private String status;
 
-    SettingsScreen(Screen parent,PackRenderer renderer,PackControls model) {
+    SettingsScreen(Screen parent,VoxelRenderer renderer,QualityControls model) {
         super(Component.literal(model.spec.name));
         this.parent=parent;
         this.renderer=renderer;
@@ -99,7 +99,7 @@ final class SettingsScreen extends Screen {
         refresh();
     }
 
-    private void addItem(PackSpec.MenuItem item) {
+    private void addItem(RenderLayout.MenuItem item) {
         if (item.page()!=null) {
             grid.addCell(new ShaderMenuButton(0,0,1,pageTitle(item.page()),true,()->navigate(item.page())));
         } else if (item.presets()) {
@@ -190,7 +190,9 @@ final class SettingsScreen extends Screen {
         dialog=true;
         var client=minecraft;
         var snapshot=draft;
-        SettingsDialog.choose(client.getWindow().handle(),model.settings.getParent(),exporting).thenApplyAsync(file->{
+        Path folder=model.settings.getParent();
+        if (!java.nio.file.Files.isDirectory(folder)) folder=folder.getParent();
+        SettingsDialog.choose(client.getWindow().handle(),folder,exporting).thenApplyAsync(file->{
             try {
                 if (file!=null && exporting) snapshot.write(SettingsDialog.exportPath(file,model.settings),true);
                 return file;

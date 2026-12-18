@@ -3,7 +3,7 @@ package dev.voxel.vk;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
-import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.frame.PresentationFrame;
 import dev.voxel.terrain.SceneCapture.Layers;
 import dev.voxel.world.WorldInputs;
 import java.util.ArrayList;
@@ -21,10 +21,10 @@ final class SceneBindings {
     private record Region(int slot,int offset,int bytes) {}
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Region> regions=new ArrayList<>();
-    private final PackResources resources;
-    private final PackSpec spec;
+    private final RenderResources resources;
+    private final RenderLayout spec;
 
-    SceneBindings(PackSpec spec,PackResources resources,WorldInputs world,int local,int surface,int end) {
+    SceneBindings(RenderLayout spec,RenderResources resources,WorldInputs world,int local,int surface,int end) {
         this.spec=spec;
         this.resources=resources;
         texture(Input.opaqueColor,Layers::opaqueColor,false,"linear");
@@ -53,11 +53,11 @@ final class SceneBindings {
         if (!spec.reads(input)) return;
         var def=spec.data.imports.values().stream().filter(i->i.source().equals(input.path())).findFirst().orElseThrow();
         long empty=0;
-        if (def.missing()==PackSpec.Missing.zero) {
-            var format=depth?PackSpec.Format.depth32f:PackSpec.Format.rgba8;
-            if (input==Input.labIndex) format=PackSpec.Format.r32f;
+        if (def.missing()==RenderLayout.Missing.zero) {
+            var format=depth?RenderLayout.Format.depth32f:RenderLayout.Format.rgba8;
+            if (input==Input.labIndex) format=RenderLayout.Format.r32f;
             if (input.path().startsWith("attachment."))
-                format=PackSpec.Format.valueOf(spec.capture.attachments.get(input.path().substring(11)).format());
+                format=RenderLayout.Format.valueOf(spec.capture.attachments.get(input.path().substring(11)).format());
             empty=resources.zero(format,false).view();
         }
         textures.add(new Texture(input,spec.slot(input),reader,resources.sampler(sampler),empty));
@@ -67,20 +67,20 @@ final class SceneBindings {
         return ((VulkanGpuTextureView)texture).vkImageView();
     }
 
-    void bind(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,ShaderFrame.Inputs out,
+    void bind(MemoryStack stack,VkWriteDescriptorSet.Buffer sets,PresentationFrame.Inputs out,
               RenderTarget target,Layers layers,long world) {
-        if (spec.reads(Input.color)) PackResources.image(stack,sets.get(spec.slot(Input.color)),
+        if (spec.reads(Input.color)) RenderResources.image(stack,sets.get(spec.slot(Input.color)),
                 view(target.getColorTextureView()),resources.sampler("linear"));
-        if (spec.reads(Input.depth)) PackResources.image(stack,sets.get(spec.slot(Input.depth)),
+        if (spec.reads(Input.depth)) RenderResources.image(stack,sets.get(spec.slot(Input.depth)),
                 view(target.getDepthTextureView()),resources.sampler("nearest"));
         for (var t:textures) {
             var selected=t.read.apply(layers);
             long image=selected==null?t.empty:view(selected);
             var set=sets.get(t.slot);
             if (image==0) set.descriptorType(-1);
-            else PackResources.image(stack,set,image,t.sampler);
+            else RenderResources.image(stack,set,image,t.sampler);
         }
-        for (var r:regions) PackResources.buffer(stack,sets.get(r.slot),world,r.offset,r.bytes);
+        for (var r:regions) RenderResources.buffer(stack,sets.get(r.slot),world,r.offset,r.bytes);
         if (out!=null) {
             storage(stack,sets,Input.frameDepth,out.depth());
             storage(stack,sets,Input.motion,out.motion());
@@ -90,6 +90,6 @@ final class SceneBindings {
     }
 
     private void storage(MemoryStack s,VkWriteDescriptorSet.Buffer sets,Input id,long view) {
-        if (spec.reads(id)) PackResources.image(s,sets.get(spec.slot(id)),view,0);
+        if (spec.reads(id)) RenderResources.image(s,sets.get(spec.slot(id)),view,0);
     }
 }

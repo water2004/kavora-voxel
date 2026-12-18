@@ -1,10 +1,10 @@
 package dev.voxel.vk;
 
-import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.frame.PresentationFrame;
 import dev.voxel.world.WorldInputs;
 import dev.voxel.terrain.DynamicScene;
 import dev.voxel.terrain.TerrainGeometry;
-import dev.voxel.shader.spi.PackAdapter;
+import dev.voxel.frame.WorldRenderer;
 import dev.voxel.terrain.SceneCapture.Layers;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -22,7 +22,7 @@ import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.VulkanChecks.check;
-import static dev.voxel.vk.PackResources.*;
+import static dev.voxel.vk.RenderResources.*;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK12.*;
 
@@ -36,11 +36,11 @@ public final class GraphExecutor implements AutoCloseable {
     private record Space(BatchWorkspace workspace,Expressions.Value[] size,Expressions.Value clear) {}
 
     private final GraphPlan plan;
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final DeviceProfile capabilities;
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    private final PackResources resources;
+    private final RenderResources resources;
     private final BatchPipelines batch;
     private final java.util.Map<String,Space> spaces=new java.util.LinkedHashMap<>();
     private final int worldBytes, localBytes, surfaceOffset;
@@ -77,7 +77,7 @@ public final class GraphExecutor implements AutoCloseable {
         if (geometry.resident!=null) streams.put(Input.mesh,geometry.resident.stream);
         streams.putAll(dynamic.streams());
         dynamic.textureLimit(kernels.textureLimit());
-        resources=new PackResources(plan,capabilities,encoder,streams);
+        resources=new RenderResources(plan,capabilities,encoder,streams);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
             if (batch!=null) plan.spaces.forEach((key,def) -> spaces.put(key,
@@ -111,7 +111,7 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
 
-    public void mark(PackAdapter.Boundary boundary) {
+    public void mark(WorldRenderer.Boundary boundary) {
         if (profile != null) profile.late(boundary.ordinal());
     }
 
@@ -258,7 +258,7 @@ public final class GraphExecutor implements AutoCloseable {
         return target.hasDepth() && target.getColorTexture().getFormat()==GpuFormat.RGBA8_UNORM;
     }
 
-    public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
+    public boolean render(PresentationFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
                           Layers captured) {
         if (closed || !supports(target)) {
@@ -271,7 +271,7 @@ public final class GraphExecutor implements AutoCloseable {
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
-            boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
+            boolean reconstruct=frame.temporal()==PresentationFrame.Temporal.SDK;
             fresh|=!historyValid;
             fresh|=resources.resize(cmd,reconstruct,fresh);
             boolean matrix=prepareBatch(cmd,stack);
@@ -338,7 +338,7 @@ public final class GraphExecutor implements AutoCloseable {
                 for(var space:spaces.values()) total+=space.workspace.allocatedBytes;
                 profile.record(target.width,target.height,bytes,total);
             }
-            check(vkEndCommandBuffer(cmd),"shader pack commands");
+            check(vkEndCommandBuffer(cmd),"Voxel rendering commands");
             encoder.execute(cmd);
             fresh=distantDirty=false;
             resources.publish();
@@ -348,7 +348,7 @@ public final class GraphExecutor implements AutoCloseable {
         }
     }
 
-    private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,
+    private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,PresentationFrame.Inputs inputs,RenderTarget target,
             Layers layers,java.util.Map<Input,ByteBuffer> uniforms) {
         var sets=kernels.descriptors(s);
         scene.bind(s,sets,inputs,target,layers,worldBuffer);

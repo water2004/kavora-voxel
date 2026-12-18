@@ -5,9 +5,9 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.world.HeldLights;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import dev.voxel.vk.Input;
-import dev.voxel.shader.spi.HostSpec;
+import dev.voxel.frame.HostSpec;
 import dev.voxel.world.VoxelWorld;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -37,7 +37,7 @@ public final class SceneCapture implements AutoCloseable {
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
 
-    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, PackSpec spec) {
+    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, RenderLayout spec) {
         active = level != null;
         separateForward=spec!=null && spec.owns(HostSpec.Effect.FORWARD);
         opaqueColor=spec!=null && spec.reads(Input.opaqueColor);

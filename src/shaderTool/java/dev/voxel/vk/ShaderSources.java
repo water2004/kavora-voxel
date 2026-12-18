@@ -18,10 +18,10 @@ final class ShaderSources {
     private final HashMap<String, String[]> cache = new HashMap<>();
     private final ArrayDeque<String> stack = new ArrayDeque<>();
 
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final String bindings;
 
-    ShaderSources(PackSpec spec,boolean indexed) throws IOException {
+    ShaderSources(RenderLayout spec,boolean indexed) throws IOException {
         this.spec=spec;
         var header=new StringBuilder();
         if (indexed && spec.modelTextures.length>0)
@@ -41,11 +41,9 @@ final class ShaderSources {
                     .append(size.y()).append(',').append(size.z()).append(")\n");
             header.append("#define KV_REGION_PAGES ").append(size.pages()).append('\n');
         }
-        if (spec.reconstruction()) {
-            var resolve=spec.data.presentation.resolve();
-            header.append("#define KV_TEMPORAL_HDR\n#define KV_RESOLVED_BINDING ")
-                    .append(spec.data.image(resolve.target()).sampled).append('\n');
-        }
+        var resolve=spec.data.presentation.resolve();
+        header.append("#define KV_TEMPORAL_HDR\n#define KV_RESOLVED_BINDING ")
+                .append(spec.data.image(resolve.target()).sampled).append('\n');
         if (spec.triangles!=null && spec.triangles.payload()!=TrianglePlan.Payload.none) {
             define(header,"KV_RAY_","stride",spec.triangles.stride());
             define(header,"KV_RAY_","all",spec.triangles.payload()==TrianglePlan.Payload.all?1:0);

@@ -17,6 +17,6 @@ public final class BuildAssets {
         program.plan(1279,719,0);
         Files.writeString(Files.createDirectories(out.resolve("graph")).resolve("inference.json"),
                 new com.google.gson.Gson().toJson(program));
-        CompileShaders.compile(PackSpec.layout(root),program,out);
+        CompileShaders.compile(RenderLayout.layout(root),program,out);
     }
 }

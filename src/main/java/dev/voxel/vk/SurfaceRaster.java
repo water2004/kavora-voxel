@@ -38,7 +38,7 @@ record SurfaceRaster(Program.Surface targets) implements PipelineCommand {
         return handle.get(0);
     }
 
-    public void record(VkCommandBuffer cmd,MemoryStack s,GraphPlan.Operation op,PackResources resources) {
+    public void record(VkCommandBuffer cmd,MemoryStack s,GraphPlan.Operation op,RenderResources resources) {
         var color=resources.target(targets.color());
         var depth=resources.target(targets.depth());
         int w=color.plan.w,h=color.plan.h;

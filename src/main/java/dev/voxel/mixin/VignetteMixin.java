@@ -1,7 +1,7 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import dev.voxel.shader.spi.HostSpec.Effect;
+import dev.voxel.frame.HostSpec.Effect;
 import net.minecraft.client.gui.Hud;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

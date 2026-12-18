@@ -1,12 +1,12 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import net.minecraft.network.chat.Component;
 import java.util.Locale;
 import java.math.BigDecimal;
 
 final class ShaderOption {
-    final PackControls owner;
-    final dev.voxel.vk.PackSpec.Option spec;
+    final QualityControls owner;
+    final dev.voxel.vk.RenderLayout.Option spec;
     final int index;
     final dev.voxel.vk.Expressions.Value enabled;
     private enum Unit { TOGGLE, PCT, PX, EV, NUMBER }
@@ -15,7 +15,7 @@ final class ShaderOption {
     public final String key;
     private final Unit unit;
 
-    ShaderOption(PackControls owner,dev.voxel.vk.PackSpec.Option spec,int index) {
+    ShaderOption(QualityControls owner,dev.voxel.vk.RenderLayout.Option spec,int index) {
         this.owner=owner;
         this.spec=spec;
         this.index=index;

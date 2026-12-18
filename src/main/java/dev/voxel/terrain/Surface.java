@@ -10,8 +10,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Small draw tags are defined by the active pack. State and sprite IDs are cached per worker.
- * A quad uses the same rule snapshot as its model even if a new pack is installed mid-build. */
+/** Per-worker caches of block and sprite classifications for the G-buffer. */
 public final class Surface {
     private static final SceneSpec.Surfaces EMPTY = new SceneSpec.Surfaces();
     private static volatile SceneSpec.Surfaces current = EMPTY;

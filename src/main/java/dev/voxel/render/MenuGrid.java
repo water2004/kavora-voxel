@@ -4,7 +4,7 @@
  * Adapted from ShaderPackOptionList for Kavora on 2026-12-17.
  * See META-INF/licenses/iris/NOTICE.txt.
  */
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -13,7 +13,7 @@ import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Native scrolling, focus traversal and narration for both pack and option lists. */
+/** Native scrolling, focus traversal and narration for the quality panel. */
 final class MenuGrid extends ContainerObjectSelectionList<MenuGrid.Row> {
     private final int span,columns;
     private int cell;

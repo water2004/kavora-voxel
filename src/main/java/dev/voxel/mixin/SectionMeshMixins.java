@@ -2,7 +2,7 @@ package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.voxel.KavoraVoxel;
-import dev.voxel.shader.spi.HostSpec;
+import dev.voxel.frame.HostSpec;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.MeshCapture;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;

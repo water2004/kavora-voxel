@@ -1,6 +1,6 @@
 package dev.voxel.world;
 
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -16,9 +16,9 @@ import java.util.IdentityHashMap;
 public final class BiomeCatalog {
     static final int BYTES=64*8;
     private final IdentityHashMap<Holder<Biome>,Long> cache=new IdentityHashMap<>();
-    private final PackSpec.BiomeRule[] rules;
+    private final RenderLayout.BiomeRule[] rules;
 
-    public BiomeCatalog(PackSpec.BiomeRule[] rules) { this.rules=rules; }
+    public BiomeCatalog(RenderLayout.BiomeRule[] rules) { this.rules=rules; }
 
     private int value(Holder<Biome> biome,Identifier key) {
         for (var rule:rules) {

@@ -21,7 +21,7 @@ final class Pass {
     transient int index;
     int ordinal() { return index; }
 
-    void validate(PackSpec.Resources resources) throws IOException {
+    void validate(RenderLayout.Resources resources) throws IOException {
         if ((kind==Kind.program)!=(program!=null))
             throw new IOException("Unexpected or missing program in "+name);
         if (program==null) {

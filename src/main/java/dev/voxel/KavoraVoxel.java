@@ -4,8 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
-import dev.voxel.frame.ShaderLoader;
-import dev.voxel.shader.pack.PackRenderer;
+import dev.voxel.frame.RenderCoordinator;
+import dev.voxel.render.VoxelRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -27,9 +27,10 @@ public final class KavoraVoxel implements ClientModInitializer {
     public static final String ID = "kavora-voxel";
     public static final Logger LOG = LoggerFactory.getLogger("Kavora Voxel");
 
-    public static final ShaderLoader<PackRenderer> SHADERS = new ShaderLoader<>(new PackRenderer());
+    public static final VoxelRenderer RENDERER = new VoxelRenderer();
+    public static final RenderCoordinator SHADERS = new RenderCoordinator(RENDERER);
 
-    public static void openShaderOptions(Screen parent) { SHADERS.openOptions(parent); }
+    public static void openShaderOptions(Screen parent) { RENDERER.openOptions(parent); }
 
     @Override
     public void onInitializeClient() {
@@ -64,7 +65,7 @@ public final class KavoraVoxel implements ClientModInitializer {
             }
             while (reload.consumeClick()) {
                 if (client.level!=null && client.gui.screen()==null && VideoSettings.current().on(VideoOption.ENABLED))
-                    SHADERS.active().reload();
+                    RENDERER.reload();
             }
             while (toggle.consumeClick()) {
                 if (client.level == null || client.gui.screen() != null) continue;

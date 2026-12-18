@@ -31,17 +31,17 @@ final class GraphPipelines {
     private final Binding[][] resources;
     private final DescriptorSets[] allocated;
     private final PipelineCommand[] commands;
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final TextureDescriptors textures;
     private final boolean[] indexed;
     private boolean usesTextures;
 
-    GraphPipelines(PackSpec spec,DeviceProfile profile,
+    GraphPipelines(RenderLayout spec,DeviceProfile profile,
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
         this.device=profile.backend.vkDevice();
         if (FrameState.BYTES>profile.uniformRange)
-            throw new IllegalArgumentException("Pack parameters exceed maxUniformBufferRange "+profile.uniformRange);
+            throw new IllegalArgumentException("Frame parameters exceed maxUniformBufferRange "+profile.uniformRange);
         int count=spec.steps.length;
         sets=new long[count];
         layouts=new long[count];
@@ -56,7 +56,7 @@ final class GraphPipelines {
                     spec.id,textureLimit(),limit);
         indexed=new boolean[count];
         try {
-            var descriptors=PackSpec.JSON.fromJson(Files.readString(spec.file("spirv/layouts.json")),
+            var descriptors=RenderLayout.JSON.fromJson(Files.readString(spec.file("spirv/layouts.json")),
                     new com.google.gson.reflect.TypeToken<Map<String,Binding[]>>() {});
             for (Pass pass:spec.steps) {
                 if (pass.program==null || !profile.allows(pass.requires,matrix)) continue;
@@ -185,7 +185,7 @@ final class GraphPipelines {
     }
 
     void run(VulkanCommandEncoder encoder,VkCommandBuffer cmd, GraphPlan.Operation op,
-             VkWriteDescriptorSet.Buffer frame,PackResources targets) {
+             VkWriteDescriptorSet.Buffer frame,RenderResources targets) {
         var pass=op.pass;
         if (pipelines[pass.index]==0) throw new IllegalStateException("Unsupported pass " + pass);
         int i = pass.ordinal();

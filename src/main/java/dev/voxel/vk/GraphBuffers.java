@@ -82,7 +82,7 @@ final class GraphBuffers implements AutoCloseable {
         vkCmdCopyBuffer(cmd,((VulkanGpuBuffer)src.buffer()).vkBuffer(),slot.allocation.buffer,copy);
     }
 
-    void load(PackSpec spec,PackSpec.Buffer buffer,VkCommandBuffer cmd,MemoryStack stack) throws IOException {
+    void load(RenderLayout spec,RenderLayout.Buffer buffer,VkCommandBuffer cmd,MemoryStack stack) throws IOException {
         var data=Files.readAllBytes(spec.file(buffer.file()));
         if (data.length!=Integer.parseInt(buffer.bytes())) throw new IOException("Invalid buffer "+buffer.file());
         var slot=new Slot(spec.slot(buffer.binding()),null,null);
@@ -143,7 +143,7 @@ final class GraphBuffers implements AutoCloseable {
     }
 
     void bind(MemoryStack stack,VkWriteDescriptorSet.Buffer sets) {
-        for (var slot:slots) PackResources.buffer(stack,sets.get(slot.index),slot.allocation.buffer,0,slot.range);
+        for (var slot:slots) RenderResources.buffer(stack,sets.get(slot.index),slot.allocation.buffer,0,slot.range);
     }
 
     void publish() {

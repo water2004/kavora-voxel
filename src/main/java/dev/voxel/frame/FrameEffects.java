@@ -4,7 +4,6 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import dev.kavora.sdk.AddonSupport;
 import dev.kavora.sdk.NativeEffect;
-import dev.voxel.shader.spi.PackAdapter.Exports;
 import dev.voxel.vk.DeviceProfile;
 import dev.voxel.vk.InterpolationResolve;
 import dev.voxel.settings.VideoSettings;
@@ -24,10 +23,10 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
 
     record Plan(int width, int height, int reconstruction, int quality, int interpolation) {
-        static Plan current(RenderTarget target, Exports exports) {
+        static Plan current(RenderTarget target) {
             var options = VideoSettings.current();
-            int sr = exports.reconstruction() ? options.get(UPSCALER) : 0;
-            int fg = exports.interpolation() ? options.get(FRAME_GENERATION) : 0;
+            int sr = options.get(UPSCALER);
+            int fg = options.get(FRAME_GENERATION);
             return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),fg);
         }
         boolean enabled() { return reconstruction != 0 || interpolation != 0; }

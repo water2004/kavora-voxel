@@ -1,4 +1,4 @@
-package dev.voxel.shader.spi;
+package dev.voxel.frame;
 
 import java.util.Set;
 

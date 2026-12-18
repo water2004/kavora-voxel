@@ -3,39 +3,34 @@ package dev.voxel.frame;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import dev.voxel.shader.spi.HostSpec;
-import dev.voxel.shader.spi.HostSpec.Effect;
-import dev.voxel.shader.spi.PackAdapter;
-import dev.voxel.shader.spi.PackAdapter.Boundary;
-import dev.voxel.shader.spi.PackAdapter.Compilation;
+import dev.voxel.frame.HostSpec.Effect;
+import dev.voxel.frame.WorldRenderer.Boundary;
+import dev.voxel.frame.WorldRenderer.Compilation;
 import dev.voxel.settings.VideoOption;
 import dev.voxel.settings.VideoSettings;
 import dev.voxel.vk.DeviceProfile;
 import dev.voxel.terrain.MeshCapture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 
-/** One pack adapter and one presentation pipeline per game renderer. */
-public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable {
+/** Coordinates scene extraction, shading and presentation on the game render thread. */
+public final class RenderCoordinator implements AutoCloseable {
     private final MeshCapture meshes = new MeshCapture();
-    private final P pack;
+    private final WorldRenderer world;
     private FramePipeline frames;
     private enum State { IDLE, EXTRACTING, RENDERING, COMPOSED }
     private State state = State.IDLE;
     private HostSpec contract = HostSpec.VANILLA;
     private Level tickLevel;
 
-    public ShaderLoader(P pack) { this.pack = pack; }
-
-    public P active() { return pack; }
+    public RenderCoordinator(WorldRenderer world) { this.world = world; }
 
     private boolean eligible(GameRenderer renderer) {
         return switch (state) {
             case IDLE -> false;
-            case EXTRACTING -> renderer.gameRenderState().shouldRenderLevel && pack.canRender(renderer);
+            case EXTRACTING -> renderer.gameRenderState().shouldRenderLevel && world.canRender(renderer);
             case RENDERING, COMPOSED -> true;
         };
     }
@@ -60,22 +55,20 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
 
     public boolean needsWorldPass() { return state==State.RENDERING && contract.needsWorldPass(); }
 
-    public PackAdapter.Exports exports() { return pack.exports(); }
-    public void openOptions(Screen parent) { pack.openOptions(parent); }
 
     private FramePipeline pipeline() {
         if (frames == null) {
             var profile = DeviceProfile.of(RenderSystem.tryGetDevice());
-            if (profile != null) frames = new FramePipeline(profile,pack,(FramePresenter)Minecraft.getInstance());
+            if (profile != null) frames = new FramePipeline(profile,world,(FramePresenter)Minecraft.getInstance());
         }
         return frames;
     }
 
-    /** Shader and SDK compilation run independently. Only the loader waits for both. */
+    /** Shader and SDK compilation run independently. Only the preparation screen waits for both. */
     public Compilation prepare() {
         if (!VideoSettings.current().on(VideoOption.ENABLED) || pipeline() == null) return null;
         frames.prewarm(Minecraft.getInstance().gameRenderer.mainRenderTarget());
-        var shaders = pack.preparePipelines();
+        var shaders = world.preparePipelines();
         if (!frames.preparing()) return shaders;
         return new Preparation(shaders,frames,System.nanoTime());
     }
@@ -95,12 +88,12 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     public void beginFrame() {
         if (frames != null) frames.startFrame();
         boolean enabled = VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
-        pack.beginFrame(enabled);
-        contract = enabled ? pack.host() : HostSpec.VANILLA;
+        world.beginFrame(enabled);
+        contract = enabled ? world.host() : HostSpec.VANILLA;
         state = enabled ? State.EXTRACTING : State.IDLE;
         if (!enabled || tickLevel!=Minecraft.getInstance().level) tickLevel=null;
-        meshes.update(Minecraft.getInstance().level, enabled ? pack.terrainFields() : java.util.Set.of(),
-                enabled ? pack.terrainGeometry() : null);
+        meshes.update(Minecraft.getInstance().level, enabled ? world.terrainFields() : java.util.Set.of(),
+                enabled ? world.terrainGeometry() : null);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
@@ -108,9 +101,9 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
             state = State.RENDERING;
             var camera = renderer.gameRenderState().levelRenderState.cameraRenderState;
             pipeline().begin(renderer.mainRenderTarget(),camera,projection);
-            pack.beginWorld(renderer,frames);
+            world.beginWorld(renderer,frames);
         } else {
-            if (state!=State.IDLE) pack.skipWorld();
+            if (state!=State.IDLE) world.skipWorld();
             state = State.IDLE;
             if (frames != null) frames.skipWorld();
         }
@@ -130,20 +123,20 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
             if (translucent!=null) translucent.run();
             return;
         }
-        state = pack.shade(renderer,frames,translucent) ? State.COMPOSED : State.IDLE;
+        state = world.shade(renderer,frames,translucent) ? State.COMPOSED : State.IDLE;
     }
 
-    // Some packs finish at the translucent boundary. Late world geometry
+    // Shading ends at the translucent boundary. Late world geometry
     // still belongs in the scene sent to the interpolator.
     public void endWorld(GameRenderer renderer) {
         shade(renderer,null);
         if (frames == null) return;
-        pack.mark(Boundary.BEFORE_INTERPOLATION);
+        world.mark(Boundary.BEFORE_INTERPOLATION);
         var client = Minecraft.getInstance();
         // Stateful vanilla post chains cannot safely be evaluated twice.
         frames.generate(frames.interpolating() && !client.isPaused() && client.gui.screen()==null && client.gui.overlay()==null
                 && renderer.getAppliedPostEffects().isEmpty());
-        pack.mark(Boundary.AFTER_INTERPOLATION);
+        world.mark(Boundary.AFTER_INTERPOLATION);
         frames.publishForeground();
     }
 
@@ -161,16 +154,16 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
 
     public GpuTextureView present(GpuTextureView original) {
         if (frames == null) return original;
-        pack.mark(Boundary.BEFORE_PRESENT);
+        world.mark(Boundary.BEFORE_PRESENT);
         var result = frames.compose(original);
-        pack.mark(Boundary.AFTER_PRESENT);
+        world.mark(Boundary.AFTER_PRESENT);
         return result;
     }
 
     public void endFrame() {
         tickLevel = state==State.COMPOSED ? Minecraft.getInstance().level : null;
         state = State.IDLE;
-        pack.endFrame();
+        world.endFrame();
     }
 
     @Override public void close() {
@@ -179,7 +172,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         contract = HostSpec.VANILLA;
         tickLevel = null;
         try {
-            pack.close();
+            world.close();
         } finally {
             if (frames != null) frames.close();
             frames = null;

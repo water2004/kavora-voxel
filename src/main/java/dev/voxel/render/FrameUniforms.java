@@ -1,6 +1,6 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
-import dev.voxel.shader.spi.ShaderFrame;
+import dev.voxel.frame.PresentationFrame;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.Input;
 import dev.voxel.world.VoxelWorld;
@@ -42,7 +42,7 @@ final class FrameUniforms {
         buffer.position(buffer.position()+64);
     }
 
-    void view(LevelRenderState state,ShaderFrame output,Matrix4fc inverse,Matrix4fc current,Matrix4fc previous,
+    void view(LevelRenderState state,PresentationFrame output,Matrix4fc inverse,Matrix4fc current,Matrix4fc previous,
               VoxelWorld world,Vec3 last,int frame,boolean valid,int terrainRadius) {
         if (camera==null) return;
         var c=state.cameraRenderState;
@@ -65,7 +65,7 @@ final class FrameUniforms {
         matrix(camera,valid?lastRotation:rotation);
         originX=ox; originY=oy; originZ=oz;
         camera.putInt(valid?lastX:ox).putInt(valid?lastY:oy).putInt(valid?lastZ:oz)
-                .putInt(output.temporal()==ShaderFrame.Temporal.LOADER?1:0);
+                .putInt(output.temporal()==PresentationFrame.Temporal.SDK?1:0);
         if (!valid) last=pos;
         camera.putInt(ox).putInt(oy).putInt(oz).putInt(frame);
         camera.putFloat((float)(pos.x-ox)).putFloat((float)(pos.y-oy)).putFloat((float)(pos.z-oz)).putInt(valid?1:0);

@@ -8,7 +8,7 @@ import dev.voxel.vk.Expressions.Value;
 
 /** Sizes, dispatch conditions and per-producer history for the Voxel frame. */
 public final class GraphPlan {
-    public final PackSpec spec;
+    public final RenderLayout spec;
     public final Expressions vars=new Expressions();
     public final FrameState frame=new FrameState();
     final Operation[] operations;
@@ -23,7 +23,7 @@ public final class GraphPlan {
 
     private void facts(String names) { for (String name:names.split(" ")) vars.declare(name); }
 
-    public GraphPlan(PackSpec spec) {
+    public GraphPlan(RenderLayout spec) {
         this.spec=spec;
         facts("w h outW outH daylight end nether regionPages worldPages trace horizon cw ch sw sh px py sunY lightAngle ridgeAngle");
         facts("stride updateMap radius weatherWidth particleRadius weatherColumns lab exports fresh distantDirty regionChanges "+
@@ -64,7 +64,7 @@ public final class GraphPlan {
             if (fresh) op.invalidate();
         }
         boolean rayHistory=false;
-        for (var t:targets) if (t.image.valid!=null) rayHistory=t.published;
+        for (var t:targets) if ("rayHistory".equals(t.image.valid)) rayHistory=t.published;
         if (dirty) epoch++;
         vars.set("fresh",fresh);
         vars.set("distantDirty",dirty);
@@ -80,13 +80,13 @@ public final class GraphPlan {
     }
 
     final class Target {
-        final PackSpec.Image image;
+        final RenderLayout.Image image;
         final Value[] size;
         final Value when;
         final Pass publisher;
         boolean published;
         int w,h,d;
-        Target(PackSpec.Image image) {
+        Target(RenderLayout.Image image) {
             this.image=image;
             publisher=image.publish==null?null:java.util.Arrays.stream(spec.steps)
                     .filter(pass->pass.name.equals(image.publish)).findFirst().orElseThrow();

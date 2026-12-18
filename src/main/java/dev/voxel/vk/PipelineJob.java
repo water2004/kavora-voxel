@@ -1,7 +1,7 @@
 package dev.voxel.vk;
 
 import java.util.concurrent.CancellationException;
-import dev.voxel.shader.spi.PackAdapter.Compilation;
+import dev.voxel.frame.WorldRenderer.Compilation;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -25,9 +25,9 @@ public final class PipelineJob implements AutoCloseable, Compilation {
 
     final DeviceProfile profile;
 
-    final PackSpec spec;
+    final RenderLayout spec;
 
-    public PipelineJob(PackSpec spec,DeviceProfile profile) {
+    public PipelineJob(RenderLayout spec,DeviceProfile profile) {
         this.spec=spec;
         this.profile = profile;
         boolean matrices = profile.matrices() && spec.hasBatch();

@@ -1,4 +1,4 @@
-package dev.voxel.shader.pack;
+package dev.voxel.render;
 
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.SceneShaders;
@@ -6,9 +6,9 @@ import dev.voxel.terrain.MeshCapture.Field;
 import dev.voxel.vk.SceneSpec;
 import dev.voxel.terrain.DynamicScene;
 
-import dev.voxel.shader.spi.HostSpec;
-import dev.voxel.shader.spi.ShaderFrame;
-import dev.voxel.shader.spi.PackAdapter;
+import dev.voxel.frame.HostSpec;
+import dev.voxel.frame.PresentationFrame;
+import dev.voxel.frame.WorldRenderer;
 import net.minecraft.client.gui.screens.Screen;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -35,17 +35,17 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import dev.voxel.vk.PipelineJob;
-import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.RenderLayout;
 import dev.voxel.vk.Input;
 import dev.voxel.vk.GraphPlan;
 import net.minecraft.network.chat.Component;
 import static dev.voxel.KavoraVoxel.LOG;
 
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
-public final class PackRenderer implements PackAdapter {
-    private final PackControls controls;
+public final class VoxelRenderer implements WorldRenderer {
+    private final QualityControls controls;
     private final GraphPlan plan;
-    private final PackSpec spec;
+    private final RenderLayout spec;
     private final WorldInputs worldInputs;
     private final DynamicScene dynamic;
     private final dev.voxel.terrain.TerrainGeometry geometry;
@@ -55,18 +55,18 @@ public final class PackRenderer implements PackAdapter {
     private final FrameUniforms uniforms;
     private boolean started;
 
-    public PackRenderer() {
+    public VoxelRenderer() {
         var loader=FabricLoader.getInstance();
         var root=loader.getModContainer(dev.voxel.KavoraVoxel.ID).orElseThrow()
                 .findPath("voxel/renderer").orElseThrow();
         try {
-            spec=PackSpec.open(root);
+            spec=RenderLayout.open(root);
             dev.voxel.terrain.SceneTargets.validate(spec.capture);
         } catch (IOException e) {
             throw new IllegalStateException("Incomplete Kavora Voxel renderer",e);
         }
         plan=new GraphPlan(spec);
-        controls=new PackControls(spec,loader.getConfigDir().resolve("kavora-voxel/quality.json"));
+        controls=new QualityControls(spec,loader.getConfigDir().resolve("kavora-voxel/quality.json"));
         samples=java.util.Arrays.stream(spec.jitter).map(pair -> new Sample(pair[0],pair[1])).toList();
         worldInputs=new WorldInputs(spec);
         dynamic=new DynamicScene(spec);
@@ -107,14 +107,13 @@ public final class PackRenderer implements PackAdapter {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
     }
     @Override public java.util.List<Sample> jitter() { return samples; }
-    @Override public Exports exports() { return new Exports(true,true); }
-    @Override public void openOptions(Screen parent) {
+    public void openOptions(Screen parent) {
         Minecraft.getInstance().gui.setScreen(new SettingsScreen(parent,this,controls));
     }
     public void reload() {
         controls.reload();
     }
-    @Override public Component stage(String key) {
+    public Component stage(String key) {
         if (key.equals("reconstruction")) return Component.translatableWithFallback("kv.stage."+key,key);
         return controls.text("kv.stage."+key,key);
     }
@@ -225,7 +224,7 @@ public final class PackRenderer implements PackAdapter {
         history=false;
     }
 
-    @Override public void beginWorld(GameRenderer renderer, ShaderFrame output) {
+    @Override public void beginWorld(GameRenderer renderer, PresentationFrame output) {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
         // Sodium suppresses the sky pass underwater. When the player
@@ -249,7 +248,7 @@ public final class PackRenderer implements PackAdapter {
         dynamic.beginFrame(renderer);
     }
 
-    private void sampleFrame(GameRenderer renderer, ShaderFrame output) {
+    private void sampleFrame(GameRenderer renderer, PresentationFrame output) {
         var state=renderer.gameRenderState().levelRenderState;
         var camera=state.cameraRenderState;
         var eye=camera.pos;
@@ -285,12 +284,12 @@ public final class PackRenderer implements PackAdapter {
         boolean flash=skybox==Skybox.OVERWORLD && ((dev.voxel.mixin.ClientLevelAccess)level).voxel$skyFlashTime()>0;
         frameState.weather(rain,flash,delta);
         frameState.view(eye.x,eye.y,eye.z,seconds,Math.IEEEremainder(prevSun-sunAngle,2*Math.PI),eye.distanceTo(prevEye),
-                camera.fogType!=previousMedium,camera.fogType==FogType.WATER,output.temporal()!=ShaderFrame.Temporal.OFF,debugView);
+                camera.fogType!=previousMedium,camera.fogType==FogType.WATER,output.temporal()!=PresentationFrame.Temporal.OFF,debugView);
         frameState.dimensions(plan.vars,output.renderSize().width(),output.renderSize().height(),
                 output.displaySize().width(),output.displaySize().height(),useDistant);
     }
 
-    @Override public boolean shade(GameRenderer renderer,ShaderFrame output,Runnable translucent) {
+    @Override public boolean shade(GameRenderer renderer,PresentationFrame output,Runnable translucent) {
         dynamic.finish(plan);
         var world = scene.localWorld();
         var terrain = scene.terrain;
