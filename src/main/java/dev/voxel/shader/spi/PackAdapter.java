@@ -31,7 +31,7 @@ public interface PackAdapter extends AutoCloseable {
     /** Pure preflight, also used during extraction before beginWorld. */
     boolean canRender(GameRenderer renderer);
     /** Inputs requested by the current graph, independent of camera visibility. */
-    default boolean terrainMaterials() { return false; }
+    default java.util.Set<dev.voxel.terrain.MeshCapture.Field> terrainFields() { return java.util.Set.of(); }
     default dev.voxel.terrain.TerrainGeometry terrainGeometry() { return null; }
     void openOptions(Screen parent);
     default net.minecraft.network.chat.Component stage(String name) {

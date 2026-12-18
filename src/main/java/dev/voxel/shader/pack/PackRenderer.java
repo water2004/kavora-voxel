@@ -2,6 +2,8 @@ package dev.voxel.shader.pack;
 
 import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneCapture;
+import dev.voxel.terrain.MeshCapture.Field;
+import dev.voxel.vk.SceneSpec;
 import dev.voxel.terrain.DynamicScene;
 
 import dev.voxel.shader.spi.HostSpec;
@@ -49,6 +51,7 @@ public final class PackRenderer implements PackAdapter {
     private final dev.voxel.terrain.TerrainGeometry geometry;
     private final java.util.List<Sample> samples;
     private final boolean capture,useDistant;
+    private final java.util.Set<Field> fields;
     private final FrameUniforms uniforms;
     private boolean started;
 
@@ -65,6 +68,14 @@ public final class PackRenderer implements PackAdapter {
         geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges),
                 spec!=null && spec.reads(Input.mesh));
         capture=spec!=null && spec.capture!=null;
+        var requestedFields=java.util.EnumSet.noneOf(Field.class);
+        if (capture) {
+            if (spec.capture.tagged()) requestedFields.add(Field.SURFACE);
+            for (var stage:java.util.List.of(SceneSpec.Stage.opaque,SceneSpec.Stage.translucent))
+                if (spec.capture.attributes(stage).contains(SceneSpec.Attribute.QuadMidUV))
+                    requestedFields.add(Field.QUAD_MID_UV);
+        }
+        fields=java.util.Set.copyOf(requestedFields);
         useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
         uniforms=plan==null?null:new FrameUniforms(plan);
     }
@@ -95,7 +106,7 @@ public final class PackRenderer implements PackAdapter {
 
     @Override public boolean installed() { return spec!=null; }
     @Override public HostSpec host() { return spec==null ? HostSpec.VANILLA : spec.host; }
-    @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
+    @Override public java.util.Set<Field> terrainFields() { return disabled ? java.util.Set.of() : fields; }
     @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
     }
@@ -166,7 +177,7 @@ public final class PackRenderer implements PackAdapter {
 
     @Override public void beginFrame(boolean enabled) {
         if (spec==null) return;
-        if (!started && capture) dev.voxel.terrain.SceneShaders.install(spec.capture);
+        if (!started && capture) dev.voxel.terrain.SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
         started=true;
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
@@ -222,6 +233,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void endFrame() {
+        dev.voxel.terrain.SceneShaders.endFrame();
         dynamic.endFrame();
         if (compute != null) compute.endFrame();
     }

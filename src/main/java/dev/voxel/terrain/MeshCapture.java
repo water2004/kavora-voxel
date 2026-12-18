@@ -8,10 +8,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
-/** Preserve Sodium's resident geometry when a pack starts consuming extra attributes.
- * The native vertex layout is unchanged and its decoder ignores the extra bits. */
+/** Tag changes can be rebuilt incrementally. A vertex stride change requires a new arena. */
 public final class MeshCapture implements AutoCloseable {
+    public enum Field { SURFACE, QUAD_MID_UV }
     private static volatile boolean attributes;
+    private static volatile boolean midUV;
+
+    public static boolean midUV() { return midUV; }
     private static long captureSince=Long.MIN_VALUE;
     private ClientLevel level;
     private static TerrainGeometry consumer;
@@ -22,23 +25,31 @@ public final class MeshCapture implements AutoCloseable {
     public static void remove(int x,int y,int z) { if (consumer!=null) consumer.remove(x,y,z); }
     public static void reset() { if (consumer!=null) consumer.reset(); }
 
-    public void update(ClientLevel current,boolean materials,TerrainGeometry geometry,boolean replaced) {
-        boolean layoutChange=materials!=attributes || (materials && replaced);
+    public void update(ClientLevel current,java.util.Set<Field> fields,TerrainGeometry geometry,boolean replaced) {
+        boolean materials=fields.contains(Field.SURFACE);
+        boolean strideChange=fields.contains(Field.QUAD_MID_UV)!=midUV;
+        boolean layoutChange=strideChange || materials!=attributes || (materials && replaced);
         boolean worldChange=current!=level;
         boolean refresh=geometry!=consumer || (geometry!=null && geometry.refreshing());
         if (!layoutChange && !worldChange && !refresh) return;
 
         attributes=materials;
+        midUV=fields.contains(Field.QUAD_MID_UV);
         level=current;
         if (consumer!=geometry) reset();
         consumer=geometry;
         if (worldChange || refresh || layoutChange) reset();
+        if (strideChange && current!=null) {
+            captureSince=Long.MIN_VALUE;
+            var renderer=SodiumWorldRenderer.instanceNullable();
+            if (renderer!=null) renderer.reload();
+            return;
+        }
         boolean consuming=materials || consumer!=null;
         if (worldChange || !consuming) captureSince=Long.MIN_VALUE;
         if (worldChange || current==null || !consuming || !(layoutChange || consumer!=null && refresh)) return;
 
-        // Queue replacements through the ordinary rebuild budget, never drop the
-        // visible meshes or recreate the entire renderer on a pack switch.
+        // Without a stride change, queue replacements through the normal rebuild budget.
         var renderer=SodiumWorldRenderer.instanceNullable();
         if (renderer==null) return;
         captureSince=Util.getNanos();
@@ -63,7 +74,7 @@ public final class MeshCapture implements AutoCloseable {
 
     @Override public void close() {
         level = null;
-        attributes = false;
+        attributes = midUV = false;
         captureSince=Long.MIN_VALUE;
         reset();
         consumer=null;

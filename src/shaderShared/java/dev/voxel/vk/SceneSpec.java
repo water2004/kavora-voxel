@@ -10,7 +10,9 @@ public final class SceneSpec {
     // Optional flat vertex inputs. Ref is one-based within scene.actors or
     // scene.hands. All other fields can be requested without a mesh snapshot.
     public enum Attribute {
-        ObjectRef, ObjectInfo, ObjectKey, ObjectMaterial
+        ObjectRef, ObjectInfo, ObjectKey, ObjectMaterial,
+        /** Atlas-space centroid of the original four UVs, before Sodium's inset. */
+        QuadMidUV
     }
     public record Program(String vertex,String fragment,java.util.List<Attribute> attributes) {}
     public record Rule(String[] select,int value,int group) {}
@@ -98,12 +100,14 @@ public final class SceneSpec {
             Stage stage=Stage.valueOf(entry.getKey());
             var p=entry.getValue();
             var attributes=p.attributes==null ? java.util.List.<Attribute>of() : p.attributes;
-            if (!attributes.isEmpty()) {
-                if (stage!=Stage.actor && stage!=Stage.hand)
-                    throw new IOException("Object attributes require an actor or hand program");
-                var seen=java.util.EnumSet.noneOf(Attribute.class);
-                for (var a:attributes) if (a==null || !seen.add(a))
-                    throw new IOException("Unknown or repeated object attribute in "+stage);
+            var seen=java.util.EnumSet.noneOf(Attribute.class);
+            for (var a:attributes) {
+                if (a==null || !seen.add(a)) throw new IOException("Unknown or repeated vertex attribute in "+stage);
+                boolean supported=switch(a) {
+                    case QuadMidUV -> stage==Stage.opaque || stage==Stage.translucent;
+                    default -> stage==Stage.actor || stage==Stage.hand;
+                };
+                if (!supported) throw new IOException(a+" is not available in "+stage);
             }
             scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),java.util.List.copyOf(attributes)));
         }

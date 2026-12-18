@@ -38,6 +38,7 @@ final class DrawAttributes {
                 case ObjectInfo -> 4;
                 case ObjectKey -> 8;
                 case ObjectMaterial -> 12;
+                case QuadMidUV -> throw new IllegalArgumentException("Terrain attribute in object stream");
             };
             for (int j=0;j<(field==Attribute.ObjectRef?1:4);j++) words[i++]=first+j;
         }

@@ -20,8 +20,8 @@ public final class TerrainGeometry {
         public int quads() { return solid+cutout+translucent; }
     }
 
+    private static final int QUAD_BYTES=Integer.BYTES*QUAD_WORDS;
     private static final TerrainRenderPass[] LAYERS={SOLID,CUTOUT,TRANSLUCENT};
-    private static final int QUAD_BYTES = Integer.BYTES * QUAD_WORDS;
     private final LinkedHashMap<Section,Mesh> pending=new LinkedHashMap<>();
     public final SceneStream changes;
     private int quads, generation;
@@ -56,21 +56,23 @@ public final class TerrainGeometry {
 
     void remove(int x,int y,int z) { replace(new Section(x,y,z),null); }
 
-    private static int quads(ChunkBuildOutput output,TerrainRenderPass pass) {
+    private static int quads(ChunkBuildOutput output,TerrainRenderPass pass,int stride) {
         var mesh=output.getMesh(pass);
-        return mesh==null ? 0 : mesh.getVertexData().getLength()/QUAD_BYTES;
+        return mesh==null ? 0 : mesh.getVertexData().getLength()/(4*stride);
     }
 
     void upload(ChunkBuildOutput output) {
         var s=output.section;
         var key=new Section(s.getChunkX(),s.getChunkY(),s.getChunkZ());
-        if (!(ChunkMeshFormats.getCurrent() instanceof CompactChunkVertex)
+        var format=ChunkMeshFormats.getCurrent();
+        if (!(format instanceof CompactChunkVertex || format instanceof QuadVertex)
                 || CompactChunkVertex.STRIDE != Integer.BYTES * VERTEX_WORDS) {
             // Withdraw stale geometry rather than interpreting an unknown layout.
             replace(key,null);
             return;
         }
-        int solid=quads(output,SOLID),cutout=quads(output,CUTOUT),translucent=quads(output,TRANSLUCENT);
+        int stride=format.getVertexFormat().getVertexSize();
+        int solid=quads(output,SOLID,stride),cutout=quads(output,CUTOUT,stride),translucent=quads(output,TRANSLUCENT,stride);
         int count=Math.addExact(solid,Math.addExact(cutout,translucent));
         int[] vertices=new int[Math.multiplyExact(count,QUAD_WORDS)];
         int at=0;
@@ -78,9 +80,17 @@ public final class TerrainGeometry {
             var mesh=output.getMesh(pass);
             if (mesh==null) continue;
             var src=mesh.getVertexData().getDirectBuffer().asIntBuffer();
-            int n=src.remaining();
-            src.get(vertices,at,n);
-            at+=n;
+            // The graph exports compact vertices regardless of optional raster attributes.
+            if (stride==CompactChunkVertex.STRIDE) {
+                int n=src.remaining();
+                src.get(vertices,at,n);
+                at+=n;
+            } else {
+                for (int offset=0;offset<src.limit();offset+=stride/Integer.BYTES) {
+                    src.get(offset,vertices,at,VERTEX_WORDS);
+                    at+=VERTEX_WORDS;
+                }
+            }
         }
         replace(key,new Mesh(solid,cutout,translucent,vertices));
     }

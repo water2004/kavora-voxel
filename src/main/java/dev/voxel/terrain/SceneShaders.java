@@ -35,7 +35,10 @@ public final class SceneShaders {
     private static final String PARAMETERS="SceneParameters";
     private static final BindGroupLayout LAYOUT=BindGroupLayout.builder()
             .withUniform(PARAMETERS,UniformType.UNIFORM_BUFFER).build();
+    private static boolean usesParameters;
     private static GpuBufferSlice parameters;
+
+    public static void endFrame() { parameters=null; }
 
     /** One slice shared by the original draws and all of their replays. */
     public static void upload(ByteBuffer data) {
@@ -49,11 +52,12 @@ public final class SceneShaders {
     }
 
     static RenderPipeline build(RenderPipeline.Builder builder) {
-        if (parameters!=null) builder.withBindGroupLayout(LAYOUT);
+        if (usesParameters) builder.withBindGroupLayout(LAYOUT);
         return builder.build();
     }
 
-    public static void install(SceneSpec spec) {
+    public static void install(SceneSpec spec,boolean hasParameters) {
+        usesParameters=hasParameters;
         targets=new SceneTargets(spec);
         Surface.install(spec.tags);
         for (var stage:SceneSpec.Stage.values()) {
@@ -86,7 +90,8 @@ public final class SceneShaders {
         }
         entries.clear();
         programs.clear();
-        parameters=null;
+        usesParameters=false;
+        endFrame();
         if (targets!=null) targets.close();
         targets=null;
         Surface.install(null);

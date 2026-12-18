@@ -111,7 +111,8 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         contract = enabled ? pack.host() : HostSpec.VANILLA;
         state = enabled ? State.EXTRACTING : State.IDLE;
         if (!enabled || tickLevel!=Minecraft.getInstance().level) tickLevel=null;
-        meshes.update(Minecraft.getInstance().level, enabled && pack.terrainMaterials(), enabled ? pack.terrainGeometry() : null, replaced);
+        meshes.update(Minecraft.getInstance().level, enabled ? pack.terrainFields() : java.util.Set.of(),
+                enabled ? pack.terrainGeometry() : null, replaced);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
