@@ -88,11 +88,11 @@ public final class SodiumOptions implements ConfigEntryPoint {
         var mod = builder.registerOwnModOptions().setName("Kavora Voxel")
                 .setColorTheme(builder.createColorTheme().setBaseThemeRGB(0x75dfcf));
         var world = builder.createOptionGroup();
-        for (var option : new VideoOption[]{ENABLED,LAB_PBR,HORIZON,MODELS,MODEL_DETAIL,STREAM_US,TERRAIN_MIB,MODEL_MIB}) {
+        for (var option : new VideoOption[]{ENABLED,LAB_PBR,HORIZON,LOD_DISTANCE,MODELS,MODEL_DETAIL,STREAM_US,TERRAIN_MIB,MODEL_MIB}) {
             var b = control(builder,option);
             if (option==MODEL_MIB || option==MODEL_DETAIL) {
                 b.setEnabledProvider(s -> s.readBooleanOption(id(HORIZON)) && s.readBooleanOption(id(MODELS)),id(HORIZON),id(MODELS));
-            } else if (option==MODELS || option==STREAM_US || option==TERRAIN_MIB) {
+            } else if (option==LOD_DISTANCE || option==MODELS || option==STREAM_US || option==TERRAIN_MIB) {
                 b.setEnabledProvider(s -> s.readBooleanOption(id(HORIZON)),id(HORIZON));
             }
             world.addOption(b.setName(option.label()).setTooltip(option.hint()));

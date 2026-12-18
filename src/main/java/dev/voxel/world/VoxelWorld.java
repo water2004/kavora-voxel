@@ -198,7 +198,9 @@ public final class VoxelWorld {
         }
     }
 
-    public void chunkUnloaded(ChunkPos pos) {
+    public void chunkUnloaded(LevelChunk chunk) {
+        var pos=chunk.getPos();
+        if (distant!=null) distant.unload(chunk);
         if (region != null) region.chunk(pos.x(),pos.z(),false);
     }
 

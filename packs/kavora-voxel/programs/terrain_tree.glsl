@@ -80,7 +80,7 @@ TerrainHit traceTerrain(vec3 origin,vec3 d,float first,float last,int budget,boo
     vec2 a=(lo-origin.xz)*inv.xz,b=(hi-origin.xz)*inv.xz;
     vec2 enter=min(a,b),leave=max(a,b);
     float t=max(first,max(enter.x,enter.y));
-    last=min(last,min(leave.x,leave.y));
+    last=min(min(last,terrainExit(origin-eye,d)),min(leave.x,leave.y));
     vec3 face=vec3(0,1,0);
     for (int i=0;i<budget && t<last;i++) {
         // Reclassify on exact boundaries using the same multiply as exitT.

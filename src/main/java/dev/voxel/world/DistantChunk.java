@@ -1,10 +1,22 @@
 package dev.voxel.world;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import java.util.IdentityHashMap;
+import net.minecraft.world.level.block.Block;
+import static dev.voxel.world.TerrainSection.*;
+import net.minecraft.core.Registry;
+import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.world.level.EmptyBlockGetter;
 import java.io.*;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.zip.*;
-import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /** The disk, mesh and ray paths share exactly one snapshot, without atlas indices. */
 final class DistantChunk {
@@ -19,44 +31,85 @@ final class DistantChunk {
         weight=bytes;
     }
 
+    // Captured on the client thread. A null entry represents an air section.
+    record Source(LevelChunkSection[] sections, BitSet edits) {
+        static Source copy(LevelChunkSection[] live, BitSet edits) {
+            var sections=new LevelChunkSection[live.length];
+            for (int i=0;i<live.length;i++) if (!live[i].hasOnlyAir()) sections[i]=live[i].copy();
+            return new Source(sections,edits);
+        }
+    }
+
+    /** Worker-owned state. Never touches the client level, atlas or baked models. */
     static final class Capture {
-        private final DistantChunk previous;
-        private final BitSet edits;
+        private final int base;
         private final LinkedHashMap<String,Integer> dictionary=new LinkedHashMap<>();
         private final TerrainSection.Builder builder=new TerrainSection.Builder();
-        private TerrainSection[] sections;
-        private int cursor, cell;
+        private final Registry<Biome> biomes;
+        private final IdentityHashMap<BlockState, Integer> shapes = new IdentityHashMap<>();
+        private final Long2ObjectLinkedOpenHashMap<String> names = new Long2ObjectLinkedOpenHashMap<>();
 
-        Capture(DistantChunk previous, BitSet edits) {
-            this.previous=previous;
-            this.edits=edits;
+        Capture(int base,Registry<Biome> biomes) {
+            this.base=base;
+            this.biomes=biomes;
         }
 
-        // Resume at a horizontal slice boundary. The caller invalidates a
-        // partial capture if another packet modifies the same chunk.
-        DistantChunk advance(LevelChunk chunk,DistantModels models,long deadline) {
-            int base=chunk.getMinY()>>4;
-            if (sections==null) sections=new TerrainSection[chunk.getSections().length];
-            for (; cursor<sections.length; cursor++) {
-                if (previous!=null && !edits.get(cursor)) {
+        int flags(BlockState state) {
+            return shapes.computeIfAbsent(state, s -> classify(s) | (s.isSolidRender() ? OPAQUE : 0)
+                    | (s.is(Blocks.WATER) || s.is(Blocks.LAVA) ? FLUID : 0));
+        }
+
+        private static int classify(BlockState state) {
+            int kind = TerrainClass.kind(state);
+            if (kind == WATER || state.is(Blocks.LAVA)) {
+                return (kind == WATER ? WATER : EMISSIVE) << 4
+                        | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
+            }
+            if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return SOLID << 4 | 9;
+            if (state.getLightEmission() >= 8) return EMISSIVE << 4 | 9;
+            if (kind == TerrainClass.AIR) return 0;
+            if (state.is(Blocks.SNOW) || kind >= 8) kind = PARTIAL;
+            if (kind == TerrainClass.THIN) return 0;
+            int height = 9;
+            if (kind == PARTIAL && !state.getBlock().hasDynamicShape()) {
+                var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                if (!shape.isEmpty()) height = Math.clamp(Math.round(shape.max(Direction.Axis.Y) * 9), 1, 9);
+            }
+            return kind << 4 | height;
+        }
+
+        String surfaceName(BlockState state, Biome biome) {
+            long code = DistantStore.key(Block.getId(state), biomes.getId(biome));
+            String key = names.getAndMoveToLast(code);
+            if (key != null) return key;
+            key = BlockStateParser.serialize(state) + " " + biomes.getKey(biome);
+            if (names.size() >= 8192) names.removeFirst();
+            names.put(code, key);
+            return key;
+        }
+
+        DistantChunk build(Source column,DistantChunk previous) {
+            var sourceSections=column.sections();
+            var sections=new TerrainSection[sourceSections.length];
+            for (int cursor=0;cursor<sections.length;cursor++) {
+                if (previous!=null && column.edits()!=null && !column.edits().get(cursor)) {
                     sections[cursor]=previous.sections[cursor];
                     continue;
                 }
-                var source=chunk.getSection(cursor);
-                if (source.hasOnlyAir()) continue;
-                for (; cell<4096; cell++) {
-                    if ((cell&255)==0 && System.nanoTime()>=deadline) return null;
+                var source=sourceSections[cursor];
+                if (source==null || source.hasOnlyAir()) continue;
+                for (int cell=0; cell<4096; cell++) {
                     int x=cell&15, z=(cell>>4)&15, y=cell>>8;
                     var state=source.getBlockState(x,y,z);
                     if (state.isAir()) {
                         builder.cells[cell]=0;
                         continue;
                     }
-                    String name=models.surfaceName(state,x,(base+cursor)*16+y,z);
+                    String name=surfaceName(state,source.getNoiseBiome(x>>2,y>>2,z>>2).value());
                     Integer id=dictionary.get(name);
                     if (id==null) {
                         id=dictionary.size()+1;
-                        builder.flags[id]=models.flags(state);
+                        builder.flags[id]=flags(state);
                         dictionary.put(name,id);
                     }
                     builder.cells[cell]=id;
@@ -66,7 +119,6 @@ final class DistantChunk {
                     dictionary.forEach((name,i)->names[i]=name);
                     sections[cursor]=builder.build(names);
                 }
-                cell=0;
                 dictionary.clear();
             }
             return new DistantChunk(base,sections);

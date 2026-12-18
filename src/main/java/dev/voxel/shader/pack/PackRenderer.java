@@ -364,7 +364,7 @@ public final class PackRenderer implements PackAdapter {
         int surfaceInstances = 0;
         compute.beginDistantUpdate();
         if (horizon != null) {
-            horizon.update(world, block.getX(), block.getY(), block.getZ(), target.height, current);
+            horizon.update(world, block.getX(), block.getY(), block.getZ(), output.displaySize().width(), output.displaySize().height(), current);
             var surfaces = distant.surfaces();
             if (surfaces != null) {
                 surfaces.update(block.getX(),block.getY(),block.getZ(),target.height,terrainRadius,current);
@@ -432,9 +432,9 @@ public final class PackRenderer implements PackAdapter {
     private void closeDistant() {
         if (distant != null) {
             if (Boolean.getBoolean("voxel.profile")) {
-                LOG.info("Distant terrain captured {} restored {} pages {} pending {} dropped {} rejected {}",
-                    distant.captured(), distant.restored(), horizon.uploadedPages(), distant.pendingChunks(),
-                    distant.droppedChunks(), distant.rejectedRecords());
+                LOG.info("Distant terrain captured {} restored {} pages {} pending {} rejected {}",
+                    distant.captured(), distant.restored(), horizon.residency(), distant.pendingChunks(),
+                    distant.rejectedRecords());
             }
             distant.close();
             // A disconnect may precede device shutdown by several frames.

@@ -8,6 +8,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Path;
@@ -31,21 +33,18 @@ public final class DistantTerrain implements AutoCloseable {
     public static final int MIN_SURFACE_BYTES = SurfaceWindow.minimumBytes(1);
     static long sliceNanos() { return VideoSettings.current().get(VideoOption.STREAM_US)*1000L; }
     public static final boolean SURFACES = VideoSettings.startup().on(VideoOption.MODELS);
-    private static final BitSet ALL = new BitSet(256);
-    static { ALL.set(0, 256); }
-    private static final int MAX_PENDING = 8192;
     private final ClientLevel level;
     private final DistantArchive archive;
     private final SurfaceWindow surfaces;
-    private final LinkedHashMap<Long, BitSet> pending = new LinkedHashMap<>();
-    private final LinkedHashMap<Long, DistantChunk> recent = new LinkedHashMap<>(64, .75f, true);
+    private final LinkedHashMap<Long,BitSet> edits=new LinkedHashMap<>();
+    private final LinkedHashMap<Long,DistantChunk.Source> localOnly=new LinkedHashMap<>();
+    private final DistantChunk.Capture capture;
     private DistantModels models;
-    private DistantChunk.Capture scan;
     private DistantChunk coloring;
-    private long scanKey, colorKey;
+    private long colorKey;
     private boolean closed;
-    private int bootstrapX, bootstrapZ, diameter, cursor, recentBytes;
-    private long dropped, capturedCount, restoredCount;
+    private int bootstrapX, bootstrapZ, diameter, cursor;
+    private long restoredCount;
 
     public SurfaceWindow surfaces() { return surfaces; }
 
@@ -53,7 +52,8 @@ public final class DistantTerrain implements AutoCloseable {
         this.level = level;
         int sections=level.getSectionsCount();
         boolean detail=SURFACES && !islands && surfaceBytes>=SurfaceWindow.minimumBytes(sections);
-        archive = new DistantArchive(directoryFor(level),detail);
+        capture = new DistantChunk.Capture(level.getMinY()>>4,level.registryAccess().lookupOrThrow(Registries.BIOME));
+        archive = new DistantArchive(directoryFor(level),detail,capture);
         surfaces = detail ? new SurfaceWindow(archive,upload,surfaceBytes,sections) : null;
     }
 
@@ -74,39 +74,47 @@ public final class DistantTerrain implements AutoCloseable {
                 level.dimension().identifier().toString(), level.getMinY(), level.getHeight());
     }
 
+    private LevelChunk loaded(long k) {
+        return level.getChunkSource().getChunk(x(k),z(k),ChunkStatus.FULL,false);
+    }
+
     public void chunkLoaded(ChunkPos pos) {
-        enqueue(pos.pack(), -1);
+        if (closed) return;
+        long k=key(pos.x(),pos.z());
+        edits.remove(k);
+        var chunk=loaded(k);
+        if (chunk!=null) observe(k,chunk,null);
+    }
+
+    public void unload(LevelChunk chunk) {
+        var pos=chunk.getPos();
+        long k=key(pos.x(),pos.z());
+        var dirty=edits.remove(k);
+        if (!closed && dirty!=null) observe(k,chunk,dirty);
     }
 
     public void blockChanged(BlockPos pos) {
-        enqueue(key(pos.getX() >> 4, pos.getZ() >> 4), level.getSectionIndex(pos.getY()));
+        if (closed || level.isOutsideBuildHeight(pos)) return;
+        long k=key(pos.getX()>>4,pos.getZ()>>4);
+        edits.computeIfAbsent(k,unused->new BitSet()).set(level.getSectionIndex(pos.getY()));
     }
 
-    private void enqueue(long k, int section) {
-        if (closed) return;
-        boolean edit = section >= 0;
-        // Never combine partial sections from two packet revisions.
-        if (scan != null && k == scanKey) {
-            scan = null;
-            section = -1;
+    private void flushEdits() {
+        for (var e:edits.entrySet()) {
+            var chunk=loaded(e.getKey());
+            if (chunk!=null) observe(e.getKey(),chunk,e.getValue());
         }
-        if (coloring != null && k == colorKey) discardColor();
-        var bits = pending.get(k);
-        if (bits == ALL) {
-            if (edit) pending.putFirst(k, ALL);
-            return;
-        }
-        if (bits == null && pending.size() >= MAX_PENDING) {
-            pending.pollLastEntry();
-            dropped++;
-        }
-        if (section < 0) bits = ALL;
-        else {
-            if (bits == null) bits = new BitSet(256);
-            bits.set(section);
-        }
-        if (edit) pending.putFirst(k, bits);
-        else pending.put(k, bits);
+        edits.clear();
+    }
+
+    private void observe(long k,LevelChunk chunk,BitSet changed) {
+        if (coloring!=null && colorKey==k) discardColor();
+        // A surface read may have been queued before this revision. Retire
+        // it now, even if the new volume will be delivered via a disk read.
+        if (surfaces!=null) surfaces.invalidate(x(k),z(k));
+        var source=DistantChunk.Source.copy(chunk.getSections(),changed);
+        if (archive.failure()==null) archive.observe(k,source);
+        else localOnly.put(k,source);
     }
 
     /** For newly allocated GPU slots clear first, then request. Missing chunks yield no callback. */
@@ -118,8 +126,7 @@ public final class DistantTerrain implements AutoCloseable {
         archive.cancelRequests();
         discardColor();
     }
-    public int pendingChunks() { return pending.size() + (scan == null ? 0 : 1); }
-    public long droppedChunks() { return dropped; }
+    public int pendingChunks() { return edits.size()+localOnly.size()+archive.pending(); }
     public long rejectedRecords() { return archive.rejected(); }
     public Throwable failure() { return archive.failure(); }
 
@@ -127,7 +134,7 @@ public final class DistantTerrain implements AutoCloseable {
         return cursor >= diameter*diameter && pendingChunks() == 0 && coloring == null && !archive.reading()
                 && (surfaces == null || surfaces.ready());
     }
-    public long captured() { return capturedCount; }
+    public long captured() { return archive.captured(); }
     public long restored() { return restoredCount; }
 
     private void discardColor() {
@@ -148,7 +155,7 @@ public final class DistantTerrain implements AutoCloseable {
         return true;
     }
 
-    /** Soft 600 microsecond budget, including sink work. Check between section batches and new models. */
+    /** Share the streaming budget between live scans and archive restoration. */
     public void pump(VoxelWorld local, int cameraX, int cameraZ, Sink sink) {
         if (closed) return;
         long deadline = System.nanoTime() + sliceNanos();
@@ -166,61 +173,36 @@ public final class DistantTerrain implements AutoCloseable {
                 sink.reset();
             }
         }
-        var chunks = level.getChunkSource();
-        // One bounded bootstrap catches chunks delivered before the observer attached.
-        for (int n = 0; n < 64 && cursor < diameter * diameter && System.nanoTime() < deadline; n++, cursor++) {
-            int cx = bootstrapX + cursor % diameter, cz = bootstrapZ + cursor / diameter;
-            long k = key(cx, cz);
-            if (!pending.containsKey(k) && chunks.getChunk(cx, cz, ChunkStatus.FULL, false) != null) enqueue(k, -1);
+        flushEdits();
+        // The observer owns all subsequent packets. Bootstrap only the
+        // packets which arrived before the renderer was attached.
+        while (cursor<diameter*diameter && System.nanoTime()<deadline) {
+            long k=key(bootstrapX+cursor%diameter, bootstrapZ+cursor/diameter);
+            cursor++;
+            var chunk=loaded(k);
+            if (chunk!=null) observe(k,chunk,null);
         }
-        if (coloring != null && !publish(colorKey, coloring, sink, deadline)) return;
-        // Cull unloaded keys in larger batches after teleporting. No snapshot work for stale keys.
-        int probes = 0, captured = 0;
-        int liveLimit = pending.size() > 64 ? 16 : 4;
-        while (probes++ < 128 && (scan != null || !pending.isEmpty()) && archive.space()
-                && System.nanoTime() < deadline) {
-            long k = scan == null ? pending.firstEntry().getKey() : scanKey;
-            var chunk = chunks.getChunk(x(k), z(k), ChunkStatus.FULL, false);
-            if (chunk == null) {
-                if (scan == null) pending.pollFirstEntry();
-                scan = null;
-                continue;
+        if (coloring!=null && !publish(colorKey,coloring,sink,deadline)) return;
+        while (System.nanoTime()<deadline) {
+            var entry=archive.poll();
+            if (entry==null) {
+                var next=localOnly.pollFirstEntry();
+                if (next==null) return;
+                entry=new DistantArchive.Published(next.getKey(),capture.build(next.getValue(),null),true);
             }
-            if (scan == null) {
-                var changes = pending.pollFirstEntry().getValue();
-                scanKey = k;
-                scan = new DistantChunk.Capture(changes == ALL ? null : recent.get(k), changes);
-            }
-            var current = models.capture(chunk, scan, deadline);
-            if (current == null) return;
-            scan = null;
-            var previous = recent.put(k, current);
-            recentBytes += current.weight - (previous == null ? 0 : previous.weight);
-            while (recentBytes > (32 << 20)) {
-                recentBytes -= recent.pollFirstEntry().getValue().weight;
-            }
-            archive.observed(k, current);
-            if (surfaces != null) surfaces.invalidate(x(k),z(k));
-            capturedCount++;
-            if (!publish(k, current, sink, deadline)) return;
-            if (++captured == liveLimit) break;
-        }
-        for (int n = 0; n < 128 && System.nanoTime() < deadline; n++) {
-            var entry = archive.poll();
-            if (entry == null) break;
-            restoredCount++;
-            if (!publish(entry.getKey(), entry.getValue(), sink, deadline)) return;
+            long k=entry.key();
+            if (!entry.observed()) restoredCount++;
+            if (!publish(k,entry.chunk(),sink,deadline)) return;
         }
     }
 
     /** Stop accepting requests and drain staged writes asynchronously. */
     @Override
     public void close() {
+        flushEdits();
         closed = true;
         archive.close();
-        pending.clear();
-        recent.clear();
-        scan = null;
+        localOnly.clear();
         coloring = null;
         models = null;
     }

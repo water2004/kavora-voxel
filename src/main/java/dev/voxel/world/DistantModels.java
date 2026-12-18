@@ -1,7 +1,6 @@
 package dev.voxel.world;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -19,20 +18,16 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSpecialEffects;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 
-import static dev.voxel.world.TerrainSection.*;
 
 /** One baked-model epoch. Stored block properties and biome names survive atlas repacks. */
 final class DistantModels {
@@ -41,63 +36,15 @@ final class DistantModels {
     }
     private static final Style MISSING = Style.constant(0x8410, 0);
     private final Registry<Biome> biomes;
-    private final IdentityHashMap<BlockState, Integer> shapes = new IdentityHashMap<>();
-    private final Long2ObjectLinkedOpenHashMap<String> names = new Long2ObjectLinkedOpenHashMap<>();
     private final LinkedHashMap<String, Style> styles = new LinkedHashMap<>(256, .75f, true);
     private final TintView view = new TintView();
     private int nextSection, nextStyle=1;
     private int[][] resolved=new int[0][];
     final BlockCatalog catalog;
-    private LevelChunk chunk;
 
     DistantModels(ClientLevel level, BlockCatalog catalog) {
         this.catalog = catalog;
         biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
-    }
-
-    DistantChunk capture(LevelChunk chunk, DistantChunk.Capture task, long deadline) {
-        this.chunk=chunk;
-        try {
-            return task.advance(chunk,this,deadline);
-        } finally {
-            this.chunk=null;
-        }
-    }
-
-    int flags(BlockState state) {
-        return shapes.computeIfAbsent(state, s -> classify(s) | (s.isSolidRender() ? OPAQUE : 0)
-                | (s.is(Blocks.WATER) || s.is(Blocks.LAVA) ? FLUID : 0));
-    }
-
-    private static int classify(BlockState state) {
-        int kind = TerrainClass.kind(state);
-        if (kind == WATER || state.is(Blocks.LAVA)) {
-            return (kind == WATER ? WATER : EMISSIVE) << 4
-                    | Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 9), 1, 9);
-        }
-        if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) return SOLID << 4 | 9;
-        if (state.getLightEmission() >= 8) return EMISSIVE << 4 | 9;
-        if (kind == TerrainClass.AIR) return 0;
-        if (state.is(Blocks.SNOW) || kind >= 8) kind = PARTIAL;
-        if (kind == TerrainClass.THIN) return 0;
-        int height = 9;
-        if (kind == PARTIAL && !state.getBlock().hasDynamicShape()) {
-            var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-            if (!shape.isEmpty()) height = Math.clamp(Math.round(shape.max(Direction.Axis.Y) * 9), 1, 9);
-        }
-        return kind << 4 | height;
-    }
-
-    String surfaceName(BlockState state, int x, int y, int z) {
-        // Sample the real 4x4x4 packet biome directly. ClientLevel's blend can probe unloaded neighbours.
-        Biome biome = chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).value();
-        long code = DistantStore.key(Block.getId(state), biomes.getId(biome));
-        String key = names.getAndMoveToLast(code);
-        if (key != null) return key;
-        key = BlockStateParser.serialize(state) + " " + biomes.getKey(biome);
-        if (names.size() >= 8192) names.removeFirst();
-        names.put(code, key);
-        return key;
     }
 
     void discard() { nextStyle=1; nextSection=0; }

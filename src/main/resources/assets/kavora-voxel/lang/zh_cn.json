@@ -44,6 +44,8 @@
   "kv.option.taa.tip": "同步控制相机抖动和历史重建，稳定远处的细线与高光。开启超分后由所选重建器接管。",
   "kv.option.lab_pbr": "LabPBR 材质",
   "kv.option.lab_pbr.tip": "加载资源包的法线、视差、粗糙度、金属度和自发光数据。",
+  "kv.option.lod_distance": "LOD 视距",
+  "kv.option.lod_distance.tip": "以区块为单位设置远景范围。只显示已经记录的地形，实际覆盖范围受显存预算影响。",
   "kv.option.horizon": "超远景地形",
   "kv.option.horizon.tip": "记录已访问的区块，在游戏视距外继续显示地形。",
   "kv.option.models": "远景模型",

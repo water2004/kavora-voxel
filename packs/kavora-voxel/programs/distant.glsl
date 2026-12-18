@@ -275,9 +275,9 @@ float coverageHaze(vec3 p,vec3 ray,float meters) {
 }
 
 float terrainFade(vec3 p, vec3 ray, float meters) {
-    float horizontal = length(ray.xz);
     float fade = coverageHaze(p,ray,meters);
-    return max(fade,smoothstep(1550.,1920.,meters*horizontal));
+    float edge = min(archiveRadius,16.*float(terrain.windowInfo.y)-128.);
+    return max(fade,smoothstep(max(.81*edge,min(terrainDistance,edge-1.)),edge,length(p.xz-eye.xz)));
 }
 
 // Account for each interface exactly once in the overlap between
@@ -333,7 +333,7 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
 vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
                        out float distanceToHit,out vec3 source) {
     Glazing glass;
-    TerrainHit far = traceTerrain(origin,d,start,1920.,192,false,0.,glass);
+    TerrainHit far = traceTerrain(origin,d,start,terrainExit(origin-eye,d),192,false,0.,glass);
     if (far.t>=0.) {
         source = vec3(.86,.06,.73);
         distanceToHit = far.t;

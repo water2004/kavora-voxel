@@ -5,26 +5,37 @@
 layout(std430,binding=KV_INPUT_TERRAIN_OCTREE) readonly buffer Distant {
     ivec4 ring;
     ivec4 known;
+    ivec4 windowInfo; // display radius (blocks), resident half-width (chunks)
     ivec4 sectors[256];
     ivec4 directory[65536];
     uint words[];
 } terrain;
 
 // Horizontal window radius in blocks. All returned heights are absolute.
-const float archiveRadius = 16. * 128.;
+#define archiveRadius float(terrain.windowInfo.x)
+// Exit from the camera-centred horizontal coverage circle. Origin is
+// relative to the eye, so secondary rays obey the same boundary.
+float terrainExit(vec3 relative,vec3 dir) {
+    float a=dot(dir.xz,dir.xz);
+    float b=dot(relative.xz,dir.xz);
+    float c=dot(relative.xz,relative.xz)-archiveRadius*archiveRadius;
+    if (a==0.) return c<=0. ? 1e30 : 0.;
+    float h=b*b-a*c;
+    return h<0. ? 0. : max(0.,(sqrt(h)-b)/a);
+}
 const int TERRAIN_WATER=3, TERRAIN_LEAVES=4, TERRAIN_GLASS=5;
 const int TERRAIN_PARTIAL=6, TERRAIN_EMISSIVE=7;
 bool terrainAvailable() { return terrain.ring.z!=0 && terrain.ring.w>-32768; }
 // Absolute block coordinates, right and upper bounds exclusive.
 ivec4 terrainBounds() {
-    return 16*ivec4(max(terrain.known.xy,terrain.ring.xy-128),min(terrain.known.zw,terrain.ring.xy+128));
+    return 16*ivec4(max(terrain.known.xy,terrain.ring.xy-terrain.windowInfo.y),min(terrain.known.zw,terrain.ring.xy+terrain.windowInfo.y));
 }
 int terrainCeiling() { return terrain.ring.w; }
 ivec2 terrainHeights(int page) { return ivec2(terrain.words[page+3],terrain.words[page+2]); }
 
 int terrainSlot(ivec2 chunk) { return (chunk.x&255)+((chunk.y&255)<<8); }
 int terrainPage(ivec2 chunk) {
-    if (terrain.ring.z==0 || any(greaterThanEqual(uvec2(chunk-terrain.ring.xy+128),uvec2(256)))) return -1;
+    if (terrain.ring.z==0 || any(greaterThanEqual(uvec2(chunk-terrain.ring.xy+terrain.windowInfo.y),uvec2(terrain.windowInfo.y*2)))) return -1;
     ivec4 tag=terrain.directory[terrainSlot(chunk)];
     return all(equal(tag.xyz,ivec3(chunk,terrain.ring.z))) ? tag.w : -1;
 }

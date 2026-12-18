@@ -9,6 +9,7 @@ public enum VideoOption {
     ENABLED(1,Unit.TOGGLE,false),
     LAB_PBR(1,Unit.TOGGLE,true),
     HORIZON(1,Unit.TOGGLE,true),
+    LOD_DISTANCE(Unit.MAX_RADIUS,1,Unit.MAX_RADIUS,1,Unit.CHUNKS,false),
     MODELS(1,Unit.TOGGLE,true),
     MODEL_DETAIL(100,25,400,5,Unit.PCT,false),
     STREAM_US(600,100,5000,50,Unit.US,false),
@@ -21,7 +22,8 @@ public enum VideoOption {
     TAA(1,Unit.TOGGLE,false);
 
     enum Unit {
-        TOGGLE, MODE, PCT, US, MEM;
+        TOGGLE, MODE, PCT, US, MEM, CHUNKS;
+        static final int MAX_RADIUS=dev.voxel.world.DistantWindow.DIAMETER/2;
         // World buffer offsets are signed ints. WorldLayout checks device limits.
         static final int BUFFER_MIB = Math.ceilDiv(Integer.MAX_VALUE,1 << 20);
     }
@@ -50,6 +52,7 @@ public enum VideoOption {
     Component hint() { return Component.translatable("kv.option."+key+".tip"); }
     Component format(int value) {
         return switch(unit) {
+            case CHUNKS -> Component.translatable("options.chunks",value);
             case PCT -> Component.literal(value+"%");
             case US -> Component.literal(BigDecimal.valueOf(value,3).stripTrailingZeros().toPlainString()+" ms");
             case MEM -> value==0 ? Component.translatable("kv.auto") : Component.literal(value+" MiB");

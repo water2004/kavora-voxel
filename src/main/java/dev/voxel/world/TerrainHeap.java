@@ -30,6 +30,21 @@ final class TerrainHeap {
         if (list.isEmpty()) length.remove(size);
     }
 
+    // Coarse pages usually live much longer than refinements. Grow them
+    // from the other end so retiring nearby details frees contiguous space.
+    // Both classes can use the entire heap.
+    int takeCover(int size) {
+        if (length.isEmpty() || length.lastKey()<size) return -1;
+        for (var span:address.descendingMap().entrySet()) {
+            int start=span.getKey(), n=span.getValue();
+            if (n<size) continue;
+            remove(start,n);
+            add(start,n-size);
+            return start+n-size;
+        }
+        throw new IllegalStateException("Inconsistent terrain heap");
+    }
+
     int take(int size) {
         var span=length.ceilingEntry(size);
         if (span==null) return -1;

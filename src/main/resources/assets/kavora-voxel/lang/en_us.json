@@ -44,6 +44,8 @@
   "kv.option.taa.tip": "Accumulate subpixel samples to stabilize fine silhouettes and highlights. Superseded by the selected upscaler.",
   "kv.option.lab_pbr": "LabPBR materials",
   "kv.option.lab_pbr.tip": "Read normal, height, roughness, metal and emission maps from resource packs.",
+  "kv.option.lod_distance": "LOD distance",
+  "kv.option.lod_distance.tip": "Horizontal range of recorded terrain in chunks. Coverage depends on the terrain memory budget.",
   "kv.option.horizon": "Distant terrain",
   "kv.option.horizon.tip": "Keep observed terrain visible beyond the game render distance.",
   "kv.option.models": "Distant models",

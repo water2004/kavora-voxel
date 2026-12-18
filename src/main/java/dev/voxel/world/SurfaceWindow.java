@@ -12,7 +12,7 @@ import static dev.voxel.world.DistantStore.*;
 /** Independent model residency per 16³ section. Only submitted sections mask voxel hits. */
 public final class SurfaceWindow {
     static final int GROUP=256, INSTANCE=12;
-    private int detail;
+    private int detail,lodRadius;
     private final int headerBytes, maskStride, instancesAt;
     final int bytes;
     private static final int UNKNOWN=0, ABSENT=1, READY=2;
@@ -183,6 +183,7 @@ public final class SurfaceWindow {
         for (var s:pages) {
             if (s==null) continue;
             float dx=s.x*16+8-x, dz=s.z*16+8-z;
+            if (dx*dx+dz*dz>(lodRadius+12f)*(lodRadius+12f)) continue;
             for (var p:s.slices) {
                 if (p==null || p.state==ABSENT) continue;
                 float dy=(s.minSection+p.layer)*16+8-y;
@@ -309,9 +310,11 @@ public final class SurfaceWindow {
     private void select(int x, int y, int z, int height, int radius, Matrix4fc vp) {
         // Static cameras (including temporal jitter) can reuse both the
         // selection and the draw list. Guard planes absorb subpixel motion.
-        if (!dirty && !changed && !waiting && x==lastX && y==lastY && z==lastZ
+        int reach=VideoSettings.current().get(VideoOption.LOD_DISTANCE)*16;
+        if (!dirty && !changed && !waiting && reach==lodRadius && x==lastX && y==lastY && z==lastZ
                 && lastHeight==height && lastRadius==radius && detail==VideoSettings.current().get(VideoOption.MODEL_DETAIL)
                 && rankedView.equals(vp,.004f)) return;
+        lodRadius=reach;
         detail=VideoSettings.current().get(VideoOption.MODEL_DETAIL);
         dirty = false;
         rankedView.set(vp);
@@ -332,7 +335,9 @@ public final class SurfaceWindow {
             if (p.state!=READY) {
                 waiting=true;
                 if (!s.requested && room) {
-                    room=archive.requestSurface(key(s.x,s.z));
+                    long k=key(s.x,s.z);
+                    if (archive.modifying(k)) continue;
+                    room=archive.requestSurface(k);
                     s.requested=room;
                 }
                 continue;

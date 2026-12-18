@@ -18,21 +18,28 @@ final class DistantArchive implements AutoCloseable {
             new ArrayBlockingQueue<>(2), Thread.ofPlatform().daemon().name("Voxel distant cache").factory());
 
     private final LinkedHashMap<Long, BitSet> requests = new LinkedHashMap<>();
-    private final LinkedHashMap<Long, DistantChunk> writes = new LinkedHashMap<>();
+    private final LinkedHashMap<Long, DistantChunk.Source> observations = new LinkedHashMap<>();
+    private final LinkedHashMap<Long, DistantChunk> live = new LinkedHashMap<>();
+    private final DistantChunk.Capture capture;
+    private long building = Long.MIN_VALUE;
+    private long built;
+    private int liveBytes;
+    private boolean preferLive=true;
     private final LinkedHashSet<Long> detailRequests = new LinkedHashSet<>();
     private final LinkedHashMap<Long, SurfaceRecord> details = new LinkedHashMap<>();
     private final boolean surfaces;
     private long detailRead = Long.MIN_VALUE;
     private int detailBytes;
     private final LinkedHashMap<Long, DistantChunk> ready = new LinkedHashMap<>();
-    private int readyBytes, writeBytes;
+    private int readyBytes;
     private long active = Long.MIN_VALUE;
     private boolean closing;
     private volatile Throwable failure;
     private volatile long rejected;
     final CompletableFuture<Void> closed = new CompletableFuture<>();
 
-    DistantArchive(Path directory, boolean surfaces) {
+    DistantArchive(Path directory, boolean surfaces, DistantChunk.Capture capture) {
+        this.capture = capture;
         this.surfaces = surfaces;
         if (directory == null) {
             fail(new IllegalStateException("No world identity, rendering observed terrain without an archive"));
@@ -51,7 +58,7 @@ final class DistantArchive implements AutoCloseable {
     synchronized boolean request(int x, int z, boolean all) {
         if (closing || failure != null) return false;
         long k = key(x, z);
-        if (!all && (ready.containsKey(k) || active == k)) return true;
+        if (!all && (ready.containsKey(k) || active == k || incoming(k))) return true;
         long region = all ? k : region(k);
         var bits = requests.get(region);
         if (bits == null) {
@@ -59,9 +66,16 @@ final class DistantArchive implements AutoCloseable {
             requests.put(region, bits = new BitSet(256));
         }
         if (all) bits.set(0, 256);
-        else bits.set(slot(k));
+        else {
+            bits.set(slot(k));
+            requests.putFirst(region,bits);
+        }
         notify();
         return true;
+    }
+
+    synchronized boolean modifying(long k) {
+        return building==k || observations.containsKey(k);
     }
 
     synchronized boolean requestSurface(long k) {
@@ -81,16 +95,28 @@ final class DistantArchive implements AutoCloseable {
     }
 
     synchronized boolean reading() {
-        return !requests.isEmpty() || active != Long.MIN_VALUE || !ready.isEmpty()
+        return pending()!=0 || !requests.isEmpty() || active != Long.MIN_VALUE || !ready.isEmpty()
                 || !detailRequests.isEmpty() || detailRead != Long.MIN_VALUE || !details.isEmpty();
     }
 
-    synchronized boolean space() {
-        return failure != null || (writes.size() < 256 && writeBytes < HIGH_WATER);
+    synchronized int pending() { return observations.size() + live.size() + (building==Long.MIN_VALUE ? 0 : 1); }
+    synchronized long captured() { return built; }
+
+    private boolean incoming(long k) {
+        return modifying(k) || live.containsKey(k);
     }
 
-    synchronized void observed(long k, DistantChunk chunk) {
+    // Supersede a snapshot only after the replacement has been copied. A
+    // pending edit must include earlier edits which haven't reached storage.
+    synchronized void observe(long k, DistantChunk.Source source) {
         if (closing || failure != null) return;
+        var before=observations.put(k,source);
+        if (before!=null && source.edits()!=null) {
+            if (before.edits()==null) observations.put(k,new DistantChunk.Source(source.sections(),null));
+            else source.edits().or(before.edits());
+        }
+        var superseded=live.remove(k);
+        if (superseded!=null) liveBytes-=superseded.weight;
         // A newer observation supersedes both queued and in-flight reads.
         if (active == k) active = Long.MIN_VALUE;
         BitSet pending = requests.get(region(k));
@@ -104,18 +130,26 @@ final class DistantArchive implements AutoCloseable {
         detailRequests.remove(k);
         var old = details.remove(k);
         if (old != null) detailBytes -= old.weight();
-        var previous = writes.put(k, chunk);
-        writeBytes += chunk.weight - (previous == null ? 0 : previous.weight);
         notify();
     }
 
-    synchronized Map.Entry<Long, DistantChunk> poll() {
+    record Published(long key,DistantChunk chunk,boolean observed) {}
+
+    synchronized Published poll() {
+        if (!live.isEmpty() && (preferLive || ready.isEmpty())) {
+            var entry=live.pollFirstEntry();
+            liveBytes-=entry.getValue().weight;
+            preferLive=false;
+            notify();
+            return new Published(entry.getKey(),entry.getValue(),true);
+        }
         var e = ready.pollFirstEntry();
         if (e != null) {
             readyBytes -= e.getValue().weight;
             notify();
         }
-        return e;
+        preferLive=true;
+        return e==null ? null : new Published(e.getKey(),e.getValue(),false);
     }
 
     synchronized void cancelRequests() {
@@ -128,6 +162,8 @@ final class DistantArchive implements AutoCloseable {
     @Override
     public synchronized void close() {
         closing = true;
+        live.clear();
+        liveBytes=0;
         cancelRequests();
         cancelSurfaces();
         notify();
@@ -151,22 +187,21 @@ final class DistantArchive implements AutoCloseable {
                     rejected = store.rejected;
                     flushAt = System.nanoTime() + 40_000_000L;
                 }
-                Map.Entry<Long, DistantChunk> write = null;
+                Map.Entry<Long, DistantChunk.Source> write = null;
                 boolean detail = false;
                 long read = Long.MIN_VALUE;
                 DistantChunk snapshot = null;
                 synchronized (this) {
                     boolean room = !requests.isEmpty() && ready.size() < 256 && readyBytes < HIGH_WATER;
                     boolean focus = !detailRequests.isEmpty() && detailBytes < HIGH_WATER;
-                    if (!writes.isEmpty() && ((!room && !focus) || consecutiveWrites < 8)) {
-                        write = writes.pollFirstEntry();
-                        writeBytes -= write.getValue().weight;
+                    if (!observations.isEmpty() && ((!room && !focus) || consecutiveWrites < 8)) {
+                        write = observations.pollFirstEntry();
+                        building=write.getKey();
                         consecutiveWrites++;
                     } else if (focus && (preferDetail || !room)) {
                         detail = true;
                         preferDetail = false;
                         detailRead = read = detailRequests.removeFirst();
-                        snapshot = writes.get(read);
                         consecutiveWrites = 0;
                     } else if (room) {
                         preferDetail = true;
@@ -175,8 +210,9 @@ final class DistantArchive implements AutoCloseable {
                         int slot = bits.nextSetBit(0);
                         bits.clear(slot);
                         if (bits.isEmpty()) requests.pollFirstEntry();
-                        active = read = chunk(entry.getKey(), slot);
-                        snapshot = writes.get(read);
+                        read = chunk(entry.getKey(), slot);
+                        if (incoming(read)) continue;
+                        active=read;
                         consecutiveWrites = 0;
                     } else if (closing) {
                         break;
@@ -186,9 +222,25 @@ final class DistantArchive implements AutoCloseable {
                     }
                 }
                 if (write != null) {
-                    store.put(write.getKey(),write.getValue());
+                    long k=write.getKey();
+                    var source=write.getValue();
+                    var previous=source.edits()==null ? null : store.get(k);
+                    var chunk=capture.build(source,previous);
+                    store.put(k,chunk);
+                    synchronized (this) {
+                        building=Long.MIN_VALUE;
+                        built++;
+                        if (!closing && !observations.containsKey(k)) {
+                            // Keep the render backlog in bytes. Overflow is a
+                            // cheap key queued for re-read, never a lost observation.
+                            if (liveBytes<HIGH_WATER) {
+                                live.put(k,chunk);
+                                liveBytes+=chunk.weight;
+                            } else request(x(k),z(k),false);
+                        }
+                    }
                 } else if (detail) {
-                    if (snapshot == null) snapshot = store.get(read);
+                    snapshot = store.get(read);
                     var surface = snapshot==null ? SurfaceRecord.EMPTY : SurfaceRecord.extract(snapshot);
                     synchronized (this) {
                         if (detailRead == read) {
@@ -198,7 +250,7 @@ final class DistantArchive implements AutoCloseable {
                         detailRead = Long.MIN_VALUE;
                     }
                 } else {
-                    if (snapshot == null) snapshot = store.get(read);
+                    snapshot = store.get(read);
                     synchronized (this) {
                         if (active == read && snapshot != null && !ready.containsKey(read)) {
                             ready.put(read, snapshot);
@@ -221,8 +273,8 @@ final class DistantArchive implements AutoCloseable {
         synchronized (this) {
             cancelRequests();
             cancelSurfaces();
-            writes.clear();
-            writeBytes = 0;
+            observations.clear();
+            building=Long.MIN_VALUE;
         }
         closed.completeExceptionally(cause);
     }

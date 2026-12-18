@@ -43,7 +43,7 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
 
     @Inject(method = "unload", at = @At("HEAD"))
     private void voxel$unloaded(LevelChunk chunk, CallbackInfo ci) {
-        if (voxel$observer != null) voxel$observer.chunkUnloaded(chunk.getPos());
+        if (voxel$observer != null) voxel$observer.chunkUnloaded(chunk);
     }
 
     @Inject(method = "onChunkLoaded", at = @At("HEAD"))
