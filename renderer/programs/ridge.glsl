@@ -6,10 +6,6 @@
 // blocker defining the shadow at the lit X edge of each 1, 2 or 4 m cell.
 layout(binding=47,r32f) uniform image2D ridgeImage;
 
-ivec2 marginAt(ivec2 c) {
-    return ivec2(c.x+256*(c.y&3),3072+(c.y>>2));
-}
-
 float blockerTop(uvec3 data) {
     int material = columnKind(data);
     if (material<=1) return -32768.;

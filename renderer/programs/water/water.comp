@@ -343,8 +343,8 @@ void main() {
             // Subtract the foreground in-scatter from the transmitted
             // path before applying the pane. Add it once on the eye side.
             vec3 front = immersed ? exp(-WATER_EXTINCTION*dist)*pane.radiance :
-                mist.a*(airPerspective(pane.radiance,ray,dist)
-                        -pane.transmittance*airPerspective(vec3(0.),ray,dist));
+                mist.a*(aerialTerrain(pane.radiance,ray,dist,worldPosition.y,false)
+                        -pane.transmittance*aerialTerrain(vec3(0.),ray,dist,worldPosition.y,false));
             paneLight = mist.rgb*(1.-pane.transmittance)+front;
             water = pane.water>0.;
             openSky = !water && opaqueZ<=0. && opaque.a<0.;
@@ -383,12 +383,8 @@ void main() {
         return;
     }
 
-    float horizontal = length(pos.xz);
-    float edge = smoothstep(terrestrial ? .64 : .81,.96,horizontal/max(48.,terrainDistance));
-    if (!immersed && !openSky && !(throughPane && !water && opaqueZ<=0.)) {
-        float fade = edge>0. ? edge*coverageHaze(eye+pos,ray,dist) : 0.;
-        hdr = aerialTerrain(hdr,ray,dist,worldPosition.y,fade);
-    }
+    if (!immersed && !openSky && !(throughPane && !water && opaqueZ<=0.))
+        hdr = aerialTerrain(hdr,ray,dist,worldPosition.y,false);
     vec3 tr = immersed ? exp(-WATER_EXTINCTION*dist) : vec3(mist.a);
     vec3 transmitted = (hdr*tr+mist.rgb)*transmissionToEye;
     // Captured terrain always writes a nonzero material. Untagged features

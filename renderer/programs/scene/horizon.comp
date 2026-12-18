@@ -152,8 +152,7 @@ void main() {
             vec3 reflection = terrainReflection(p+.12*hit.n,normalize(d),.1,1.,sigma,reach,label);
             surface = mix(surface,reflection,waterFresnel(saturate(dot(n,-ray))));
         }
-        float fade = terrainFade(p,ray,hit.t);
-        vec3 lit = aerialTerrain(surface,ray,hit.t,worldPosition.y,fade);
+        vec3 lit = aerialTerrain(surface,ray,hit.t,worldPosition.y,false);
         // Overworld terrain ends below the lowest deck. A ray reaching it
         // from above crosses the whole intervening volume. A ray starting
         // below cannot touch either deck before the terrain endpoint.
@@ -175,7 +174,7 @@ void main() {
         }
     } else result = skySample(uv,ray);
     if (debugView!=8 && glass.t>=0.) {
-        result.rgb=glaze(glass,eye,ray,result.rgb);
+        result.rgb=glaze(glass,eye,ray,result.rgb,false);
         if (result.a<0.) result.a=5.+glass.t;
     }
     imageStore(opaqueLightImage,pixel,result);

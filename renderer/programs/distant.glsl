@@ -217,67 +217,44 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     return lit;
 }
 
-// Continue the low-altitude part of the 124 m froxel integration over
-// long distances. Integrate a falling density profile along a linear ray.
-// A coverage fade represents extra aerial extinction. Even at zero
-// visibility it cannot expose the sky, a disc or a cloud behind the hit.
-vec3 aerialTerrain(vec3 Lout,vec3 ray,float meters,float fromHeight,float fade) {
+// Integrate exp(-max(height,0)/scale) along a straight segment. Split
+// at sea level before integrating so a descending path through a valley
+// does not extrapolate an exponential profile underground.
+float hazeColumn(float start,float finish,float distance) {
+    float low=min(start,finish)-64., high=max(start,finish)-64.;
+    float fraction=clamp(-low/max(.0001,high-low),0.,1.);
+    float dh=(max(0.,high)-max(0.,low))/132.;
+    float mean=dh<.01 ? 1.-.5*dh : (1.-exp(-dh))/dh;
+    return distance*mix(exp(-max(0.,low)/132.)*mean,1.,fraction);
+}
+
+// The camera already integrates the first shells in fog.glsl. A reflected
+// segment starts at its own interface and has no such prefix. Loading or
+// evicting an adjacent chunk must never change optical depth.
+vec3 aerialTerrain(vec3 Lout,vec3 ray,float meters,float fromHeight,bool reflected) {
 #ifndef SKY_BACKGROUND
-    if (inEnd && meters>508.) {
-        float h = fromHeight+.5*(meters+508.)*ray.y;
+    if (inEnd) {
+        float prefix=reflected ? 0. : 508.;
+        if (meters<=prefix) return Lout;
+        float h = fromHeight+.5*(meters+prefix)*ray.y;
         float density = .00034+.00082*exp(-.020*abs(h-53.));
-        float tau = (meters-508.)*density;
+        float tau = (meters-prefix)*density;
         vec3 sky = max(vec3(0.),airDiffuse()+.45*(endGradient()*ray));
         float mu = min(1.,dot(ray,solar));
         vec3 beam = directLight()*vec3(.47,.45,.84)*(.17*pow(1.2025-.9*mu,-1.5)
                   +.014*pow(1.6561-1.62*mu,-1.5));
-        Lout = mix(.91*(sky+beam),Lout,exp(-tau));
+        return mix(.91*(sky+beam),Lout,exp(-tau));
     }
 #endif
-    if (!terrestrial) return fade>0. ? mix(Lout,environment(ray).rgb,fade) : Lout;
+    if (!terrestrial) return Lout;
     vec3 a = airPerspective(Lout,ray,meters);
-    if (meters<=124. && fade<=0.) return a;
-    float d = max(0.,meters-124.);
-    float h0 = max(0.,fromHeight+124.*ray.y-64.);
-    float h1 = max(0.,fromHeight+meters*ray.y-64.);
-    float dh = abs(h0-h1)/132.;
-    float mass = d*exp(-min(h0,h1)/132.)*(dh<.01 ? 1.-dh*.5 : (1.-exp(-dh))/dh);
+    float prefix=reflected ? 0. : 124.;
+    if (meters<=prefix || mistScale.x<=0.) return a;
+    float mass=hazeColumn(fromHeight+prefix*ray.y,fromHeight+meters*ray.y,meters-prefix);
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
     float transmission = exp(-mistScale.x*mass*(.00072+.0035*weather+.00065*dawn));
     vec3 source = skyAir(ray,solar,weather);
-    return mix(source,a,transmission*(1.-fade));
-}
-
-// The coverage distance is measured in chunks. Use the same world-space
-// boundary for the raster cutoff, distant surfaces and reflected rays.
-float knownBeyond(vec2 localXZ,vec2 dir) {
-    if (terrain.ring.z==0) return 0.;
-    vec2 q = (localXZ+dir*4.+vec2(viewOrigin.xz-terrain.ring.xy*16))/16.+127.5;
-    if (any(greaterThan(abs(q-127.5),vec2(127.5)))) return 0.;
-    ivec2 c = min(ivec2(q),ivec2(254));
-    vec2 f = q-vec2(c);
-    vec4 v = vec4(imageLoad(ridgeImage,marginAt(c)).r,
-                  imageLoad(ridgeImage,marginAt(c+ivec2(1,0))).r,
-                  imageLoad(ridgeImage,marginAt(c+ivec2(0,1))).r,
-                  imageLoad(ridgeImage,marginAt(c+ivec2(1,1))).r);
-    float margin = mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);
-    return smoothstep(.5,3.85,margin);
-}
-
-// Hide the floor cut at the edge of the observed world over one vertical
-// section. An upward ray terminating on a tree or ridge is still occluded
-// even when there is no data on the far side of that surface.
-float coverageHaze(vec3 p,vec3 ray,float meters) {
-    float floorWeight = terrestrial ? smoothstep(0.,16.,-ray.y*meters) : 1.;
-    if (floorWeight<=0.) return 0.;
-    vec2 heading = ray.xz/max(length(ray.xz),.0001);
-    return floorWeight*(1.-knownBeyond(p.xz,heading));
-}
-
-float terrainFade(vec3 p, vec3 ray, float meters) {
-    float fade = coverageHaze(p,ray,meters);
-    float edge = min(archiveRadius,16.*float(terrain.windowInfo.y)-128.);
-    return max(fade,smoothstep(max(.81*edge,min(terrainDistance,edge-1.)),edge,length(p.xz-eye.xz)));
+    return mix(source,a,transmission);
 }
 
 // Account for each interface exactly once in the overlap between
@@ -299,7 +276,7 @@ vec3 paneFresnel(vec3 f0,float mu,float metal) {
 
 // The background includes aerial perspective. Leave in-scatter between
 // the eye and the first interface outside the transmission operator.
-vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
+vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background,bool reflected) {
     if (glass.t<0.) return background;
     vec3 p=origin+glass.t*ray, n=glass.n;
     float mu=saturate(-dot(n,ray));
@@ -323,8 +300,8 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background) {
     vec3 edge=paint*airDiffuse();
     vec3 front=(f*spec+.31*frame*edge*dielectric)*lab.ao+labEmission(lab,paint);
     float h=origin.y+float(viewOrigin.y);
-    vec3 lit=aerialTerrain(front,ray,glass.t,h,0.)
-        +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h,0.));
+    vec3 lit=aerialTerrain(front,ray,glass.t,h,reflected)
+        +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h,reflected));
     return mix(max(vec3(0.),lit),background,terrainFade(p,ray,glass.t));
 }
 
@@ -344,14 +321,13 @@ vec3 terrainReflection(vec3 origin,vec3 d,float start,float open,float sigma,
             float f = waterFresnel(saturate(dot(far.n,-d)));
             surface = mix(surface,reflectedSky(reflect(d,far.n),.022+.022*weather),f);
         }
-        float fade = terrainFade(p,d,far.t);
-        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(viewOrigin.y),fade);
-        return glaze(glass,origin,d,radiance);
+        vec3 radiance = aerialTerrain(surface,d,far.t,origin.y+float(viewOrigin.y),true);
+        return glaze(glass,origin,d,radiance,true);
     }
     source = vec3(.08,.22,.95);
     distanceToHit = -1.;
     // Negative width requests incident sky without the separately
     // integrated solar or lunar lobe on an opaque surface.
     vec3 sky=sigma<0. ? environment(d).rgb : reflectedSky(d,sigma);
-    return glaze(glass,origin,d,sky*open);
+    return glaze(glass,origin,d,sky*open,true);
 }

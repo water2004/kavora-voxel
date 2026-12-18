@@ -25,7 +25,6 @@
   {"name": "map_compose", "when": "matrix&&stride", "defines": ["CLOUD_PREDICTION", "CLOUD_MAP"], "workspace": "sky", "requires": ["compute.matrixBatch"], "program": {"stages": {"compute": "sky/environment.comp"}}, "work": ["64", "20/stride"]},
   {"name": "environment", "when": "!matrix&&stride", "program": {"stages": {"compute": "sky/environment.comp"}}, "work": ["64", "20/stride"]},
   {"name": "starlight", "when": "end&&stride", "program": {"stages": {"compute": "sky/starlight.comp"}}, "work": ["1", "1"]},
-  {"name": "bounds", "when": "!nether&&horizon&&(fresh||distantDirty)", "program": {"stages": {"compute": "scene/bounds.comp"}}, "work": ["32", "32"]},
   {"name": "ridge", "when": "!nether&&horizon&&(fresh||distantDirty||(lightAngle<0)!=(ridgeAngle<0)||abs(lightAngle-ridgeAngle)>=.00016)", "program": {"stages": {"compute": "shadow/ridge.comp"}}, "work": ["128", "24"]},
   {"name": "thermal", "when": "nether&&(fresh||regionChanges||regionMoved)", "program": {"stages": {"compute": "lighting/thermal.comp"}}, "work": ["5", "2", "40"]},
   {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration", "triangles": {"ranges": [{"layer": "solid", "mode": "opaque"}, {"layer": "cutout", "mode": "candidate"}, {"layer": "translucent", "tags": [4, 5, 6], "mode": "candidate"}], "payload": "candidates", "attributes": ["uv"]}},
