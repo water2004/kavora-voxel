@@ -8,15 +8,11 @@
 #endif
 
 
-vec3 unpackTerrain(uint color) {
-    return vec3((color>>11)&31u,(color>>5)&63u,color&31u) / vec3(31.,63.,31.);
-}
-
 bool columnWater(TerrainHit hit) { return columnKind(hit.data)==3; }
 
 vec3 terrainAlbedo(TerrainHit hit,vec3 p,vec3 ray,out Lab lab) {
     lab=unpainted(hit.n);
-    vec3 base=unpackTerrain(hit.data.y);
+    vec3 base=terrainColor(hit.data.y);
     uint id=hit.materials;
     if (id==0u) return base*base;
     // Tint was measured on the upward-facing sprite. Preserve it for
@@ -80,7 +76,7 @@ vec3 distantLights(vec3 p,vec3 n) {
             }
             uint paint=terrain.words[at+1];
             float w=(1.-r2/64.)*inv;
-            vec3 flux=terrainEmitter(paint>>16,unpackTerrain(paint))*modelPower(paint>>16);
+            vec3 flux=terrainEmitter(paint>>16,terrainColor(paint))*modelPower(paint>>16);
             sum+=(w*w*min(float(side),2.25/inv))*cosine*flux;
         }
     }
@@ -124,7 +120,7 @@ vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path)
     vec3 bent = refractedSun(L);
     vec3 incident = ambient*exp(-WATER_EXTINCTION*(depth*1.24));
     incident += sun*bent.y*waterBeamThrough(L,bent,depth/bent.y);
-    vec3 bottom = unpackTerrain(data.y>>16);
+    vec3 bottom = terrainColor(data.y>>16);
     return bottom*bottom*incident*exp(-WATER_EXTINCTION*path)
         + waterScatter(dir,path,ambient,vec3(0.),sun,L);
 }

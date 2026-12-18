@@ -62,7 +62,7 @@ vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,out float travel) {
     vec3 bent = refractedSun(light);
     vec3 incident = .92*airDiffuse()*exp(-WATER_EXTINCTION*(1.24*depth));
     incident += sun*bent.y*waterBeamThrough(light,bent,depth/bent.y);
-    vec3 base = unpackTerrain(data.y>>16);
+    vec3 base = terrainColor(data.y>>16);
     return base*base*incident;
 }
 
