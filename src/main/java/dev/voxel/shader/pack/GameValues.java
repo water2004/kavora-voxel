@@ -1,5 +1,6 @@
 package dev.voxel.shader.pack;
 
+import dev.voxel.mixin.ClientLevelAccess;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.PackSpec;
 import dev.voxel.world.BiomeCatalog;
@@ -15,12 +16,15 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
+import org.joml.Vector3fc;
+import org.joml.Vector4fc;
 
 /** Named host facts, evaluated only for aliases requested by the pack.
  * Pack expressions own smoothing, transitions and derived quantities. */
 final class GameValues {
     private record Query(String alias,ToDoubleBiFunction<GameRenderer,ClientLevel> read) {}
     private final Query[] queries;
+    private Vector3fc skyColor;
 
     GameValues(Map<String,String> names,PackSpec.BiomeRule[] rules) {
         var biomes=new BiomeCatalog(rules);
@@ -28,7 +32,21 @@ final class GameValues {
     }
 
     void sample(GraphPlan plan,GameRenderer renderer,ClientLevel level) {
+        skyColor=null;
         for (var query:queries) plan.vars.set(query.alias,query.read.applyAsDouble(renderer,level));
+    }
+
+    // Sky extraction may be skipped (e.g. underwater). Read the same interpolated
+    // attribute as SkyRenderer once for all requested channels of this frame.
+    private Vector3fc skyColor(GameRenderer renderer) {
+        if (skyColor==null) skyColor=renderer.mainCamera().attributeProbe().getValue(
+                EnvironmentAttributes.SKY_COLOR,renderer.gameRenderState().levelRenderState.worldPartialTicks);
+        return skyColor;
+    }
+
+    // The extracted camera fog includes the current medium and status effects.
+    private static Vector4fc fogColor(GameRenderer renderer) {
+        return renderer.gameRenderState().levelRenderState.cameraRenderState.fogData.color;
     }
 
     private static int medium(FogType fog) {
@@ -53,7 +71,7 @@ final class GameValues {
         return (properties==null?state:properties.apply(state)).getLightEmission();
     }
 
-    private static ToDoubleBiFunction<GameRenderer,ClientLevel> provider(String name,BiomeCatalog biomes) {
+    private ToDoubleBiFunction<GameRenderer,ClientLevel> provider(String name,BiomeCatalog biomes) {
         return switch(name) {
             case "weather.radius" -> (r,l) -> r.gameRenderState().levelRenderState.weatherRenderState.radius;
             case "options.particles" -> (r,l) -> switch (Minecraft.getInstance().options.particles().get()) {
@@ -69,6 +87,12 @@ final class GameValues {
             case "player.mainHand.blockLight" -> (r,l) -> blockLight(false);
             case "player.offHand.blockLight" -> (r,l) -> blockLight(true);
             case "camera.medium" -> (r,l) -> medium(r.gameRenderState().levelRenderState.cameraRenderState.fogType);
+            case "camera.fogColor.r" -> (r,l) -> fogColor(r).x();
+            case "camera.fogColor.g" -> (r,l) -> fogColor(r).y();
+            case "camera.fogColor.b" -> (r,l) -> fogColor(r).z();
+            case "camera.skyColor.r" -> (r,l) -> skyColor(r).x();
+            case "camera.skyColor.g" -> (r,l) -> skyColor(r).y();
+            case "camera.skyColor.b" -> (r,l) -> skyColor(r).z();
             case "camera.firstPerson" -> (r,l) -> r.gameRenderState().levelRenderState.cameraRenderState.isFirstPerson ? 1 : 0;
             case "camera.skyLight" -> (r,l) -> l.getBrightness(LightLayer.SKY,r.gameRenderState().levelRenderState.cameraRenderState.blockPos);
             case "camera.blockLight" -> (r,l) -> l.getBrightness(LightLayer.BLOCK,r.gameRenderState().levelRenderState.cameraRenderState.blockPos);
@@ -97,6 +121,7 @@ final class GameValues {
                     EnvironmentAttributes.MOON_PHASE, r.gameRenderState().levelRenderState.worldPartialTicks).index();
             case "world.moonAngle" -> (r,l) -> r.gameRenderState().levelRenderState.skyRenderState.moonAngle;
             case "world.thunder" -> (r,l) -> l.getThunderLevel(r.gameRenderState().levelRenderState.worldPartialTicks);
+            case "world.lightningFlash" -> (r,l) -> ((ClientLevelAccess)l).voxel$skyFlashTime()>0 ? 1 : 0;
             default -> throw new IllegalArgumentException("Unknown game value "+name);
         };
     }
