@@ -1,4 +1,4 @@
-package dev.voxel.addon;
+package dev.kavora.sdk;
 
 import net.fabricmc.loader.api.ModContainer;
 import java.io.IOException;

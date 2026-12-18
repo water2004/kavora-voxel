@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(KavoraVoxelAddons LANGUAGES CXX)
+project(KavoraProviders LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "The pinned SDK binaries are for Windows x86-64 and MSVC")

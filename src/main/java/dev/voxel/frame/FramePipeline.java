@@ -6,7 +6,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.*;
-import dev.voxel.addon.NativeEffect;
+import dev.kavora.sdk.NativeEffect;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.shader.spi.PackAdapter.Exports;

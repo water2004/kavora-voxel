@@ -1,4 +1,4 @@
-package dev.voxel.addon;
+package dev.kavora.sdk;
 
 import java.io.IOException;
 import java.lang.foreign.*;

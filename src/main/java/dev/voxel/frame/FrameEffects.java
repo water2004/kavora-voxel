@@ -2,8 +2,8 @@ package dev.voxel.frame;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
-import dev.voxel.addon.AddonSupport;
-import dev.voxel.addon.NativeEffect;
+import dev.kavora.sdk.AddonSupport;
+import dev.kavora.sdk.NativeEffect;
 import dev.voxel.shader.spi.PackAdapter.Exports;
 import dev.voxel.vk.DeviceProfile;
 import dev.voxel.vk.InterpolationResolve;

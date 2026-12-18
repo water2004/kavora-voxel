@@ -1,4 +1,4 @@
-package dev.voxel.addon;
+package dev.kavora.sdk;
 
 import java.io.IOException;
 import java.lang.foreign.*;
@@ -59,7 +59,7 @@ final class NativeProbe {
         } catch (Error fatal) {
             throw fatal;
         } catch (Throwable e) {
-            dev.voxel.KavoraVoxel.LOG.warn("Could not query indexed frame generation",e);
+            AddonSupport.LOG.warn("Could not query indexed frame generation",e);
             return 1;
         }
     }

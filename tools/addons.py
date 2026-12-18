@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 import subprocess
 import urllib.request
 import zipfile
@@ -43,12 +42,12 @@ def verify(root, name, entry, fetch):
 
 
 def bundle(root, name, entry, version):
-    mod = f"kavora-voxel-{name}"
+    mod = f"kavora-{name}"
     descriptor = {
         "schemaVersion": 1, "id": mod, "version": version, "environment": "client",
-        "name": f"Kavora Voxel | {name.upper()} SDK {entry['tag']}",
-        "description": "Optional Vulkan rendering provider for Kavora Voxel.",
-        "custom": {"kavora-voxel:provider": 1}
+        "name": f"Kavora | {name.upper()} SDK {entry['tag']}",
+        "description": "Optional Vulkan reconstruction and frame generation provider. Inactive without a host.",
+        "custom": {"kavora:provider": 1}
     }
     target = OUTPUT / f"{mod}-{version}-{PLATFORM}.jar"
     sources = [root / name / path for path in entry["files"]]
@@ -78,7 +77,7 @@ def main():
         parser.error("Unknown provider")
     for name in ["vulkan", *names]:
         verify(root, name, lock[name], args.fetch)
-    version = re.search(r"(?m)^version = '([^']+)'", (ROOT / "build.gradle").read_text(encoding="utf8"))[1]
+    version = (NATIVE / "VERSION").read_text(encoding="ascii").strip()
     subprocess.run(["cmake", "-S", NATIVE, "-B", BUILD, "-A", "x64",
                     f"-DSDK={root}", f"-DKV_VERSION={version}", "-DPACKS=" + ";".join(names)], check=True)
     subprocess.run(["cmake", "--build", BUILD, "--config", "Release", "--parallel"], check=True)

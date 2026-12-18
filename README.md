@@ -98,13 +98,15 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 
 ### 超分辨率与帧生成
 
+三个附加包只包含原生库、许可和校验清单，没有入口点、Mixin 或宿主依赖。Kavora Shaders 与 Kavora Voxel 读取同一个 `kavora:provider` 协议。单独安装附加包不会加载原生库。
+
 按需将下列附加包与主模组一起放入 `mods/`，重启客户端，在 **选项 → 视频设置 → Kavora Voxel → 超分辨率与帧生成** 中切换。默认关闭。此页也控制内置时域抗锯齿。选用超分时由重建器接管抗锯齿。重建和插帧可单独启用，也能跨包组合。实际可选项取决于已安装的包、Vulkan 设备和驱动。
 
 | 附加包 | 超分辨率及原生抗锯齿 | 每两张真实帧之间插入一帧 |
 | --- | --- | --- |
-| `kavora-voxel-dlss` | DLSS SR / DLAA | DLSS Frame Generation |
-| `kavora-voxel-fsr` | FSR | FSR Frame Generation |
-| `kavora-voxel-xess` | XeSS SR / Native AA | 此版 XeSS SDK 没有 Vulkan 插帧入口，可搭配 FSR 包 |
+| `kavora-dlss` | DLSS SR / DLAA | DLSS Frame Generation |
+| `kavora-fsr` | FSR | FSR Frame Generation |
+| `kavora-xess` | XeSS SR / Native AA | 此版 XeSS SDK 没有 Vulkan 插帧入口，可搭配 FSR 包 |
 
 - [FrameEffects](src/main/java/dev/voxel/frame/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/voxel/addon/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
 - [FramePipeline](src/main/java/dev/voxel/frame/FramePipeline.java) 采用 SDK 返回的渲染尺寸，世界阶段输出线性 HDR、反向深度、去抖动运动矢量和响应遮罩。各厂商重建替换内置 TAA，随后进行曝光、泛光和全分辨率色调映射。质量档由各 SDK 定义，内部尺寸可能不同。
@@ -114,7 +116,7 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 ### 单独构建附加包
 
 
-主包构建不需要任何厂商 SDK。可选包目前只打包 Windows x86-64，匹配 JVM 的平台和指令集架构。其他平台缺少匹配二进制时跳过该包。客户端只读取已安装的 Fabric 模组，校验后解包到实例内的 `.kavora-voxel/native/`。包内哈希用于发现损坏，请仅安装来源可信的包。
+主包构建不需要任何厂商 SDK。可选包目前只打包 Windows x86-64，匹配 JVM 的平台和指令集架构。其他平台缺少匹配二进制时跳过该包。客户端只读取已安装的 Fabric 模组，校验后解包到实例内的 `.kavora/native/`。包内哈希用于发现损坏，请仅安装来源可信的包。
 
 在 Windows 上用 Python 3.11+、CMake 3.24+ 和对应版本的 Visual Studio C++ x64 工具链单独构建。先查阅 [NVIDIA](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)、[AMD](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/docs/license.md) 和 [Intel](https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt) 的 SDK 条款。下例按[版本和 SHA-256 清单](native/sdk.lock.json)下载构建输入至 `.dev/sdk/`，可只指定其中一家。后续离线构建省略 `--fetch`，也可以用 `--sdk` 指定已有目录。输出位于 `build/addons/`。
 

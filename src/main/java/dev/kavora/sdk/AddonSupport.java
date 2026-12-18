@@ -1,4 +1,4 @@
-package dev.voxel.addon;
+package dev.kavora.sdk;
 
 import com.mojang.renderpearl.api.device.BackendCreationException;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
@@ -14,7 +14,8 @@ import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.util.*;
 
-import static dev.voxel.KavoraVoxel.LOG;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Fabric packages are constant for a launch. Requirements and results are
  * queried for the actual instance and physical/logical device each time. */
@@ -24,8 +25,9 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
         List<String> requests() { return state == Status.REQUESTED ? detail.lines().toList() : List.of(); }
     }
 
-    private static final String KEY = "kavora-voxel:provider";
-    private static final String PREFIX = "kavora-voxel-";
+    static final Logger LOG = LoggerFactory.getLogger("Kavora SDK");
+    private static final String KEY = "kavora:provider";
+    private static final List<String> PROVIDERS = List.of("dlss", "fsr", "xess");
     private static final List<NativePack> PACKS = installed();
 
     static NativePack pack(String name) {
@@ -33,12 +35,7 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
     }
 
     public static String provider(int value) {
-        return switch (value) {
-            case 1 -> "dlss";
-            case 2 -> "fsr";
-            case 3 -> "xess";
-            default -> "";
-        };
+        return value > 0 && value <= PROVIDERS.size() ? PROVIDERS.get(value - 1) : "";
     }
 
     /** All FG inputs are RGBA8. Only the FidelityFX output uses RGB11/11/10. */
@@ -52,17 +49,16 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
 
     private static List<NativePack> installed() {
         var loader = FabricLoader.getInstance();
-        var root = loader.getGameDir().resolve(".kavora-voxel/native");
+        var root = loader.getGameDir().resolve(".kavora/native");
         var platform = NativePack.platform();
         var packs = new ArrayList<NativePack>();
-        for (var mod : loader.getAllMods()) {
+        // Fabric resolves a unique container per ID. Providers are inert data archives.
+        for (String name : PROVIDERS) {
+            var mod = loader.getModContainer("kavora-" + name).orElse(null);
+            if (mod == null) continue;
             var metadata = mod.getMetadata();
-            String id = metadata.getId();
-            if (!id.startsWith(PREFIX) || !metadata.containsCustomValue(KEY)) continue;
-            String name = id.substring(PREFIX.length());
-            if (!name.matches("[a-z0-9_]+")) continue;
             try {
-                if (metadata.getCustomValue(KEY).getAsNumber().intValue() != 1)
+                if (!metadata.containsCustomValue(KEY) || metadata.getCustomValue(KEY).getAsNumber().doubleValue() != 1)
                     throw new IOException("Incompatible provider ABI");
                 var pack = NativePack.unpack(mod, name, platform, root);
                 if (pack == null) LOG.info("Skipping SDK {}, no binaries for {}", name, platform);
@@ -159,7 +155,7 @@ public record AddonSupport(String provider, Result reconstruction, Result frameG
                     if (bit != null) bits.add(bit);
                     else extensions.add(name);
                 }
-                var group = new FeatureSet("Kavora Voxel " + report.provider, extensions, bits);
+                var group = new FeatureSet("Kavora " + report.provider, extensions, bits);
                 if (enabled.contains(group)) continue;
                 try {
                     if (group.isSupported(gpu)) {

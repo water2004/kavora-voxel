@@ -7,7 +7,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
-import dev.voxel.addon.AddonSupport;
+import dev.kavora.sdk.AddonSupport;
 import dev.voxel.mixin.DeviceAccess;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
