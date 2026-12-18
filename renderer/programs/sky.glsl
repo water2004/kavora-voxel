@@ -63,7 +63,6 @@ float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footpr
         float there = cloudDensity(q,threshold,max(.78*footprint,width*.53));
         if (i==1) there = mix(there,rho,.20);
         sum += width*there;
-        a = b;
     }
     float tau = CLOUD_EXTINCTION*sum;
     if (tau>=14. || light.y<=0.) return tau;
@@ -95,6 +94,12 @@ vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
     vec2 source=predictedSource(0);
 #else
     float phase = phaseLookup(c,false,true);
+    // Approximate the angular memory of the first few scatterings.
+    // A normalized broad lobe leaves the thin rim to the measured phase.
+    float g=cloudAsymmetry(false);
+    float g3=g*g*g;
+    float den=max(1.e-4,1.+g3*g3-2.*g3*c);
+    float forward=(1.-g3*g3)/(den*sqrt(den));
 #endif
     vec3 baseLight = airLight(7);
     vec3 topLight = airLight(8);
@@ -131,6 +136,11 @@ vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
 #ifndef CLOUD_PREDICTION
         float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
         vec2 source=twoStream(column,tau,phase,d.y,false);
+        // Redistribute only the diffuse part of the slab. The correction
+        // falls to zero in its optically thick, nearly isotropic core.
+        float single=phase*exp(-tau);
+        float memory=.24*exp(-.42*tau)*(1.-.58*rain);
+        source.x+=(source.x-single)*memory*(forward-1.);
 #endif
         vec3 scatter=cloudSource(column,false,upper,beam,source);
         float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);

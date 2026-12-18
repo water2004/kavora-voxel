@@ -22,7 +22,12 @@ vec2 twoStream(vec2 column,float tau,float phase,float view,bool ice) {
     float up=down+reflected-scattered;
     float fromAbove=.5+.5*g*view;
     float sky=(t-x+2.*STREAM_M*fromAbove)/(t+2.*STREAM_M);
+    // A horizontal slab overestimates the escape path near a cloud
+    // flank. Correct the diffuse shadow with the actual slanted beam.
+    float escape=exp(-tau*max(.05,1.-g));
+    float slab=exp(-x/mu);
     float diffuse=max(0.,mix(up,down,fromAbove))/AIR_PI;
+    if (!ice) diffuse*=1.+.72*(escape-slab);
     return vec2(phase*exp(-tau)+diffuse,sky);
 }
 

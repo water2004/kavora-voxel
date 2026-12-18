@@ -86,7 +86,7 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec4 integral = lobe(nv,r);
     vec3 energy = reflectedFraction(integral,mat.f0);
     vec3 sharp = pavingSharp(integral,mat.f0,length(p-eye),r,film);
-    if (id==0 || ((id==16 || leaves) && !hasSpec(lab)) || r>=.56) sharp = vec3(0.);
+    if (id==0 || ((id==16 || leaves) && !hasSpec(lab))) sharp = vec3(0.);
     vec3 diffuse = (1.-mat.metallic)*albedo*field.total;
     // For a mixed pixel, the dielectric part loses diffuse energy to
     // its own interface only. The conductor shares no diffuse lobe.
@@ -96,11 +96,21 @@ vec3 shadeSurface(vec3 base, vec3 p, vec3 n, vec3 ns, float proximity,
     vec3 beam = field.beamSpec;
     if (inEnd) beam *= 1.-min(vec3(1.),sharp/max(vec3(1e-5),energy));
     localSpec *= lightingScale.z;
-    vec3 lit = glow+(beam+localSpec)+(1.-loss)*diffuse+(energy-sharp)*field.ambient;
+    // The wide specular tail sees the reflected sky above an open
+    // horizon. Retain local irradiance in interiors and below the horizon.
+    vec3 broad=field.ambient;
+    if (r<.72 && incident.a>0. && !inNether && (mat.metallic>0. || hasSpec(lab) || film>0.)) {
+        vec3 reflected=reflect(-v,ns);
+        float skyWeight=incident.a*incident.a*smoothstep(-.02,.42,reflected.y);
+        float gloss=1.-smoothstep(.16,.72,r);
+        broad=mix(broad,environment(reflected).rgb*ao,skyWeight*gloss*gloss);
+    }
+    vec3 lit = glow+(beam+localSpec)+(1.-loss)*diffuse+(energy-sharp)*broad;
     appearance = vec4(lit,any(greaterThan(sharp,vec3(0.))) ? max(r,1e-4) : 0.);
     // One-bounce proxy for screen hits. Exclude the primary eye's
-    // Fresnel, direct highlights and any reflected images.
-    return glow+(hasSpec(lab) ? (1.-loss)*diffuse : field.total*albedo);
+    // Fresnel and direct highlights. A conductor returns diffuse sky
+    // illumination here without a recursive secondary reflection.
+    return glow+(1.-loss)*diffuse+energy*field.ambient;
 }
 
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective

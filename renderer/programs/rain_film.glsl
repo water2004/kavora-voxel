@@ -124,7 +124,7 @@ vec3 pavingNormal(vec3 p,vec3 n,vec3 ns,float film) {
 // Keep the broad lobe on the damp substrate. Transfer its complement to
 // resolved reflections only where the coating is optically continuous.
 vec3 pavingSharp(vec4 integral,vec3 f0,float dist,float r,float film) {
-    vec3 k = sharpFraction(integral,f0,dist);
+    vec3 k = sharpFraction(integral,f0,dist,r);
     float broad = (1.-.55*smoothstep(.18,.43,r))*(1.-smoothstep(.44,.53,r));
     return k*mix(1.,broad,smoothstep(.01,.19,film));
 }

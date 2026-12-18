@@ -22,7 +22,7 @@ vec3 secondary(Hit hit, vec3 p, vec3 dir) {
         vec3 paint=albedo*albedo;
         DryMaterial m=labFinish(lab,paint,dryMaterial(1,paint));
         vec3 k=reflectedFraction(lobe(dot(lab.normal,-dir),m.roughness),m.f0);
-        return transmission(hit)*((1.-m.metallic)*(1.-k)*paint*field.total+labEmission(lab,paint));
+        return transmission(hit)*((1.-m.metallic)*(1.-k)*paint*field.total+k*field.ambient+labEmission(lab,paint));
     }
     uint family = veinType(worldModel(hit.data),hit.normal);
     vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
@@ -44,7 +44,7 @@ vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
         weight = observed ? min(local,coverage(origin+d*h.t))*
             (1.-smoothstep(.74,1.,h.t/float(limit))) : 1.;
         if (weight>0.) {
-            nearColor = airPerspective(secondary(h,origin,d),d,h.t);
+            nearColor = aerialTerrain(secondary(h,origin,d),d,h.t,origin.y+float(viewOrigin.y),true);
             if (weight>=1.) {
                 source = vec3(1.,.27,.01);
                 distanceToHit = h.t;
@@ -145,7 +145,7 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
         float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
         float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
         vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
-        if (!transmission) color = airPerspective(color,d,travel);
+        if (!transmission) color = aerialTerrain(color,d,travel,pos.y+worldPosition.y,true);
         return vec4(color,confidence*supportWeight);
     }
     return vec4(0.);

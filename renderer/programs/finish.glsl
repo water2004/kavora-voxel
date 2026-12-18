@@ -22,7 +22,7 @@ DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
     else if (id== 8) m = vec3(.94,.041,1.);
     else if (id== 9) m = vec3(.49,.040,.13);
     else if (id==10) m = vec3(.70,.030,.32);
-    else if (id==11) m = vec3(.435,.042,.10); // polished stone
+    else if (id==11) m = vec3(.375,.042,.10); // polished stone
     else if (id==13) m = vec3(.65,.036,.43); // milled timber
     else if (id==14) m = vec3(.06,.0204,.0);
     else if (id==15) m = vec3(.46,.045,.0);
@@ -42,17 +42,21 @@ DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
         // Linear conductor colour with a small art-texture contribution.
         vec3 conductor = id==20 ? vec3(.98,.75,.34) : id==21 || id==22 ?
                 vec3(.94,.64,.54) : id==29 ? vec3(.28,.25,.26) : vec3(.56,.57,.58);
-        float r = id==20 ? .335 : id==21 ? .37 : id==22 ? .51 : id==29 ? .46 : .42;
+        float r = id==20 ? .23 : id==21 ? .285 : id==22 ? .49 : id==29 ? .395 : .32;
         // Worn edges and oxidation in the block texture affect coverage as
         // well as the conductor colour. Values are artistic material priors.
         float brightness = luminance(linearAlbedo);
         float mean = id==20 ? .66 : id==21 ? .28 : id==22 ? .32 : id==29 ? .075 : .68;
         float relief = clamp(brightness/mean-1.,-.7,.5);
-        float metal = id==22 ? .48 : .80;
-        vec3 tint = min(vec3(.998),mix(conductor,linearAlbedo,.60)*(1.+.50*relief));
+        float metal = id==22 ? .48 : .94;
+        vec3 tint = min(vec3(.998),mix(conductor,linearAlbedo,.51)*(1.+.31*relief));
         vec3 f0 = mix(vec3(.043),tint,metal);
-        return DryMaterial(f0,r-.14*relief,metal,id==22 ? .12 : .0);
+        return DryMaterial(f0,r-.11*relief,metal,id==22 ? .12 : .0);
     }
+    // A small amount of finish variation follows the source texture at
+    // its sampled mip level. No noise tied to the camera or atlas size.
+    float grain=smoothstep(.09,.48,luminance(linearAlbedo))-.5;
+    if (id==11 || id==13 || id==25 || id==26) m.x-=.10*grain;
     return DryMaterial(vec3(m.y),m.x,0.,m.z);
 }
 
@@ -99,11 +103,16 @@ vec3 reflectedFraction(vec4 integral,vec3 f0) {
     return f0*integral.x+integral.y+f0*f0*max(0.,1.-integral.x-integral.y);
 }
 
-vec3 sharpFraction(vec4 integral,vec3 f0,float dist) {
+// A rough highlight still has a preferred direction. At grazing angles a
+// surface reflects a larger part of the environment into a narrow strip.
+// Keep the VNDF integral as the energy budget and redistribute within it.
+vec3 sharpFraction(vec4 integral,vec3 f0,float dist,float roughness) {
     vec3 k = f0*integral.z+integral.w;
     float footprint = 2.*dist*length(inverseVP[1].xyz)/float(screen.y);
     float weight = smoothstep(.005,.023,max(k.r,max(k.g,k.b)))*(1.-smoothstep(.05,.125,footprint));
-    return k*weight;
+    float shoulder=1.-smoothstep(.31,.56,roughness);
+    vec3 energy=reflectedFraction(integral,f0);
+    return min(energy,k+.27*shoulder*max(energy-k,vec3(0.)))*weight*shoulder;
 }
 
 vec3 visibleNormal(vec3 n,vec3 ns,vec3 v) {
