@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kavora 光影包开发与 Iris 移植"
+  short_description: "把 Iris 光影包逐阶段迁移到 Kavora API 8 并验证游戏画面"
+  default_prompt: "使用 $kavora-iris-port 将指定的 Iris 光影包移植到 Kavora API 8，核对原包行为并在隔离实例里验证。"
