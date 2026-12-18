@@ -1,5 +1,6 @@
 package dev.voxel.vk;
 
+import dev.voxel.vk.PackSpec.Format;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import org.lwjgl.system.MemoryStack;
@@ -58,6 +59,51 @@ final class ProgramBindings {
         };
     }
 
+    // A storage descriptor can link successfully while imageStore uses the wrong texel layout.
+    private void checkImage(long compiler,SpvcReflectedResource item,int binding) {
+        int dimensions=2;
+        Format expected=switch(spec.source(binding)) {
+            case "present.hdr" -> Format.rgba16f;
+            case "present.depth" -> Format.r32f;
+            case "present.motion" -> Format.rg16f;
+            case "present.reactive" -> Format.r8;
+            default -> null;
+        };
+        if (expected==null) {
+            for (var image:spec.data.images) if (image.binding==binding || image.previous==binding) {
+                expected=image.format;
+                dimensions=image.size.length;
+                break;
+            }
+        }
+        if (expected==null) throw new IllegalArgumentException(pass+" has no image layout for binding "+binding);
+        long type=spvc_compiler_get_type_handle(compiler,item.type_id());
+        if (spvc_type_get_image_dimension(type)!=(dimensions==2?SpvDim2D:SpvDim3D)
+                || spvc_type_get_image_arrayed(type) || spvc_type_get_image_multisampled(type))
+            throw new IllegalArgumentException(pass+" binding "+binding+" requires a single-sample "+dimensions+"D image");
+        int code=spvc_type_get_image_storage_format(type);
+        if (code==SpvImageFormatUnknown) return; // No explicit layout qualifier to compare.
+        Format actual=switch(code) {
+            case SpvImageFormatR8 -> Format.r8;
+            case SpvImageFormatRg8 -> Format.rg8;
+            case SpvImageFormatRgba8 -> Format.rgba8;
+            case SpvImageFormatRg16 -> Format.rg16;
+            case SpvImageFormatRgba16 -> Format.rgba16;
+            case SpvImageFormatR16f -> Format.r16f;
+            case SpvImageFormatRg16f -> Format.rg16f;
+            case SpvImageFormatRgba16f -> Format.rgba16f;
+            case SpvImageFormatR32f -> Format.r32f;
+            case SpvImageFormatRgba32f -> Format.rgba32f;
+            case SpvImageFormatR32ui -> Format.r32ui;
+            case SpvImageFormatRg32ui -> Format.rg32ui;
+            case SpvImageFormatRgba16ui -> Format.rgba16ui;
+            case SpvImageFormatRgba32ui -> Format.rgba32ui;
+            default -> null;
+        };
+        if (actual!=expected) throw new IllegalArgumentException(pass+" binding "+binding+" expects "+expected+
+                ", shader declares "+(actual!=null?actual:"SPIR-V image format "+code));
+    }
+
     private void reflect(MemoryStack s,ByteBuffer code,int stage) {
         var ptr = s.mallocPointer(1);
         var count = s.mallocPointer(1);
@@ -84,9 +130,12 @@ final class ProgramBindings {
                 for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
                     int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
                     int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
-                    if (set==0) add(new Binding(binding,vkType,stage,type==SPVC_RESOURCE_TYPE_STORAGE_IMAGE &&
-                            !spvc_compiler_has_decoration(compiler,item.id(),SpvDecorationNonWritable)));
-                    else if (set==1 && binding==0 && allowIndexed && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                    if (set==0) {
+                        boolean image=type==SPVC_RESOURCE_TYPE_STORAGE_IMAGE;
+                        add(new Binding(binding,vkType,stage,image &&
+                                !spvc_compiler_has_decoration(compiler,item.id(),SpvDecorationNonWritable)));
+                        if (image) checkImage(compiler,item,binding);
+                    } else if (set==1 && binding==0 && allowIndexed && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         indexed=true;
                     else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);
                 }
