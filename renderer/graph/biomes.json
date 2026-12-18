@@ -4,6 +4,7 @@
   {"match":["warped_forest"],"value":11},
   {"match":["basalt_deltas"],"value":12},
   {"match":["#minecraft:is_nether"],"value":8},
+  {"match":["snowy_plains","ice_spikes","snowy_taiga","snowy_beach","grove","snowy_slopes","frozen_peaks","jagged_peaks","frozen_river","frozen_ocean","deep_frozen_ocean"],"value":7},
   {"match":[],"precipitation":false,"value":1},
   {"match":["swamp","mangrove_swamp"],"value":2},
   {"match":["#minecraft:is_jungle","lush_caves"],"value":3},

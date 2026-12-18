@@ -78,7 +78,7 @@ Lighting incidentLight(uvec2 block, vec3 p, vec3 n, vec4 light, vec3 indirect,
         float forward = pow(saturate(dot(air,-h.view)),4.);
         direct += directLight()*tr*transmission*(.36+.52*forward)*(1.-wet);
     }
-    vec3 sky = exteriorSky(n,open);
+    vec3 sky = exteriorSky(n,open)*skyReturn(viewerClimate());
     if (wet>0. && !inNether) {
         vec3 bent = refractedSun(air);
         float path = depth/bent.y;

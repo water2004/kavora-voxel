@@ -43,7 +43,8 @@
       {"option": "clouds"}, {"option": "cloud_rendering"},
       {"option": "cover"}, {"option": "cloud_shadow"},
       {"option": "galaxy"}, {"option": "stars"},
-      {"option": "fog"}, {"option": "shafts"}
+      {"option": "fog"}, {"option": "shafts"},
+      {"option": "biome_strength"}
     ]},
     "water": {"columns": 2, "items": [
       {"option": "waves"}, {"option": "absorption"},
@@ -77,6 +78,7 @@
     {"key": "cloud_shadow", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT", "enabled": "clouds"},
     {"key": "galaxy", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},
     {"key": "stars", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},
+    {"key": "biome_strength", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT"},
     {"key": "fog", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
     {"key": "shafts", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT", "enabled": "fog>0"},
     {"key": "waves", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},

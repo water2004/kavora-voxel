@@ -85,7 +85,24 @@ void main() {
     float overcast = terrestrial && !immersed ? weather*(1.-smoothstep(720.,1580.,worldPosition.y)) : 0.;
     float amber = smoothstep(.18,.77,(x.r-x.b)/max(.008,x.r+x.b));
     vec3 rainTint = mix(vec3(.744,1.048,1.31),vec3(1.04,.981,.914),amber);
+    vec4 climate=viewerClimate();
+    overcast*=1.-.88*climate.y;
     vec3 graded = x*wb*mix(vec3(1.),rainTint,overcast);
+    // Shape shadow colour without changing the exposure meter. Protect
+    // hot highlights and saturated lamp light from the surround.
+    if (!immersed && !inEnd) {
+        vec3 lift = climate.x*vec3(-.15,.033,.028)+climate.y*vec3(.17,-.012,-.16)
+                  +climate.z*vec3(-.11,.015,.19)+climate.w*vec3(-.09,.02,.09);
+        if (inNether) {
+            vec4 b=habitats[0];
+            lift=biomeStrength*(b.y*vec3(-.16,.11,.19)+b.z*vec3(.19,-.10,-.015)
+                +b.w*vec3(-.12,.085,.18)+habitats[1].x*vec3(.05,-.035,-.095));
+        }
+        float amount=(1.-.85*amber)*(.28+.72/(1.+6.*Y))*(1.-smoothstep(.7,2.2,Y));
+        vec3 shift=1.+amount*lift;
+        vec3 light=graded*shift;
+        graded=light*((luminance(graded)+1e-5)/(luminance(light)+1e-5));
+    }
     // Separate the blue of the shadow fill from warm low-angle sunlight.
     // Roll the bias off on exposed emissive highlights.
     float sunset = terrestrial && !immersed ? 1.-smoothstep(.018,.31,abs(s)) : 0.;

@@ -85,7 +85,7 @@ void main() {
         draft[base] = draft[base+1] = draft[base+2] = uvec2(0);
         return;
     }
-    vec3 sky = diffuseSky();
+    vec3 sky = diffuseSky()*skyReturn(localClimate(vec3(cell)+.5));
     vec3 lightDir = mainLight();
     vec3 direct = directLight();
     // Equal-area rings, quarter-turn symmetries and antipodal pairs. The

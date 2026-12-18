@@ -9,7 +9,6 @@ void main() {
     barrier();
 
     ivec3 base=worldOffset4(int(lane))*4;
-    uint climate=(pageBiome(page,lane).y&127u)<<17u;
     uint water=0u;
     bool cutout=false, mixed=false, area=false;
     uvec2 sources=uvec2(0);
@@ -18,7 +17,7 @@ void main() {
         uint slot=page*4096u+uint(p.x+16*p.z+256*p.y);
         uvec2 raw=worldCells[slot];
         uint properties=worldResident(raw) ? palette[raw.x].detail.x : 0u;
-        opticalCells[slot]=properties|climate;
+        opticalCells[slot]=properties;
         uint k=properties&255u;
         if (k==KV_UNKNOWN) mixed=true;
         if (k<=KV_AIR) continue;

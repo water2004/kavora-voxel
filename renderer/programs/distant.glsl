@@ -113,16 +113,17 @@ float columnAmbient(vec3 p,vec3 n) {
 
 // One shallow-water model for persistent terrain and for a bottom
 // beyond the screen and the local volume. It includes both water paths.
-vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,out float path) {
+vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,vec4 climate,out float path) {
     float depth = max(.5,columnTop(data)-columnGround(data));
     vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
     path = min(32.,depth/(-dir.y));
     vec3 bent = refractedSun(L);
-    vec3 incident = ambient*exp(-WATER_EXTINCTION*(depth*1.24));
-    incident += sun*bent.y*waterBeamThrough(L,bent,depth/bent.y);
+    vec3 sigma=waterAttenuation(climate);
+    vec3 incident = ambient*exp(-sigma*(depth*1.24));
+    incident += sun*bent.y*exp(-sigma*(depth/bent.y))*waterBeam(L,bent);
     vec3 bottom = terrainColor(data.y>>16);
-    return bottom*bottom*incident*exp(-WATER_EXTINCTION*path)
-        + waterScatter(dir,path,ambient,vec3(0.),sun,L);
+    return bottom*bottom*incident*exp(-sigma*path)
+        + waterScatter(dir,path,ambient,vec3(0.),sun,L,climate);
 }
 
 // A single environment reflection also closes the path at secondary
@@ -157,7 +158,7 @@ vec3 islandSurface(TerrainHit hit, vec3 p, vec3 ray) {
     vec3 sun = directLight()*shadow;
     if (columnWater(hit)) {
         float path;
-        vec3 body = columnBody(hit.data,ray,light,ambient,sun,path);
+        vec3 body = columnBody(hit.data,ray,light,ambient,sun,vec4(0.),path);
         return mix(body,environment(reflect(ray,n)).rgb,waterFresnel(saturate(dot(-ray,n))));
     }
     Lab lab;
@@ -196,10 +197,11 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);
     vec3 sun = light*visibility;
     float open = hit.overhead ? .60 : leaves ? .71 : 1.;
-    vec3 ambient = airDiffuse()*(.59+.33*n.y)*open;
+    vec4 climate=localClimate(p);
+    vec3 ambient = airDiffuse()*skyReturn(climate)*(.59+.33*n.y)*open;
     if (water) {
         float path;
-        return columnBody(hit.data,ray,L,ambient,sun,path);
+        return columnBody(hit.data,ray,L,ambient,sun,climate,path);
     }
     if (hit.lod==0 && !leaves) ambient *= columnAmbient(p,n);
     if (hit.lod==0 && type!=7) ambient += distantLights(p,n);
@@ -252,8 +254,13 @@ vec3 aerialTerrain(vec3 Lout,vec3 ray,float meters,float fromHeight,bool reflect
     if (meters<=prefix || mistScale.x<=0.) return a;
     float mass=hazeColumn(fromHeight+prefix*ray.y,fromHeight+meters*ray.y,meters-prefix);
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
-    float transmission = exp(-mistScale.x*mass*(.00072+.0035*weather+.00065*dawn));
-    vec3 source = skyAir(ray,solar,weather);
+    vec4 climate=viewerClimate();
+    float transmission = exp(-mistScale.x*mass*(hazeDensity(climate,weather)+.00065*dawn));
+    // A horizontal band of pure sky colour makes successive ridges
+    // disappear into each other. The lower atmosphere also sees the land.
+    vec3 horizon=skyAir(ray,solar,weather);
+    float land=1.-smoothstep(-.4,.14,ray.y);
+    vec3 source=mix(horizon,airDiffuse()*.78,land*.48)*hazeTint(climate);
     return mix(source,a,transmission);
 }
 
@@ -302,7 +309,7 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background,bool reflected) {
     float h=origin.y+float(viewOrigin.y);
     vec3 lit=aerialTerrain(front,ray,glass.t,h,reflected)
         +tr*(background-aerialTerrain(vec3(0.),ray,glass.t,h,reflected));
-    return mix(max(vec3(0.),lit),background,terrainFade(p,ray,glass.t));
+    return max(vec3(0.),lit);
 }
 
 // Both the observed water itself and the local water surface query the

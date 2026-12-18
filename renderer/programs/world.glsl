@@ -126,9 +126,8 @@ uvec2 worldPointMask(ivec3 p) {
 }
 
 const uint KV_DRY = 1u, KV_SWAMP = 2u, KV_LUSH = 3u, KV_RIVER = 4u,
-           KV_WOODLAND = 5u, KV_OCEAN = 6u, KV_NETHER = 8u, KV_SOUL_VALLEY = 9u,
+           KV_WOODLAND = 5u, KV_OCEAN = 6u, KV_FROST = 7u, KV_NETHER = 8u, KV_SOUL_VALLEY = 9u,
            KV_CRIMSON = 10u, KV_WARPED = 11u, KV_BASALT = 12u;
-uint worldClimate(uvec2 v) { return (v.y>>17u)&127u; }
 struct EmitterSection { uvec2 summary[64]; uvec2 points; uvec2 areas; };
 #ifndef BUILD_REGION
 #define REGION_ACCESS readonly
@@ -161,7 +160,8 @@ uvec2 worldBrickSummary(ivec3 q) {
     return worldBrickSummary(worldEmitterPage(q>>2),(q.x&3) | ((q.z&3)<<2) | ((q.y&3)<<4));
 }
 uint brickModel(uvec2 word) { return word.x; }
-uint brickClimate(uvec2 word) { return (word.y>>27)&7u; }
+bool brickHasClimate(uvec2 word) { return (word.y&16u)!=0u; }
+uint brickClimate(uvec2 word) { return word.y&15u; }
 float brickCount(uvec2 word) { return 1.+float((word.y>>21)&63u); }
 bool brickHasArea(uvec2 word) { return (word.y&(1u<<30))!=0u; }
 bool brickSolid(uvec2 word) { return (word.y&0x80000000u)!=0u; }

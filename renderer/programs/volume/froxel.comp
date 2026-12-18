@@ -19,7 +19,6 @@ struct MediumLight {
     vec3 beam;
     float probes;
     float open;
-    float humidity;
     float nearby;
     float fill;
 };
@@ -34,20 +33,8 @@ vec3 probeLamp(uvec2 entry,vec3 ray,float g) {
     return E*mix(1.,4.*hg(cosine,g*width),min(1.,w));
 }
 
-float mistAffinity(uvec2 cell) {
-    switch (worldClimate(cell)) {
-        case KV_DRY: return .047;
-        case KV_SWAMP: return 1.;
-        case KV_LUSH: return .913;
-        case KV_RIVER: return .724;
-        case KV_WOODLAND: return .685;
-        case KV_OCEAN: return .37;
-        default: return .425;
-    }
-}
-
 MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
-    MediumLight m=MediumLight(vec3(0.),vec3(0.),vec3(0.),0.,0.,0.,0.,0.);
+    MediumLight m=MediumLight(vec3(0.),vec3(0.),vec3(0.),0.,0.,0.,0.);
     vec3 coord=p-.5;
     ivec3 base=ivec3(floor(coord));
     vec3 f=fract(coord);
@@ -69,7 +56,6 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
         m.fill+=w;
         m.nearby+=w*nearby;
         m.open+=w*open;
-        m.humidity+=w*mix(.43,mistAffinity(v),nearby);
         ivec3 q=cell-gridBase();
         float fine=inGrid(q) ? gridCoverage(q) : 0.;
         if (fine>0.) {
@@ -96,7 +82,6 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
     m.probes*=inv;
     m.open*=inv;
     m.nearby*=inv;
-    m.humidity*=inv;
     return m;
 }
 
@@ -104,7 +89,8 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
 
 // Low-frequency world-locked moist air near the condensation layer.
 // Voxel data contains a habitat estimate at quart-biome resolution.
-float extinctionAt(vec3 world,float humidity,float open) {
+float extinctionAt(vec3 world,vec4 climate,float open) {
+    float humidity=.425+dot(climate,vec4(.575,-.378,-.11,-.055));
     float h = world.y-64.;
     float exposure = mix(.14,1.,smoothstep(.0,.46,open));
     float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.37-.37*smoothstep(.19,.55,solar.y));
@@ -133,7 +119,7 @@ float extinctionAt(vec3 world,float humidity,float open) {
         }
     }
     float profile = exp(-max(0.,h)/132.);
-    return (.00072 + exposure*.0035*weather)*profile+exposure*mist;
+    return hazeDensity(climate,exposure*weather)*profile+exposure*mist;
 }
 
 // A broad art-directed band of converging shafts modulates the FFT
@@ -239,7 +225,8 @@ void main() {
     }
     float open=field.open, nearby=field.nearby;
     vec4 dust = inEnd ? endDust(world,ray,b-a) : vec4(0.);
-    float extinction = mistScale.x*(inEnd ? dust.a : extinctionAt(world,field.humidity,open));
+    vec4 climate=mix(localClimate(p),viewerClimate(),smoothstep(68.,124.,b));
+    float extinction = mistScale.x*(inEnd ? dust.a : extinctionAt(world,climate,open));
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
     vec3 trans = vec3(open);
@@ -266,6 +253,6 @@ void main() {
     lobe = mix(lobe,mix(hg(mu,.51),hg(mu,.75),.35),lowSun);
     float beamPath = exp(-max(0.,extinction-.001)*mix(12.,5.2,lowSun)/max(.075,lightDir.y));
     vec3 radiance = (mistScale.y*lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
-    radiance += field.indirect+lightingScale.z*field.lamps;
+    radiance = (radiance+field.indirect)*hazeTint(climate)+lightingScale.z*field.lamps;
     imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*path));
 }

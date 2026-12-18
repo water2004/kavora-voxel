@@ -62,8 +62,9 @@ uvec2 summarize(RegionChange change,uint lane,out uint rank) {
             code=(code&~(63u<<15u))|(high<<15u)|(low<<18u)|(1u<<30u);
         }
         if (bitCount(mask)>=4) code|=1u<<31u;
-        code|=(regionBiome(change,lane).y&7u)<<27u;
     }
+    uvec2 biome=regionBiome(change,lane);
+    if (biome.x!=~0u) code|=16u|(biome.y&15u);
     return uvec2(model,code);
 }
 

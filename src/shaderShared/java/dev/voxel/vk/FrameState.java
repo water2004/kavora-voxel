@@ -7,8 +7,12 @@ import static java.lang.Math.*;
 /** One world clock and one submitted view. Simulation state survives a camera
  * cut or resize. Only commit() advances the sky cache and reprojection anchors. */
 public final class FrameState {
-    public static final int BYTES=15*4*Float.BYTES;
+    public static final int BYTES=17*4*Float.BYTES;
     private static final double SUN_RADIUS=.0265;
+    public final float[] biomeTarget={1,0,0,0,0,0,0,0};
+    private final float[] climate=new float[8];
+    private boolean climateReady;
+    private double simulationStep;
     private double skyWeather,wetness;
     private boolean initialized;
     private double x,y,z,time,turn,travel,advance;
@@ -20,7 +24,7 @@ public final class FrameState {
     private float vision,darkness,blindness;
     private boolean captured,mobile;
 
-    public void newWorld() { initialized=false; }
+    public void newWorld() { initialized=climateReady=false; }
 
     private static double follow(double value,double goal,double delta,double halfLife) {
         // Exact exponential step in game seconds. A paused world does not dry.
@@ -36,6 +40,7 @@ public final class FrameState {
             wetness=follow(wetness,rain,delta,rain>wetness?1.5:12);
         }
         flash=lightning;
+        simulationStep=delta;
     }
 
     /** Both the actor depth map and the terrain shadow pass use this exact
@@ -144,7 +149,15 @@ public final class FrameState {
         vec(dst,sunX,sunY,SUN_RADIUS,skyWeather);
         vec(dst,lightX,lightY,lunar?1:0,fade);
         vec(dst,wetness,continuous?1:0,reuse?1:0,reuse && advance>0 && advance<.125?advance:0);
-        vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,0);
+        vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,v.get("biome_strength")*.01);
+        // World changes and teleports reset adaptation. Resize and TAA
+        // resets do not change the atmosphere.
+        double alpha=!climateReady || travel>=12 ? 1 : -expm1(-simulationStep/.36);
+        for (int i=0;i<climate.length;i++) {
+            climate[i]+=(biomeTarget[i]-climate[i])*alpha;
+            dst.putFloat(climate[i]);
+        }
+        climateReady=true;
         dst.flip();
     }
 

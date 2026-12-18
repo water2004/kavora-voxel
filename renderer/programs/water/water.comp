@@ -12,7 +12,7 @@
 
 // Keep both attenuated radiance and in-scattering on the same path.
 // Blending depths before Beer's law makes an unstable intermediate bed.
-vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open) {
+vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open,vec4 climate) {
     ivec3 cell = ivec3(floor(at+vec3(0.,.4,0.)));
     ivec3 q = cell-gridBase();
     vec3 sunlight = mainLight();
@@ -25,8 +25,8 @@ vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open) {
     if (grid>0.) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,grid);
     vec3 dome = irradianceAt(cell,vec3(0.,1.,0.),open);
     vec3 local = lampEstimate(cell)*coverage(at);
-    return bottom*exp(-WATER_EXTINCTION*reach)
-        + waterScatter(dir,reach,dome,local,directLight()*visibility,sunlight);
+    return bottom*exp(-waterAttenuation(climate)*reach)
+        + waterScatter(dir,reach,dome,local,directLight()*visibility,sunlight,climate);
 }
 
 // Lookup by the refracted footprint, not the block under the entry point.
@@ -136,6 +136,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     if (debugView==3) return tir ? vec3(0.) : source;
     if (debugView==4) return airRadiance;
     vec3 q = eye+pos;
+    vec4 climate=localClimate(q);
     float local = coverage(q);
     float range = max(length(pos.xz),abs(pos.y))/max(48.,terrainDistance);
     float handoff = smoothstep(.68,.98,range);
@@ -158,7 +159,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
                 float vis = ridgeLight(q+.026*geometry,L,0.);
                 if (L.y>.04 && vis>0.) vis *= cloudLight(worldPosition.xyz+pos,L,secondsNow,weather);
                 sun = flux*vis;
-                farBody = columnBody(water,ray,L,.92*airDiffuse(),sun,farPath);
+                farBody = columnBody(water,ray,L,.92*airDiffuse()*skyReturn(climate),sun,climate,farPath);
                 // Lose the raster bed before the interface when looking down.
                 vec3 end = pos+dir*farPath;
                 float bedRange = max(length(end.xz),abs(end.y))/max(48.,terrainDistance);
@@ -174,7 +175,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     }
     float distanceInWater = screenPath;
     vec3 body = vec3(0.);
-    if (wetRay.a>0.) body = transmittedBed(wetRay.rgb,q,dir,screenPath,open);
+    if (wetRay.a>0.) body = transmittedBed(wetRay.rgb,q,dir,screenPath,open,climate);
     if (wetRay.a<.999) {
         // The entry, the hit and the length budget all bound the local
         // path. Fade *before* the walk can fall off any one of them.
@@ -190,7 +191,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
                 if (support>0.) {
                     h.wet = 0.;
                     vec3 bottom = registeredBed(secondary(h,from,dir),pos+dir*h.t);
-                    fallback = transmittedBed(bottom,q,dir,h.t,open);
+                    fallback = transmittedBed(bottom,q,dir,h.t,open,climate);
                 }
             }
         }
@@ -201,7 +202,7 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
                 bottom = columnRefraction(q,dir,water,sun,depth);
                 bottom = registeredBed(bottom,pos+dir*depth);
             }
-            fallback = mix(transmittedBed(bottom,q,dir,depth,open),fallback,support);
+            fallback = mix(transmittedBed(bottom,q,dir,depth,open,climate),fallback,support);
             travel = mix(depth,travel,support);
         }
         body = mix(fallback,body,wetRay.a);

@@ -24,7 +24,8 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     vec4 sunState;
     vec4 shadowState;
     float wetnessLevel,viewContinuous,temporalReuse,simulationDelta;
-    float rayReuse,solarDelta,lightningFlash;
+    float rayReuse,solarDelta,lightningFlash,biomeStrength;
+    vec4 habitats[2];
 };
 #include "world.glsl"
 layout(binding=4) uniform sampler2D history;
@@ -93,8 +94,7 @@ const float CLOUD_BASE = 1244.;
 const float CLOUD_EXTENT = 2000.;
 const vec4 CLOUD_LEVELS = CLOUD_EXTENT*vec4(0.,.09375,.25,.5625);
 const vec2 CLOUD_WIND = vec2(9.3969262,3.4202014);
-// Effective RGB extinction per metre in clear water, shared by all paths.
-#define WATER_EXTINCTION (vec3(.153,.071,.047)*waterScale.y)
+#include "climate.glsl"
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }

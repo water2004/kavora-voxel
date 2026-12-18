@@ -318,7 +318,10 @@ public final class PackRenderer implements PackAdapter {
             history = false;
         }
         var vars=plan.vars;
-        if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ());
+        if (world!=null) {
+            world.update(level,block.getX(),block.getY(),block.getZ());
+            world.biomeWeights(eye.x,eye.y,eye.z,plan.frame.biomeTarget);
+        }
 
         if (output.resetHistory()) history = false;
         current.set(output.projection()).mul(camera.viewRotationMatrix);

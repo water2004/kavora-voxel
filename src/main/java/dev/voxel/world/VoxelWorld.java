@@ -138,6 +138,42 @@ public final class VoxelWorld {
         return grid.slot(x,y,z);
     }
 
+    /**
+     * Blend the resident quart samples around the eye without consulting the live
+     * chunk source. The sample centres stay fixed in the world as the ring moves.
+     * A separable quadratic spline gives continuous weights and slopes.
+     */
+    public void biomeWeights(double x,double y,double z,float[] weights) {
+        java.util.Arrays.fill(weights,0);
+        double qx=x*.25-.5, qy=y*.25-.5, qz=z*.25-.5;
+        int cx=(int)Math.round(qx), cy=(int)Math.round(qy), cz=(int)Math.round(qz);
+        float total=0;
+        for(int j=cy-1;j<=cy+1;j++) {
+            float wy=kernel(qy-j);
+            for(int k=cz-3;k<=cz+3;k++) {
+                float wz=wy*kernel((qz-k)*.5);
+                for(int i=cx-3;i<=cx+3;i++) {
+                    int page=page(i>>2,j>>2,k>>2);
+                    if(page<0 || pages[page].chunk==null) continue;
+                    int lane=(i&3)|((k&3)<<2)|((j&3)<<4);
+                    int offset=page*BiomeCatalog.BYTES+lane*8;
+                    if (biomeData.getInt(offset)<0) continue;
+                    int climate=biomeData.getInt(offset+4);
+                    float w=wz*kernel((qx-i)*.5);
+                    weights[climate&7]+=w; // 0..7 Overworld, 8..12 Nether
+                    total+=w;
+                }
+            }
+        }
+        if (total==0) weights[0]=1;
+        else for(int i=0;i<weights.length;i++) weights[i]/=total;
+    }
+
+    private static float kernel(double d) {
+        d=Math.abs(d);
+        return (float)(d<.5 ? .75-d*d : d<1.5 ? .5*(1.5-d)*(1.5-d) : 0.);
+    }
+
     public boolean regionMoved() { return regionMoved; }
     public int regionChanges() { return region==null?0:region.count(); }
     public boolean ready() { return (region == null || region.ready()) && waiting.isEmpty(); }
