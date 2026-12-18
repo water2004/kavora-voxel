@@ -60,7 +60,7 @@ void main() {
         present(p,current.w<0. ? vec3(0.) : current.rgb);
         return;
     }
-    vec3 color = texelFetch(resolvedTex,externalResolve ? ivec2(p.x,size.y-1-p.y) : p,0).rgb;
+    vec3 color = kvResolved(p).rgb;
     vec2 glareUv = uv*vec2(screen)*.25/vec2(textureSize(glareTex,0));
     vec3 spread = textureLod(glareTex,glareUv,0.).rgb;
     color += imageScale.z*.054*(spread-bloomFlux(color));

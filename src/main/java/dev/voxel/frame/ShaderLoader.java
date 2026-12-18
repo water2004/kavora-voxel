@@ -53,7 +53,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         if (!contract.owns().contains(effect)) return false;
         return switch (effect.phase) {
             case EXTRACTION -> eligible(Minecraft.getInstance().gameRenderer);
-            case WORLD, OVERLAY -> state==State.COMPOSED;
+            case WORLD, OVERLAY, COMPOSITION -> state==State.COMPOSED;
             case TICK -> level!=null && level==tickLevel && level==Minecraft.getInstance().level;
         };
     }

@@ -56,7 +56,7 @@ public final class DynamicScene implements AutoCloseable {
         if (spec==null) return null;
         boolean mesh=spec.reads(input);
         var fields=spec.capture==null?List.<Attribute>of():spec.capture.attributes(stage);
-        boolean capture=mesh || !fields.isEmpty() || (stage==Stage.hand && spec.handLayer());
+        boolean capture=mesh || !fields.isEmpty() || (stage==Stage.hand && spec.capturesHand());
         return capture?new ActorGeometry(mesh,fields,textures):null;
     }
 

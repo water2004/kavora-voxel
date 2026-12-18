@@ -5,9 +5,8 @@ import java.util.Map;
 
 /** Scheduling is independent of shader stages and fixed function state. */
 final class Pass {
-    enum Phase { beforeTranslucent, beforeHand, composite }
-    Phase phase=Phase.composite;
-    enum Kind { program, acceleration, batch, reconstruct, copy }
+    String captureWhen;
+    enum Kind { program, acceleration, batch, copy }
 
     /** A snapshot of the current contents, independent of frame history. */
     static final class Copy {
@@ -15,7 +14,7 @@ final class Pass {
         void validate(PackSpec.Resources resources,String name) throws IOException {
             var from=resources.image(source);
             var to=resources.image(target);
-            if (from==to || from.resolved || to.resolved || from.format!=to.format || from.size.length!=to.size.length ||
+            if (from==to || resources.presentation.resolved(source) || resources.presentation.resolved(target) || from.format!=to.format || from.size.length!=to.size.length ||
                     !from.usage.contains(PackSpec.Usage.transferSrc) || !to.usage.contains(PackSpec.Usage.transferDst))
                 throw new IOException("Expected distinct transferSrc and transferDst images with equal formats in "+name);
         }
@@ -43,7 +42,7 @@ final class Pass {
     int ordinal() { return index; }
 
     void validate(PackSpec.Resources resources) throws IOException {
-        if ((kind==Kind.program || kind==Kind.reconstruct)!=(program!=null))
+        if ((kind==Kind.program)!=(program!=null))
             throw new IOException("Unexpected or missing program in "+name);
         if ((kind==Kind.copy)!=(copy!=null)) throw new IOException("Unexpected or missing copy in "+name);
         if (copy!=null) copy.validate(resources,name);

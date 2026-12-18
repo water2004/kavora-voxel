@@ -8,7 +8,6 @@ import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import dev.voxel.Daylight;
 import dev.voxel.vk.SceneSpec;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -56,13 +55,12 @@ public final class ActorSun implements AutoCloseable {
 
     // Geometry positions are relative to the camera. Snap in world space and
     // publish the very same matrix used for rasterization to the receiver.
-    public void render(Vec3 eye, float sunAngle) {
+    public void render(Vec3 eye, float angle) {
         if (draws.isEmpty()) return;
         var shadow=SceneShaders.targets.spec.shadow;
         int side=shadow.resolution();
         if (target==null) target=new TextureTarget("Actor sunlight",side,side,null,GpuFormat.D32_FLOAT);
-        var light=Daylight.at(sunAngle);
-        float x=light.lightX(), y=light.lightY(), scale=2/shadow.width();
+        float x=(float)Math.sin(angle), y=(float)Math.cos(angle), scale=2/shadow.width();
         projection.zero()
                 .m00(y*scale).m10(-x*scale).m30(snap(eye.x*y-eye.y*x,shadow))
                 .m21(scale).m31(snap(eye.z,shadow))

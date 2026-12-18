@@ -12,11 +12,12 @@ import java.util.*;
 
 /** Shared format reader for the client and offline compiler. All paths are pack-relative. */
 public final class PackSpec {
-    public static final int API = 7;
+    public static final int API = 8;
     public static final String DIRECTORY = "kavora";
     public static final String MANIFEST = "pack.json";
-    private static final Gson JSON = new Gson();
-    record Import(String source,int binding,boolean vertex) {}
+    static final Gson JSON = new Gson();
+    enum Missing { required, zero }
+    record Import(String source,int binding,boolean vertex,Missing missing,String valid) {}
     public record Option(String key, int initial, int min, int max, int step, int[] choices,
                          String unit, String[] labels, String enabled, String capability,
                          boolean deferred, boolean preserveHistory) {
@@ -87,12 +88,9 @@ public final class PackSpec {
         }
     }
     public static final class Frame {
-        public String sun = "sunAngle", trace = "1", wetness = "rain";
         public Map<String,String> queries = Map.of(), device = Map.of();
+        public Map<String,String> state = Map.of(), shared = Map.of(), variables = Map.of();
         public String[] sceneParameters = {}, parameters = {};
-        public Map<String,String> variables = Map.of();
-        public Map<String,String> dispatch = Map.of();
-        public Map<String,String> state = Map.of();
     }
     enum Usage { storage, sampled, color, depth, transferSrc, transferDst }
     enum Format {
@@ -112,7 +110,7 @@ public final class PackSpec {
         EnumSet<Usage> usage;
         String sampler="linear", when="1";
         String[] size = {"w","h"};
-        boolean samplePrevious, resolved;
+        boolean samplePrevious;
         // An attachment-only image reserves its name, without a descriptor.
         Port port() {
             if (usage.contains(Usage.storage)) return Port.storage;
@@ -132,7 +130,7 @@ public final class PackSpec {
             if (format.depth && (storage || color) || depth && !format.depth || (color || depth) && size.length!=2)
                 throw new IOException("Incompatible attachment, storage or dimension for image "+binding);
         }
-        String publish;
+        String publish, valid;
     }
     record Texture(int binding, String file, String format, int[] size, int layers, int levels, String sampler, String[] requires) {}
     record Buffer(int binding,String bytes,String file,boolean vertex) {}
@@ -148,11 +146,11 @@ public final class PackSpec {
             throw new IllegalArgumentException("Unknown target "+binding);
         }
         Batch batch;
-        int output = -1, foreground = -1;
+        Presentation presentation;
     }
 
     public int api;
-    public String id, name, exports = "COLOR";
+    public String id, name;
     public transient HostSpec host;
     public String scene;
     public String[] modelTextures={};
@@ -170,6 +168,7 @@ public final class PackSpec {
     transient Resources data;
     transient BatchProgram program;
     transient Pass[] steps;
+    transient SceneSchedule schedule;
     transient TrianglePlan triangles;
     transient PrimitivePlan primitives;
     public boolean terrainRays() { return triangles!=null; }
@@ -183,8 +182,11 @@ public final class PackSpec {
         if (value == null) throw new IllegalArgumentException("Missing input " + input);
         return value;
     }
-    public boolean forwardLayer() { return reads(Input.forwardColor) || reads(Input.forwardDepth); }
-    public boolean handLayer() { return reads(Input.handColor); }
+    public boolean owns(Effect effect) { return host.owns().contains(effect); }
+    public boolean capturesHand() {
+        return owns(Effect.HAND) || reads(Input.handColor) || reads(Input.handDepth)
+                || capture!=null && capture.targets(SceneSpec.Stage.hand).length!=0;
+    }
     public boolean voxels() { return reads(Input.cells); }
     public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
@@ -213,11 +215,28 @@ public final class PackSpec {
         return JSON.fromJson(object,type);
     }
 
-    private static void keys(JsonObject object,String path,String... allowed) throws IOException {
+    static void keys(JsonObject object,String path,String... allowed) throws IOException {
         var known=Set.of(allowed);
         for (var key:object.keySet()) if (!known.contains(key))
             throw new IOException("Unknown "+path+" field: "+key);
     }
+
+    private static Resources resources(Path root,String file) throws IOException {
+        var json=read(root,file,JsonObject.class);
+        keys(json,file,"imports","images","textures","buffers","batch","presentation");
+        if (!json.has("presentation")) throw new IOException("Missing presentation in "+file);
+        var present=json.getAsJsonObject("presentation");
+        keys(present,"presentation","color","foreground","resolve");
+        if (present.has("resolve")) keys(present.getAsJsonObject("resolve"),"presentation.resolve","pass","target");
+        if (json.has("images")) for (var image:json.getAsJsonArray("images"))
+            keys(image.getAsJsonObject(),"image","binding","format","usage","size","when","sampler","sampled",
+                    "previous","publish","samplePrevious","valid");
+        if (json.has("imports")) for (var entry:json.getAsJsonObject("imports").entrySet())
+            keys(entry.getValue().getAsJsonObject(),entry.getKey(),"source","binding","vertex","valid","missing");
+        return JSON.fromJson(json,Resources.class);
+    }
+    public boolean interpolation() { return reads(Input.motion); }
+    public boolean reconstruction() { return data.presentation.resolve()!=null; }
 
     private static HostSpec host(JsonObject manifest) throws IOException {
         if (!manifest.has("host")) return HostSpec.VANILLA;
@@ -254,7 +273,7 @@ public final class PackSpec {
         var spec=JSON.fromJson(manifest,PackSpec.class);
         spec.root=root;
         if (spec.api!=API) throw new IOException("Expected shader pack API "+API+", got "+spec.api);
-        keys(manifest,MANIFEST,"api","id","name","exports","host","scene","modelTextures","sections","region",
+        keys(manifest,MANIFEST,"api","id","name","host","scene","modelTextures","sections","region",
                 "actorRadius","biomes","jitter","graph","resources","options","frame","prelude","blockMaterials");
         spec.host=host(manifest);
         if (spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
@@ -263,16 +282,31 @@ public final class PackSpec {
     }
     static PackSpec manifest(Path root) throws IOException {
         var spec=header(root);
-        spec.steps=read(root,spec.graph,Pass[].class);
-        spec.data=read(root,spec.resources,Resources.class);
+        spec.data=resources(root,spec.resources);
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
         spec.controls.validate();
         if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
         spec.params=spec.frame==null ? new Frame() : readObject(root,spec.frame,Frame.class,
-                "sun","trace","wetness","queries","device","sceneParameters","parameters","variables","dispatch","state");
+                "queries","device","state","shared","sceneParameters","variables","parameters");
         if (spec.blockMaterials!=null) spec.materials=read(root,spec.blockMaterials,MaterialSpec.class);
         spec.materials.validate();
-        spec.validate();
+        var graph=read(root,spec.graph,com.google.gson.JsonArray.class);
+        var passes=new ArrayList<Pass>();
+        var draws=new EnumMap<SceneSpec.Stage,Integer>(SceneSpec.Stage.class);
+        for (var node:graph) {
+            var step=node.getAsJsonObject();
+            if (step.has("scene")) {
+                keys(step,spec.graph,"scene");
+                var stage=SceneSpec.Stage.valueOf(step.get("scene").getAsString());
+                if (draws.put(stage,passes.size())!=null) throw new IOException("Repeated scene draw "+stage);
+            } else {
+                keys(step,spec.graph,"name","kind","program","copy","work","push","requires","defines","extensions",
+                        "when","checkpoint","changes","once","triangles","primitives","workspace","store","captureWhen");
+                passes.add(JSON.fromJson(node,Pass.class));
+            }
+        }
+        spec.steps=passes.toArray(Pass[]::new);
+        spec.validate(draws);
         return spec;
     }
 
@@ -292,8 +326,12 @@ public final class PackSpec {
         return index;
     }
     void eachBinding(java.util.function.BiConsumer<Integer,Integer> action) { slots.forEach(action); }
+    String source(int binding) {
+        for (var input:imports.entrySet()) if (input.getValue()==binding) return input.getKey().path();
+        return "";
+    }
     int slot(Input input) { return slot(binding(input)); }
-    private void validate() throws IOException {
+    private void validate(Map<SceneSpec.Stage,Integer> draws) throws IOException {
         for (float[] sample:jitter)
             if (sample==null || sample.length!=2 || !Float.isFinite(sample[0]) || !Float.isFinite(sample[1]))
                 throw new IOException("Jitter samples must be finite pixel pairs");
@@ -305,6 +343,10 @@ public final class PackSpec {
             if (imports.putIfAbsent(input,value.binding)!=null) throw new IOException("Repeated import "+value.source);
             if (value.vertex && input.port()!=Port.buffer)
                 throw new IOException("Only buffer imports can be vertex streams: "+alias);
+            if ((value.missing!=null || value.valid!=null) && !input.captured())
+                throw new IOException("Only captured images have a missing policy: "+alias);
+            if (value.valid!=null && capture!=null && capture.producer(input).scheduled)
+                throw new IOException("A frame parameter cannot depend on a scheduled draw: "+alias);
             add(value.binding,input.port());
         }
         if (!Double.isFinite(actorRadius) || actorRadius<0 || (actorRadius!=0 && !reads(Input.actors)))
@@ -328,10 +370,11 @@ public final class PackSpec {
             throw new IOException("Shadow input requires a scene shadow projection");
         if ((reads(Input.opaqueDepth) || reads(Input.opaqueColor)) && capture==null)
             throw new IOException("Opaque layer inputs require scene capture");
-        if (handLayer() && capture==null)
-            throw new IOException("Hand layer inputs require scene capture");
-        if (!handLayer() && (reads(Input.handDepth) || capture!=null && capture.hand.length>0))
-            throw new IOException("Import hand.color to take ownership of first-person composition");
+        if (capturesHand() && capture==null) throw new IOException("Hand capture requires scene programs");
+        if ((reads(Input.forwardColor) || reads(Input.forwardDepth)) && !owns(Effect.FORWARD))
+            throw new IOException("Separate forward capture requires host ownership of layer.forward");
+        if (owns(Effect.FORWARD) && capture==null) throw new IOException("layer.forward requires a scene");
+        schedule=new SceneSchedule(this,draws);
         if (sections==null && (reads(Input.cells)
                 || reads(Input.precipitation) || reads(Input.lights)))
             throw new IOException("Declare sections for a camera-relative world window");
@@ -356,11 +399,8 @@ public final class PackSpec {
             var p=steps[i];
             if (!p.name.matches("[a-zA-Z0-9_]+") || !names.add(p.name) || p.kind==null || p.requires==null)
                 throw new IOException("Invalid pass " + p.name);
-            if (p.phase==null || (i>0 && p.phase.compareTo(steps[i-1].phase)<0))
-                throw new IOException("Pass phases must follow scene order at "+p);
-            if (p.phase!=Pass.Phase.composite && (capture==null || p.kind==Pass.Kind.reconstruct ||
-                    p.phase==Pass.Phase.beforeHand && !handLayer()))
-                throw new IOException("Invalid scene boundary for "+p);
+            if (p.captureWhen!=null && p.kind!=Pass.Kind.acceleration)
+                throw new IOException("captureWhen requires an acceleration source");
             p.index=i;
             p.validate(data);
             if ((p.workspace!=null || p.kind==Pass.Kind.batch) &&
@@ -387,8 +427,6 @@ public final class PackSpec {
             throw new IOException("ray.sections requires terrain triangles");
         if (reads(Input.acceleration) && triangles==null && primitives==null)
             throw new IOException("ray.scene requires an acceleration pass");
-        if (forwardLayer() && (capture==null || !reads(Input.forwardColor)))
-            throw new IOException("Forward capture requires materials and a forwardColor input");
         for (var t:data.textures) add(t.binding,Port.sampler);
         for (var b:data.buffers) {
             if (b.bytes==null || b.bytes.isBlank()) throw new IOException("Missing buffer size at " + b.binding);
@@ -399,31 +437,16 @@ public final class PackSpec {
             add(data.batch.input,Port.buffer);
             for(var space:data.batch.spaces.values()) if (space.size.length!=2) throw new IOException("Invalid batch size");
         }
-        boolean output=false, foreground=false;
-        int resolved=0;
         for (var t:data.images) {
             add(t.binding,t.port());
             if (t.sampled>=0) add(t.sampled,Port.sampler);
             if ((t.previous>=0)!=(t.publish!=null) || t.publish!=null && !names.contains(t.publish))
-                throw new IOException("History "+t.binding+" must name its producing pass in publish");
+                throw new IOException("History "+t.binding+" must name its commit pass in publish");
+            if (t.valid!=null && t.previous<0) throw new IOException("History validity requires previous at "+t.binding);
             if (t.previous>=0) add(t.previous,t.historyPort());
-            if (t.resolved) {
-                if (t.sampled<0 || t.format!=Format.rgba16f) throw new IOException("Expected sampled HDR history");
-                resolved++;
-            }
-            if (t.binding==data.output) output=true;
-            if (t.binding==data.foreground) foreground=true;
         }
-        if (data.foreground!=-1 && (!foreground || data.foreground==data.output))
-            throw new IOException("Foreground must reference a separate display image");
+        data.presentation.validate(this);
         if (capture!=null) SceneAccess.validate(this);
-        boolean hdr="TEMPORAL_HDR".equals(exports);
-        if (!hdr && !"MOTION_DEPTH".equals(exports) && !"COLOR".equals(exports)) throw new IOException("Unknown export contract");
-        if (!"COLOR".equals(exports)) { binding(Input.frameDepth); binding(Input.motion); }
-        if (hdr) { binding(Input.hdr); binding(Input.reactive); }
-        long boundaries=Arrays.stream(steps).filter(p->p.kind==Pass.Kind.reconstruct).count();
-        if (resolved!=(hdr?1:0) || boundaries!=resolved) throw new IOException("Invalid reconstruction boundary");
-        if (!output || steps.length==0 || steps[steps.length-1].phase!=Pass.Phase.composite)
-            throw new IOException("Missing output or final composite phase");
+        if (steps.length==0) throw new IOException("Empty frame graph");
     }
 }

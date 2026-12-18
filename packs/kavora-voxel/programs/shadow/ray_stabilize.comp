@@ -56,7 +56,7 @@ vec4 stabilize(ivec2 p,vec4 now) {
     vec4 g=imageLoad(sunGuide,p);
     // A resolved contact has no Monte Carlo uncertainty. Repeated
     // bilinear reprojection would spread its silhouette across the floor.
-    if (g.z==0. || now.a==0. || historyState==0. || gradeScale.w<.5) return fresh;
+    if (g.z==0. || now.a==0. || rayReuse==0. || gradeScale.w<.5) return fresh;
     vec3 pos=reconstruct(pixelUv(p),texelFetch(solidDepth,p,0).r);
     if (historyState<0. && editedBeam(eye+pos)) return fresh;
     bool actor=g.z<0.;

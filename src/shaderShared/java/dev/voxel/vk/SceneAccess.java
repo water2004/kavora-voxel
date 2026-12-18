@@ -34,26 +34,23 @@ final class SceneAccess {
             if (spec.port(binding)!=PackSpec.Port.sampler) throw new IOException("Expected sampled binding for "+label);
             var texture=Arrays.stream(spec.data.textures).filter(t->t.binding()==binding).findFirst().orElse(null);
             if (texture!=null) {
-                if (sampler.after()!=null || texture.requires()!=null && texture.requires().length!=0)
+                if (sampler.after()!=null || sampler.onSkip()!=null || texture.requires()!=null && texture.requires().length!=0)
                     throw new IOException("Scene textures must be unconditional assets: "+label);
                 continue;
             }
             var image=Arrays.stream(spec.data.images).filter(t->t.previous==binding || t.sampled==binding ||
                     t.binding==binding).findFirst().orElse(null);
-            if (image==null || image.resolved || !"1".equals(image.when))
+            if (image==null || spec.data.presentation.resolved(image.binding) || !"1".equals(image.when))
                 throw new IOException("Expected an unconditional pack image for "+label);
             if (image.previous==binding) {
-                if (sampler.after()!=null) throw new IOException("Published history has no same-frame producer: "+label);
+                if (sampler.after()!=null || sampler.onSkip()!=null) throw new IOException("Published history has no same-frame producer: "+label);
                 continue;
             }
             var producer=Arrays.stream(spec.steps).filter(p->p.name.equals(sampler.after())).findFirst().orElse(null);
-            var latest=switch(stage) {
-                case translucent -> Pass.Phase.beforeTranslucent;
-                case hand -> spec.handLayer()?Pass.Phase.beforeHand:null;
-                default -> null;
-            };
-            if (producer==null || latest==null || producer.phase.compareTo(latest)>0)
+            if (producer==null || spec.schedule.available(stage,producer.index))
                 throw new IOException("Missing or late producer for "+label+" after "+sampler.after());
+            if (sampler.onSkip()==SceneSpec.OnSkip.retain && image.previous>=0)
+                throw new IOException("Use the published history binding to retain "+label);
             if (!canWrite(producer,image))
                 throw new IOException(producer+" does not target image "+image.binding+" for "+label);
         }
@@ -71,7 +68,7 @@ final class SceneAccess {
     // Validate storage targets against compiled shader resources. Attachments
     // and copies have explicit destinations, so their validation is offline.
     static void checkWrites(PackSpec spec,Pass pass,java.util.function.IntPredicate writable) {
-        if (spec.capture==null || pass.phase==Pass.Phase.composite) return;
+        if (spec.capture==null || spec.schedule.complete(pass.index)) return;
         for (var stage:Stage.values()) for (var sampler:spec.capture.samplers(stage).values()) {
             if (!pass.name.equals(sampler.after())) continue;
             for (var image:spec.data.images) if (image.sampled==sampler.binding()) {
@@ -84,19 +81,11 @@ final class SceneAccess {
     }
 
     static void checkRead(PackSpec spec,Pass pass,int binding) {
-        if (pass.phase==Pass.Phase.composite) return;
+        if (spec.schedule.complete(pass.index)) return;
         for (var entry:spec.imports.entrySet()) {
             if (entry.getValue()!=binding) continue;
             var input=entry.getKey();
-            boolean hand=input==Input.handColor || input==Input.handDepth;
-            boolean translucentOnly=false;
-            if (input.path().startsWith("attachment.")) {
-                var name=input.path().substring("attachment.".length());
-                hand=Arrays.asList(spec.capture.hand).contains(name);
-                translucentOnly=Arrays.asList(spec.capture.translucent).contains(name) &&
-                        !Arrays.asList(spec.capture.opaque).contains(name) && !Arrays.asList(spec.capture.actor).contains(name);
-            }
-            if (hand || translucentOnly && pass.phase==Pass.Phase.beforeTranslucent)
+            if (input.captured() && !spec.schedule.available(spec.capture.producer(input),pass.index))
                 throw new IllegalArgumentException(pass+" reads "+input.path()+" before capture");
         }
     }

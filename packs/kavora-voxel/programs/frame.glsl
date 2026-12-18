@@ -4,6 +4,7 @@ layout(binding=KV_BIND_DEPTH) uniform sampler2D depthTex;
 layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
 #include "api/camera.glsl"
 };
+#include "api/view.glsl"
 layout(std140,binding=KV_BIND_ENVIRONMENT) uniform Environment {
 #include "api/environment.glsl"
 };
@@ -20,6 +21,10 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     vec4 gradeScale;    // saturation, contrast, warmth, TAA
     vec4 framePolicy;   // feature flags, debug view, wind cycle, wind phase
     vec4 viewer;        // camera medium, night vision, darkness, blindness
+    vec4 sunState;
+    vec4 shadowState;
+    float wetnessLevel,viewContinuous,temporalReuse,simulationDelta;
+    float rayReuse,solarDelta;
 };
 #include "world.glsl"
 layout(binding=4) uniform sampler2D history;
@@ -53,12 +58,10 @@ layout(binding=25,rgba16f) uniform writeonly image2D chopImage;
 layout(binding=26) uniform sampler2D chopTex;
 layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(binding=34,rgba32f) uniform image2D meter;
-layout(binding=35) uniform sampler2D resolvedTex;
+#include "api/resolved.glsl"
 
 #define packFlags int(framePolicy.x)
-#define historyState (historyValid==0 ? 0. : worldWasEdited!=0 ? -1. : 1.)
-#define externalResolve ((packFlags & 65536) != 0)
-vec2 resolvedUv(vec2 uv) { return externalResolve ? vec2(uv.x,1.-uv.y) : uv; }
+#define historyState (temporalReuse==0. ? 0. : worldWasEdited!=0 ? -1. : 1.)
 #define hasMovingLights ((packFlags & 32768) != 0)
 #define hasMaterials ((packFlags & 1) != 0)
 #define rainRadius int(precipitationRadius)
@@ -97,16 +100,9 @@ float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }
 vec2 pixelUv(ivec2 p) { return (vec2(p)+.5) / vec2(screen); }
 
-vec3 reconstruct(vec2 uv, float z) {
-    vec4 p = inverseVP * vec4(uv*2.0-1.0, z, 1.0);
-    return p.xyz / max(p.w, .00001);
-}
-
-// View bobbing adds a view-space translation to the projection, so points
-// recovered through inverseVP are measured from the displaced eye. inverseVP[2]
-// images P^-1's third column, (0,0,0,k), isolating that offset scaled by k.
-vec3 eyeDisplacement() { return inverseVP[2].xyz/inverseVP[2].w; }
-vec3 viewRay(vec2 uv) { return normalize(reconstruct(uv,1.)-eyeDisplacement()); }
+#define reconstruct kvViewPosition
+#define eyeDisplacement kvOpticalOffset
+#define viewRay kvViewRay
 
 vec3 decodeNormal(vec2 e) {
     e = e*2.-1.;

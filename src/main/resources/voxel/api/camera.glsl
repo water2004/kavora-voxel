@@ -5,12 +5,19 @@
     mat4 previousVP;
     mat4 cameraProjection;
     mat4 viewRotation;
+    mat4 unjitteredProjection;
+    mat4 previousProjection; // unjittered, current projection on reset
+    mat4 previousViewRotation;
+    ivec3 previousViewOrigin;
+    int externalReconstruction;
     ivec3 viewOrigin;
     int frameNumber;
     vec3 viewEye;
-    int historyValid;
+    int previousFrameAvailable;
     vec3 viewDelta;
     float terrainDistance;
     vec4 jitterPixels; // current xy, previous zw
     ivec2 viewSize;
     ivec2 displaySize;
+    vec3 kvEyeOffset;
+    vec3 previousOpticalOffset;

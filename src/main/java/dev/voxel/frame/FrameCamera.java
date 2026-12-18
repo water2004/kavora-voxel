@@ -15,6 +15,7 @@ final class FrameCamera {
     private Vec3 eye = Vec3.ZERO;
     float x, y, previousX, previousY;
     private float elapsed, far;
+    private net.minecraft.world.level.material.FogType medium;
     boolean reset;
 
     static float halton(int index, int base) {
@@ -30,7 +31,9 @@ final class FrameCamera {
     void capture(CameraRenderState camera, Matrix4fc jittered, int w, int h, float dt, boolean valid) {
         elapsed = dt*1000;
         far = camera.depthFar;
-        reset = !valid;
+        // Provider-only discontinuity policy. Shader histories use raw frame facts.
+        reset = !valid || camera.pos.distanceToSqr(eye)>=16 || camera.fogType!=medium;
+        medium=camera.fogType;
         view.set(camera.viewRotationMatrix);
         projection.set(jittered).m20(jittered.m20()-2*x/w).m21(jittered.m21()-2*y/h);
         projection.invert(inverse);

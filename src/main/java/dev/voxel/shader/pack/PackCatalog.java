@@ -33,14 +33,13 @@ final class PackCatalog implements AutoCloseable {
             Path root = archive == null ? path : archive.getPath("/");
             var spec = PackSpec.open(PackSpec.resolve(root,PackSpec.DIRECTORY));
             if (!entry.id().equals(spec.id)) throw new IOException("Pack changed during selection");
-            PackAdapter.Exports.valueOf(spec.exports);
             dev.voxel.terrain.SceneTargets.validate(spec.capture);
             var graph = new GraphPlan(spec);
             controls = new PackControls(spec,entry.settings());
             values=new GameValues(spec.params.queries,spec.biomes);
             plan = graph;
-            LOG.info("Selected shader pack {} from {} ({} passes, exports {}, voxels {})",
-                    spec.id,entry.file(),spec.passCount(),spec.exports,spec.voxels());
+            LOG.info("Selected shader pack {} from {} ({} passes, motion {}, reconstruction {}, voxels {})",
+                    spec.id,entry.file(),spec.passCount(),spec.interpolation(),spec.reconstruction(),spec.voxels());
         } catch (IOException | RuntimeException e) {
             LOG.error("Cannot open shader pack {}",selected,e);
             close();

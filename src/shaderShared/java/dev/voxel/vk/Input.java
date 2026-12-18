@@ -51,6 +51,11 @@ public record Input(String path,Port port) {
     public static final Input sceneParameters=define("pack.sceneParameters",Port.uniform);
     public static final Input parameters=define("pack.parameters",Port.uniform);
 
+    boolean captured() {
+        return this==opaqueColor || this==opaqueDepth || this==forwardColor || this==forwardDepth ||
+                this==handColor || this==handDepth || this==actorDepth || this==labIndex || path.startsWith("attachment.");
+    }
+
     static boolean standard(Input input) { return fixed.containsKey(input.path); }
 
     static Input resolve(String path,SceneSpec scene) throws IOException {

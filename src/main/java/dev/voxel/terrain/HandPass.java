@@ -30,7 +30,7 @@ import java.util.ArrayList;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-/** The pack may take ownership of composition by importing hand.color.
+/** The pack may take ownership of composition by owning layer.hand.
  * Keep complete colour coverage, including unknown game pipelines. Replay
  * depth-writing surfaces against the final depth for optional pack MRTs. */
 public final class HandPass {
@@ -68,9 +68,9 @@ public final class HandPass {
                 RenderSystem.bindDefaultUniforms(pass);
                 if (frame!=null) draw(pass,()->FeatureRenderDispatcher.renderAllFeatures(pass,frame));
             }
-            if (targets.spec.hand.length!=0) {
+            if (targets.spec.targets(Stage.hand).length!=0) {
                 var descriptor=RenderPassDescriptor.builder(()->"First person attributes").withDepthAttachment(depth);
-                targets.attach(descriptor,targets.spec.hand);
+                targets.attach(descriptor,targets.spec.targets(Stage.hand));
                 try (var pass=encoder.createRenderPass(descriptor.build())) {
                     SceneShaders.bind(pass,Stage.hand);
                     if (uniforms!=null) pass.setUniform("HeldLights",uniforms);
@@ -130,7 +130,7 @@ public final class HandPass {
             pass.setVertexBuffer(1,objects);
         }
         if (uniforms!=null) pass.setUniform("HeldLights", uniforms);
-        if (!captured && SceneShaders.targets.spec.hand.length!=0 && p.getDepthStencilState()!=null && p.getDepthStencilState().writeDepth())
+        if (!captured && SceneShaders.targets.spec.targets(Stage.hand).length!=0 && p.getDepthStencilState()!=null && p.getDepthStencilState().writeDepth())
             replay.add(new Replay(replace(type,data.computeIfAbsent(p,k->variant(k,true))),info,objects));
         return replace(type,variants.computeIfAbsent(p,k->variant(k,false)));
     }
@@ -148,7 +148,7 @@ public final class HandPass {
         if (data) {
             var targets=SceneShaders.targets;
             builder.withShaderDefine("HAND_DATA").withDepthStencilState(new DepthStencilState(CompareOp.EQUAL,false));
-            targets.pipeline(builder,targets.spec.hand,0,ColorTargetState.DEFAULT,false);
+            targets.pipeline(builder,targets.spec.targets(Stage.hand),0,ColorTargetState.DEFAULT,false);
         } else {
             builder.withColorTargetState(source.getColorTargetStates().getFirst())
                     .withDepthStencilState(source.getDepthStencilState());

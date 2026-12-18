@@ -1,10 +1,12 @@
 {
-  "api": 7,
+  "api": 8,
   "id": "kavora-voxel",
   "name": "Kavora Voxel",
-  "exports": "TEMPORAL_HDR",
+
   "host": {
     "owns": [
+      "layer.hand",
+      "layer.forward",
       "sky.clouds",
       "weather.precipitation",
       "particles.rain_splash",

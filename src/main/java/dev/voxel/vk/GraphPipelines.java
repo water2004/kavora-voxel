@@ -294,7 +294,8 @@ final class GraphPipelines {
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
                 var src = frame.get(spec.slot(b.index));
-                if (src.descriptorType() != b.type) throw new IllegalStateException(pass + " incorrect binding " + b.index);
+                if (src.descriptorType() != b.type)
+                    throw new IllegalStateException(pass+" requires unavailable binding "+b.index+" "+spec.source(b.index));
                 writes.get(j).set(src);
             }
             int point=commands[i].point();

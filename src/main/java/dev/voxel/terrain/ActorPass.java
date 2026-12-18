@@ -95,7 +95,7 @@ public final class ActorPass {
             var targets=SceneShaders.targets;
             b.withShaderDefine("ACTOR_DATA");
             if (lab.mode()!=Mode.DISABLED) b.withShaderDefine("LAB_TARGET");
-            targets.pipeline(b,targets.spec.actor,0,target,lab.mode()!=Mode.DISABLED);
+            targets.pipeline(b,targets.spec.targets(Stage.actor),0,target,lab.mode()!=Mode.DISABLED);
         } else {
             b.withColorTargetState(target);
             if (target.blendFunction().isPresent()) b.withShaderDefine("ACTOR_BLEND");
@@ -142,7 +142,7 @@ public final class ActorPass {
 
     private static Variant variants(RenderPipeline p, ActorMaterials.Inputs lab, boolean skin) {
         var color = variant(p,false,false,lab,skin);
-        if (blended(p) || SceneShaders.targets.spec.actor.length==0) return new Variant(color, null, null);
+        if (blended(p) || SceneShaders.targets.spec.targets(Stage.actor).length==0) return new Variant(color, null, null);
         return new Variant(color, variant(p,true,false,lab,skin),
                 p.getVertexFormatBinding(0) == DefaultVertexFormat.ENTITY ? variant(p,true,true,lab,skin) : null);
     }
@@ -182,12 +182,12 @@ public final class ActorPass {
     /** Run after the original solid pass closes and before copying the opaque color/depth. */
     public void writeData(GpuTextureView depth) {
         var targets=SceneShaders.targets;
-        if (targets.spec.actor.length==0) {
+        if (targets.spec.targets(Stage.actor).length==0) {
             replay.clear();
             return;
         }
         var descriptor=RenderPassDescriptor.builder(() -> "Actor attributes").withDepthAttachment(depth);
-        targets.attach(descriptor,targets.spec.actor);
+        targets.attach(descriptor,targets.spec.targets(Stage.actor));
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             SceneShaders.bind(pass,Stage.actor);
             for (var d : replay) d.draw(pass);

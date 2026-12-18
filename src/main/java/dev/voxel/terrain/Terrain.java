@@ -44,7 +44,7 @@ public final class Terrain implements AutoCloseable {
                 .withDepthStencilState(original.getDepthStencilState())
                 .withColorTargetState(0, output);
         var targets=SceneShaders.targets;
-        targets.pipeline(builder,blended ? targets.spec.translucent : targets.spec.opaque,1,output,withLab);
+        targets.pipeline(builder,blended ? targets.spec.targets(Stage.translucent) : targets.spec.targets(Stage.opaque),1,output,withLab);
         for (var layout : original.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
         if (withLab) builder
                 .withShaderDefine("LAB_PBR")
@@ -78,7 +78,7 @@ public final class Terrain implements AutoCloseable {
         var descriptor = RenderPassDescriptor.builder(() -> "Scene " + group)
                 .withColorAttachment(target.getColorTextureView())
                 .withDepthAttachment(target.getDepthTextureView());
-        targets.attach(descriptor,solid ? targets.spec.opaque : targets.spec.translucent);
+        targets.attach(descriptor,solid ? targets.spec.targets(Stage.opaque) : targets.spec.targets(Stage.translucent));
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             drawing = SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
             withLab = drawing && targets.lab && materials.index!=null;

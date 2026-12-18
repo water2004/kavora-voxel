@@ -37,13 +37,13 @@ final class RainColumns {
         dirty.set(grid.slot(x,0,z));
     }
 
-    void update(ClientLevel level, int cx, int cz, LevelChunk chunk, boolean raining) {
+    void update(ClientLevel level, int cx, int cz, LevelChunk chunk) {
         int page = grid.slot(cx,0,cz);
         if (owners[page] != chunk) {
             owners[page] = chunk;
             dirty.set(page);
         }
-        if (!raining || !dirty.get(page)) return;
+        if (!dirty.get(page)) return;
         dirty.clear(page);
         int start = page << 9;
         boolean changed = false;

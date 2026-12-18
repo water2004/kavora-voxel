@@ -221,7 +221,7 @@ public final class VoxelWorld {
         }
     }
 
-    public void update(ClientLevel level, int camX, int camY, int camZ, boolean raining) {
+    public void update(ClientLevel level, int camX, int camY, int camZ) {
         if (this.level != level) {
             if (this.level != null) ((Tracked) this.level).voxel$watch(null);
             this.level = level;
@@ -249,7 +249,7 @@ public final class VoxelWorld {
         for (int x = minX >> 4; x < (minX >> 4) + grid.x(); x++) {
             for (int z = minZ >> 4; z < (minZ >> 4) + grid.z(); z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                if (rain != null) rain.update(level, x, z, chunk, raining);
+                if (rain != null) rain.update(level, x, z, chunk);
                 if (cells == null) continue;
                 for (int y = minY >> 4; y < (minY >> 4) + grid.y(); y++) {
                     int p = grid.slot(x, y, z);
@@ -315,7 +315,7 @@ public final class VoxelWorld {
             else upload.accept(cellBytes+versionBytes,versions.slice(versionBytes,4));
         }
         if (region!=null) region.flush(level);
-        if (raining && rain != null) rain.flush(rainUpload);
+        if (rain != null) rain.flush(rainUpload);
     }
 
     // A mesh upload may predate later edits. The oldest outstanding edit at

@@ -17,9 +17,11 @@ public record HostSpec(Set<Effect> owns, Terrain terrain) {
     }
 
     public enum Terrain { VANILLA, RENDER_DISTANCE }
-    public enum Phase { EXTRACTION, WORLD, OVERLAY, TICK }
+    public enum Phase { EXTRACTION, WORLD, OVERLAY, TICK, COMPOSITION }
 
     public enum Effect {
+        HAND("layer.hand", Phase.COMPOSITION),
+        FORWARD("layer.forward", Phase.COMPOSITION),
         CLOUDS("sky.clouds", Phase.WORLD),
         PRECIPITATION("weather.precipitation", Phase.WORLD),
         RAIN_SPLASH("particles.rain_splash", Phase.TICK),

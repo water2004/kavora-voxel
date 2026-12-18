@@ -270,7 +270,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
                     var target = batch.targets().get(index-1);
                     if (unpack == null) {
                         blit(cmd,s,output.image(),((VulkanGpuTexture)target.getColorTexture()).vkImage(),
-                                plan.width(),plan.height(),false);
+                                plan.width(),plan.height(),Blit.FLIP_COLOR);
                     } else {
                         // FFX emits one midpoint. Its input is dead after
                         // dispatch, so reuse it for unpacking the result.
@@ -300,18 +300,21 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         reconstructed = true;
         if (!record(sr,cmd,s,hdr,resolved,camera.reset)) {
             sr = null;
-            blit(cmd,s,hdr.image(),resolved.image(),width,height,false);
+            blit(cmd,s,hdr.image(),resolved.image(),width,height,Blit.COLOR);
             VulkanCommandEncoder.memoryBarrier(cmd,s);
         }
     }
 
-    private void blit(VkCommandBuffer cmd, MemoryStack s, long src, long dst, int w, int h, boolean z) {
+    private enum Blit { COLOR, FLIP_COLOR, DEPTH }
+
+    private void blit(VkCommandBuffer cmd, MemoryStack s, long src, long dst, int w, int h, Blit mode) {
+        boolean z=mode==Blit.DEPTH, flip=mode==Blit.FLIP_COLOR;
         var copy = VkImageBlit.calloc(1,s);
         int aspect = z ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
         copy.srcSubresource().aspectMask(aspect).layerCount(1);
         copy.dstSubresource().aspectMask(aspect).layerCount(1);
-        copy.srcOffsets(0).set(0,z ? 0 : h,0);
-        copy.srcOffsets(1).set(w,z ? h : 0,1);
+        copy.srcOffsets(0).set(0,flip ? h : 0,0);
+        copy.srcOffsets(1).set(w,flip ? 0 : h,1);
         copy.dstOffsets(1).set(plan.width(),plan.height(),1);
         vkCmdBlitImage(cmd,src,VK_IMAGE_LAYOUT_GENERAL,dst,VK_IMAGE_LAYOUT_GENERAL,copy,
                 z || w == plan.width() && h == plan.height() ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
@@ -344,7 +347,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         if (reduced != null) {
             long from = ((VulkanGpuTexture)reduced.getDepthTexture()).vkImage();
             long to = ((VulkanGpuTexture)main.getDepthTexture()).vkImage();
-            blit(cmd,s,from,to,width,height,true);
+            blit(cmd,s,from,to,width,height,Blit.DEPTH);
         }
         VulkanCommandEncoder.memoryBarrier(cmd,s);
         rendered = true;
@@ -381,7 +384,7 @@ final class FramePipeline implements AutoCloseable, ShaderFrame {
         try (var s = MemoryStack.stackPush()) {
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
             VulkanCommandEncoder.memoryBarrier(cmd,s);
-            blit(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),clean.image(),plan.width(),plan.height(),false);
+            blit(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),clean.image(),plan.width(),plan.height(),Blit.FLIP_COLOR);
             boolean reset = camera.reset || !consecutive;
             // FFX recycles its private image views at the next dispatch.
             // Wait only for the last use of those views. The early world

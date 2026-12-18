@@ -1,5 +1,6 @@
 package dev.voxel.terrain;
 
+import dev.voxel.vk.SceneSpec.Stage;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
@@ -47,13 +48,13 @@ public final class SceneTargets implements AutoCloseable {
         this.spec=spec;
         lab=spec.usesLab();
         spec.attachments.forEach((key,value) -> targets.put(key,new Attachment(value)));
-        for (var name:spec.hand) targets.get(name).hand=true;
+        for (var name:spec.targets(Stage.hand)) targets.get(name).hand=true;
     }
 
     public static void validate(SceneSpec spec) {
-        if (spec!=null && Math.max(Math.max(spec.actor.length,spec.hand.length),1+Math.max(spec.opaque.length,spec.translucent.length))
-                >ColorTargetState.MAX_COLOR_TARGETS)
-            throw new IllegalArgumentException("Too many color attachments for RenderPearl");
+        if (spec!=null) for (var stage:Stage.values())
+            if (stage.primaryColors+spec.targets(stage).length>ColorTargetState.MAX_COLOR_TARGETS)
+                throw new IllegalArgumentException("Too many color attachments for "+stage);
     }
 
     void begin(RenderTarget frame,boolean lab) {

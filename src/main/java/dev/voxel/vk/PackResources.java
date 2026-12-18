@@ -24,6 +24,7 @@ final class PackResources implements AutoCloseable {
         final GraphPlan.Target plan;
         final StorageImage[] frames;
         int current;
+        boolean written;
 
         final boolean history,currentSampler;
 
@@ -38,6 +39,10 @@ final class PackResources implements AutoCloseable {
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Target> targets=new ArrayList<>();
     private final ArrayList<Target> sceneHistory=new ArrayList<>();
+    private record Empty(PackSpec.Format format,boolean volume) {}
+    private final Map<Empty,StorageImage> emptyImages=new HashMap<>();
+    private record Access(int binding,Target target,GraphPlan.Operation producer,SceneSpec.OnSkip policy,StorageImage zero) {}
+    private final Map<SceneSpec.Stage,List<Access>> access=new EnumMap<>(SceneSpec.Stage.class);
     private final Map<Integer,TextureViewAndSampler> sceneViews=new HashMap<>();
     private final Map<String,VulkanGpuSampler> samplers=new HashMap<>();
     private final GraphPlan plan;
@@ -62,6 +67,26 @@ final class PackResources implements AutoCloseable {
         this.encoder=encoder;
     }
 
+    // An explicitly optional view has a real, zero-initialized image of its
+    // declared type. Never alias it to unrelated scene color or depth.
+    StorageImage zero(PackSpec.Format format,boolean volume) {
+        return emptyImages.computeIfAbsent(new Empty(format,volume),k->track(SharedTexture.create(device,1,1,1,1,1,
+                format(format),VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,volume)));
+    }
+
+    void beforeDraw(SceneSpec.Stage stage) {
+        for (var read:access.getOrDefault(stage,List.of())) {
+            var t=read.target;
+            var source=t.frames[t.current];
+            if (!read.producer.executed) {
+                if (read.policy==SceneSpec.OnSkip.zero) source=read.zero;
+                else if (read.policy!=SceneSpec.OnSkip.retain || !t.written)
+                    throw new IllegalStateException(stage+" requires "+read.producer.pass+" for binding "+read.binding);
+            } else t.written=true;
+            expose(read.binding,source,t.plan.image.sampler);
+        }
+    }
+
     long bytes() { return bytes+buffers.bytes(); }
     long output() { return output.image(); }
     long foreground() { return foreground==null?0:foreground.image(); }
@@ -69,8 +94,10 @@ final class PackResources implements AutoCloseable {
     // leave the previous image visible even when other histories advance.
     void publish() {
         buffers.publish();
-        for (var t:targets) if (t.plan.w!=0 && t.plan.publisher!=null && t.plan.publisher.executed)
+        for (var t:targets) if (t.plan.w!=0 && t.plan.publisher!=null && plan.operations[t.plan.publisher.index].executed) {
             t.current^=1;
+            t.plan.published=true;
+        }
     }
 
     long sampler(String name) {
@@ -136,9 +163,21 @@ final class PackResources implements AutoCloseable {
     }
 
     void initialize(boolean batch) throws IOException {
-        if (spec.data.buffers.length==0 && spec.data.textures.length==0) return;
+        if (spec.capture!=null) for (var stage:SceneSpec.Stage.values())
+            for (var read:spec.capture.samplers(stage).values()) if (read.after()!=null) {
+                int binding=read.binding();
+                var target=targets.stream().filter(t->t.plan.image.sampled==binding || t.plan.image.binding==binding)
+                        .findFirst().orElseThrow();
+                var image=target.plan.image;
+                var zero=read.onSkip()==SceneSpec.OnSkip.zero?zero(image.format,image.size.length==3):null;
+                access.computeIfAbsent(stage,k->new ArrayList<>())
+                        .add(new Access(binding,target,plan.operation(read.after()),read.onSkip(),zero));
+            }
+        if (spec.data.buffers.length==0 && spec.data.textures.length==0 && emptyImages.isEmpty()) return;
         try (var stack=MemoryStack.stackPush()) {
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
+            emptyImages.forEach((k,image)->image.initialize(cmd,stack,true,
+                    k.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT));
             for (var b:spec.data.buffers) if (b.file()!=null) buffers.load(spec,b,cmd,stack);
             for(var t:spec.data.textures) {
                 if (!profile.allows(t.requires(),batch)) continue;
@@ -198,9 +237,10 @@ final class PackResources implements AutoCloseable {
         var size=t.plan;
         var def=size.image;
         release(t);
+        t.written=t.plan.published=false;
         if (size.w==0) return;
         boolean visible=t.history || t.currentSampler;
-        boolean copyOut=def.binding==spec.data.output || def.binding==spec.data.foreground;
+        boolean copyOut=spec.data.presentation.display(def.binding);
         for (int i=0;i<t.frames.length;i++) {
             t.frames[i]=track(StorageImage.target(device,size.w,size.h,size.d,def,copyOut,visible));
             try (var init=MemoryStack.stackPush()) {
@@ -219,7 +259,7 @@ final class PackResources implements AutoCloseable {
             if (t.plan.update(false) || reset) {
                 if (cmd==null) cmd=encoder.allocateAndBeginTransientCommandBuffer();
                 allocate(cmd,t);
-                t.plan.publisher.invalidate();
+                plan.operations[t.plan.publisher.index].invalidate();
             }
             expose(def.previous,t.frames[t.current^1],def.sampler);
         }
@@ -230,22 +270,21 @@ final class PackResources implements AutoCloseable {
         }
     }
 
-    boolean resize(VkCommandBuffer cmd,boolean reconstruct) {
+    boolean resize(VkCommandBuffer cmd,boolean reconstruct,boolean discard) {
         boolean reset=output==null;
         for (var t:targets) {
             var size=t.plan;
             var def=size.image;
-            if (!t.history && size.update(reconstruct)) {
+            if (discard) t.written=false;
+            if (!t.history && (size.update(reconstruct) || discard && size.publisher!=null)) {
                 if (size.publisher==null) reset=true;
                 allocate(cmd,t);
             }
-            if (size.w!=0 && t.currentSampler)
-                expose(def.sampled>=0?def.sampled:def.binding,t.frames[t.current],def.sampler);
-            if (def.binding==spec.data.output || def.binding==spec.data.foreground) {
+            if (spec.data.presentation.display(def.binding)) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
                         !(def.format==PackSpec.Format.r32ui || def.format==PackSpec.Format.rgba8))
                     throw new IllegalArgumentException("Output must be a display-sized r32ui or rgba8 image");
-                if (def.binding==spec.data.output) output=t.frames[0];
+                if (def.binding==spec.data.presentation.color()) output=t.frames[0];
                 else foreground=t.frames[0];
             }
         }
@@ -270,8 +309,10 @@ final class PackResources implements AutoCloseable {
             if (def.previous>=0) image(s,sets.get(spec.slot(def.previous)),t.frames[t.current^1].view(),
                     def.historyPort()==PackSpec.Port.sampler?sampler(def.sampler):0);
         }
-        if (resolved!=0) for(var t:spec.data.images) if (t.resolved)
+        if (resolved!=0) {
+            var t=spec.data.image(spec.data.presentation.resolve().target());
             image(s,sets.get(spec.slot(t.sampled)),resolved,sampler(t.sampler));
+        }
     }
     static void image(MemoryStack stack,VkWriteDescriptorSet set,long view,long sampler) {
         set.descriptorType(sampler==0?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
@@ -302,6 +343,8 @@ final class PackResources implements AutoCloseable {
         for (var t:targets) release(t);
         buffers.close();
         for(var t:textures) retire(t.image);
+        emptyImages.values().forEach(this::retire);
+        emptyImages.clear();
         sceneViews.clear();
         samplers.values().forEach(VulkanGpuSampler::close);
     }

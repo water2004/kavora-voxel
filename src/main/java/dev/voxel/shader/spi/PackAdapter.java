@@ -9,16 +9,8 @@ import net.minecraft.client.renderer.GameRenderer;
  * Calls are on the render thread. Compilation may continue on a worker.
  */
 public interface PackAdapter extends AutoCloseable {
-    enum Exports {
-        /** A finished scene, without frame generation inputs. */
-        COLOR,
-        /** Also exports unjittered motion and depth for frame interpolation. */
-        MOTION_DEPTH,
-        /** Also supplies a pre-tonemap HDR boundary and a reactive mask. */
-        TEMPORAL_HDR;
-
-        public boolean interpolation() { return this != COLOR; }
-        public boolean reconstruction() { return this == TEMPORAL_HDR; }
+    record Exports(boolean interpolation, boolean reconstruction) {
+        public static final Exports COLOR=new Exports(false,false);
     }
 
     /** Subpixel offsets, in render pixels. SDK reconstruction supplies its own sequence. */

@@ -5,6 +5,9 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.voxel.world.HeldLights;
+import dev.voxel.vk.PackSpec;
+import dev.voxel.vk.Input;
+import dev.voxel.shader.spi.HostSpec;
 import dev.voxel.world.VoxelWorld;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -23,7 +26,7 @@ public final class SceneCapture implements AutoCloseable {
                          GpuTextureView handColor,GpuTextureView handDepth) {}
 
     private TextureTarget opaque, forward;
-    private boolean separateForward;
+    private boolean separateForward,opaqueColor,opaqueDepth;
     private VoxelWorld world;
     private boolean active, copied, keyLight;
     private float sunAngle;
@@ -34,9 +37,11 @@ public final class SceneCapture implements AutoCloseable {
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
 
-    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, boolean separateForward) {
+    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, PackSpec spec) {
         active = level != null;
-        this.separateForward = separateForward;
+        separateForward=spec!=null && spec.owns(HostSpec.Effect.FORWARD);
+        opaqueColor=spec!=null && spec.reads(Input.opaqueColor);
+        opaqueDepth=spec!=null && spec.reads(Input.opaqueDepth);
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
         copied = false;
@@ -61,28 +66,30 @@ public final class SceneCapture implements AutoCloseable {
         } finally {
             ActorMotion.INSTANCE.end();
         }
-        opaque = snapshot("Opaque world", opaque, target);
-        opaque.copyColorFrom(target);
+        if (opaqueColor || opaqueDepth) {
+            opaque=snapshot("Opaque world",opaque,target,opaqueDepth);
+            if (opaqueColor) opaque.copyColorFrom(target);
+        }
         copied = true;
         if (!separateForward) return target;
-        forward = snapshot("Forward features", forward, target);
+        forward = snapshot("Forward features", forward, target,true);
         return forward;
     }
 
-    private static TextureTarget snapshot(String name, TextureTarget layer, RenderTarget target) {
+    private static TextureTarget snapshot(String name, TextureTarget layer, RenderTarget target,boolean depth) {
         if (layer == null) {
             layer = new TextureTarget(name, target.width, target.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
         } else if (target.width != layer.width || target.height != layer.height) {
             layer.resize(target.width, target.height);
         }
-        layer.copyDepthFrom(target);
+        if (depth) layer.copyDepthFrom(target);
         return layer;
     }
 
     public Layers layers() {
         boolean split = copied && separateForward;
         var hands=ActorPass.INSTANCE.hands.layer();
-        return new Layers(copied ? opaque.getDepthTextureView() : null, copied ? opaque.getColorTextureView() : null,
+        return new Layers(copied && opaqueDepth ? opaque.getDepthTextureView() : null, copied && opaqueColor ? opaque.getColorTextureView() : null,
                 split ? forward.getDepthTextureView() : null, split ? forward.getColorTextureView() : null,
                 copied ? ActorPass.INSTANCE.sun.depth() : null, terrain.labIndex(),
                 terrain.captured() || hands!=null ? SceneShaders.targets : null,

@@ -1,6 +1,5 @@
 package dev.voxel.shader.pack;
 
-import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.SceneShaders;
 import dev.voxel.terrain.MeshCapture.Field;
@@ -93,12 +92,12 @@ public final class PackRenderer implements PackAdapter {
     private Vec3 prevEye = Vec3.ZERO;
     private boolean history, disabled;
     private PipelineJob preparing;
-    private int frame, width, height;
+    private int frame;
     private FogType previousMedium;
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
     private double prevTime, seconds;
     private float elapsed, advance;
-    private double previousGameTime, wallSeconds, moisture;
+    private double previousGameTime, wallSeconds;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
@@ -112,7 +111,7 @@ public final class PackRenderer implements PackAdapter {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
     }
     @Override public java.util.List<Sample> jitter() { return samples; }
-    @Override public Exports exports() { return spec==null?Exports.COLOR:Exports.valueOf(spec.exports); }
+    @Override public Exports exports() { return spec==null?Exports.COLOR:new Exports(spec.interpolation(),spec.reconstruction()); }
     @Override public void openOptions(Screen parent) {
         Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this));
     }
@@ -202,7 +201,7 @@ public final class PackRenderer implements PackAdapter {
             spec.params.device.forEach((name,path) -> plan.vars.set(name,profile==null?0:profile.property(path,batch)));
         }
         plan.vars.set("daylight",skybox==Skybox.OVERWORLD);
-        plan.vars.set("nether",skybox==Skybox.NONE);
+        plan.vars.set("nether",level!=null && level.dimension()==Level.NETHER);
         plan.vars.set("end",skybox==Skybox.END);
         boolean trace=enabled && spec.reads(Input.acceleration) && DeviceProfile.raysAvailable() && plan.trace.test();
         plan.vars.set("trace",trace);
@@ -252,7 +251,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void skipWorld() {
-        scene.begin(null,Vec3.ZERO,false,0,false);
+        scene.begin(null,Vec3.ZERO,false,0,null);
         history=false;
     }
 
@@ -277,12 +276,12 @@ public final class PackRenderer implements PackAdapter {
         catalog.values.sample(plan,renderer,level);
         plan.vars.set("sunAngle",sunAngle);
         plan.vars.set("rain",rain);
-        sunAngle=(float)plan.sun.get();
         sampleFrame(renderer,output);
+        var reset=!history || output.resetHistory();
+        uniforms.scene(plan,reset);
         if (capture) {
-            scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
-            uniforms.scene(plan);
-            SceneShaders.sampleFrom(compute.beginScene(!history || output.resetHistory()));
+            scene.begin(level,camera.pos,plan.shadowEnabled.test(),(float)plan.shadowAngle.get(),spec);
+            SceneShaders.sampleFrom(compute.beginScene(reset));
         }
         else if (spec.reads(Input.lights)) scene.held.begin(level);
         dynamic.beginFrame(renderer);
@@ -305,18 +304,16 @@ public final class PackRenderer implements PackAdapter {
         vars.set("wallSeconds",fixedTime>=0 ? fixedTime+captureOffset : wallSeconds);
         vars.set("gameDelta",first?0:Math.max(0,gameTime-previousGameTime));
         previousGameTime=gameTime;
-        vars.set("moisture",first?rain:moisture);
-        moisture=plan.wetness.get();
-        vars.set("moisture",moisture);
-        var light=Daylight.at(sunAngle);
+        vars.set("hasPrevious",history && !output.resetHistory());
+        vars.set("mediumChanged",history && camera.fogType!=previousMedium);
         seconds=fixedTime>=0 ? (double)fixedTime+captureOffset : gameTime;
         advance=(float)(seconds-prevTime);
         vars.set("w",output.renderSize().width()); vars.set("h",output.renderSize().height());
         vars.set("outW",output.displaySize().width()); vars.set("outH",output.displaySize().height());
-        vars.set("sunY",light.y()); vars.set("lightAngle",(float)Math.atan2(light.lightX(),light.lightY()));
         vars.set("eyeX",eye.x); vars.set("eyeY",eye.y); vars.set("eyeZ",eye.z);
         vars.set("travel",eye.distanceTo(prevEye));
         vars.set("advance",advance); vars.set("sunTravel",sunTravel(sunAngle)); vars.set("rainChange",Math.abs(prevRain-rain));
+        vars.set("solarTurn",Math.IEEEremainder(prevSun-sunAngle,2*Math.PI));
         vars.set("seconds",seconds); vars.set("lastTime",prevTime);
         vars.set("immersed",camera.fogType==FogType.WATER);
         vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
@@ -330,10 +327,6 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public boolean shade(GameRenderer renderer,ShaderFrame output,Runnable translucent) {
-        if (translucent!=null && !plan.interleaves(SceneSpec.Stage.translucent)) {
-            translucent.run();
-            translucent=null;
-        }
         dynamic.finish(plan);
         var world = scene.localWorld();
         var terrain = scene.terrain;
@@ -361,7 +354,7 @@ public final class PackRenderer implements PackAdapter {
             history = false;
         }
         var vars=plan.vars;
-        if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0);
+        if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ());
 
         if (output.resetHistory()) history = false;
         current.set(output.projection()).mul(camera.viewRotationMatrix);
@@ -387,17 +380,11 @@ public final class PackRenderer implements PackAdapter {
 
         current.invert(inverse);
         float a = sunAngle;
-        boolean continuous = history && width == target.width && height == target.height
-                && eye.distanceToSqr(prevEye) < 16
-                && sunTravel(a) < .04;
-        boolean valid = continuous && camera.fogType==previousMedium;
-        previousMedium=camera.fogType;
-        width = target.width;
-        height = target.height;
-        uniforms.view(state,output,inverse,current,previous,world,prevEye,frame++,valid,terrainRadius);
-        var light=Daylight.at(a);
+        // Presentation callbacks receive only continuity of the source. Each
+        // pack owns its per-effect rejection thresholds and medium transitions.
+        vars.set("hasPrevious",history);
+        uniforms.view(state,output,inverse,current,previous,world,prevEye,frame,history,terrainRadius);
         dynamic.precipitation(plan,state.weatherRenderState);
-        vars.set("continuous",continuous);
         vars.set("captured",capture && terrain.captured()); vars.set("surface",surfaceInstances>0);
         vars.set("surfaceInstances",surfaceInstances);
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
@@ -411,27 +398,29 @@ public final class PackRenderer implements PackAdapter {
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
         vars.set("regionChanges",world==null?0:world.regionChanges());
         vars.set("regionMoved",world!=null && world.regionMoved());
-        prevTime=seconds;
-        uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,light,a,
-                continuous && skybox==Skybox.OVERWORLD ? prevSun-a : 0,seconds,elapsed,
-                valid && advance>0 && advance<.125f ? advance : 0,rain,(float)moisture,continuous,
-                world!=null && world.edited());
+        uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,a,
+                seconds,elapsed,rain,world!=null && world.edited());
         if (capture) uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
-        uniforms.update(plan);
         var hands=ActorPass.INSTANCE.hands;
         if (capture) hands.prepare(mobile==null?null:held.viewLighting());
-        Runnable hand=spec.handLayer()?() -> dynamic.renderHands(output.displaySize().width(),output.displaySize().height()):null;
-        if (hand!=null && !plan.interleaves(SceneSpec.Stage.hand)) {
-            hand.run();
-            hand=null;
-        }
+        var draws=new java.util.EnumMap<SceneSpec.Stage,Runnable>(SceneSpec.Stage.class);
+        if (translucent!=null) draws.put(SceneSpec.Stage.translucent,translucent);
+        if (spec.capturesHand()) draws.put(SceneSpec.Stage.hand,() ->
+                dynamic.renderHands(output.displaySize().width(),output.displaySize().height()));
         try {
-            history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene::layers,translucent,hand);
+            history=compute.render(output,history,elapsed,target,uniforms.blocks,mobile,scene::layers,draws);
         } finally {
             if (capture) scene.end();
         }
-        if (history && spec.handLayer()) hands.composed();
-        if (!history) scene.observe(null);
+        if (!history) {
+            scene.observe(null);
+            return false;
+        }
+        if (spec.owns(HostSpec.Effect.HAND)) hands.composed();
+        uniforms.commit();
+        frame++;
+        prevTime=seconds;
+        previousMedium=camera.fogType;
         previous.set(current);
         prevEye = eye;
         prevSun = a;

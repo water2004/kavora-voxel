@@ -1,6 +1,5 @@
 package dev.voxel.shader.pack;
 
-import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneShaders;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.vk.GraphPlan;
@@ -14,17 +13,22 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
+import org.joml.Matrix4f;
 
 /** One independently bound std140 block per requested service. */
 final class FrameUniforms {
     final Map<Input,ByteBuffer> blocks=new LinkedHashMap<>();
-    private final ByteBuffer camera,environment,parameters,shadow,scene;
+    private final ByteBuffer camera,environment,shadow,scene;
+    private final Matrix4f projection=new Matrix4f(),rotation=new Matrix4f();
+    private final Matrix4f lastProjection=new Matrix4f(),lastRotation=new Matrix4f();
+    private final org.joml.Vector3f optical=new org.joml.Vector3f(), lastOptical=new org.joml.Vector3f();
+    private int originX,originY,originZ,lastX,lastY,lastZ;
 
     FrameUniforms(GraphPlan plan) {
-        camera=block(plan,Input.camera,5*64+5*16);
-        environment=block(plan,Input.environment,6*16);
+        camera=block(plan,Input.camera,8*64+8*16);
+        environment=block(plan,Input.environment,3*16);
         shadow=block(plan,Input.shadowView,64+16);
-        parameters=block(plan,Input.parameters,plan.parameterBytes());
+        block(plan,Input.parameters,plan.parameterBytes());
         scene=plan.sceneParameterBytes()==0 ? null : ByteBuffer.allocateDirect(plan.sceneParameterBytes()).order(ByteOrder.nativeOrder());
         if (plan.spec.reads(Input.sceneParameters)) blocks.put(Input.sceneParameters,scene);
     }
@@ -51,25 +55,47 @@ final class FrameUniforms {
         camera.clear();
         matrix(camera,inverse);
         matrix(camera,current);
-        matrix(camera,previous);
+        matrix(camera,valid?previous:current);
         matrix(camera,output.projection());
-        matrix(camera,c.viewRotationMatrix);
+        rotation.set(c.viewRotationMatrix);
+        matrix(camera,rotation);
+        var jitter=output.jitter();
+        projection.set(output.projection());
+        projection.m20(projection.m20()-2*jitter.x()/output.renderSize().width());
+        projection.m21(projection.m21()-2*jitter.y()/output.renderSize().height());
+        matrix(camera,projection);
+        matrix(camera,valid?lastProjection:projection);
+        matrix(camera,valid?lastRotation:rotation);
+        originX=ox; originY=oy; originZ=oz;
+        camera.putInt(valid?lastX:ox).putInt(valid?lastY:oy).putInt(valid?lastZ:oz)
+                .putInt(output.temporal()==ShaderFrame.Temporal.LOADER?1:0);
+        if (!valid) last=pos;
         camera.putInt(ox).putInt(oy).putInt(oz).putInt(frame);
         camera.putFloat((float)(pos.x-ox)).putFloat((float)(pos.y-oy)).putFloat((float)(pos.z-oz)).putInt(valid?1:0);
         camera.putFloat((float)(pos.x-last.x)).putFloat((float)(pos.y-last.y)).putFloat((float)(pos.z-last.z)).putFloat(terrainRadius);
-        var jitter=output.jitter();
         camera.putFloat(jitter.x()).putFloat(jitter.y()).putFloat(jitter.previousX()).putFloat(jitter.previousY());
         camera.putInt(output.renderSize().width()).putInt(output.renderSize().height())
-              .putInt(output.displaySize().width()).putInt(output.displaySize().height()).flip();
+              .putInt(output.displaySize().width()).putInt(output.displaySize().height());
+        // Homogeneous image of the projection centre. Stays relative to
+        // the camera even at the world border.
+        optical.set(inverse.m20(),inverse.m21(),inverse.m22()).div(inverse.m23());
+        var prior=valid?lastOptical:optical;
+        camera.putFloat(optical.x).putFloat(optical.y).putFloat(optical.z).putInt(0);
+        camera.putFloat(prior.x).putFloat(prior.y).putFloat(prior.z).putInt(0).flip();
     }
 
-    void environment(LevelRenderState state,ClientLevel level,boolean end,Daylight light,float angle,float turn,
-                     double seconds,float elapsed,float delta,float rain,float wetness,boolean continuous,
-                     boolean edited) {
+    void commit() {
+        lastOptical.set(optical);
+        lastProjection.set(projection);
+        lastRotation.set(rotation);
+        lastX=originX; lastY=originY; lastZ=originZ;
+    }
+
+    void environment(LevelRenderState state,ClientLevel level,boolean end,float angle,
+                     double seconds,float elapsed,float rain,boolean edited) {
         if (environment==null) return;
         var dst=environment.clear();
-        dst.putFloat(light.x()).putFloat(light.y()).putFloat(Daylight.RADIUS).putFloat(rain);
-        dst.putFloat(light.lightX()).putFloat(light.lightY()).putFloat(light.moon()?1:0).putFloat(light.weight());
+        dst.putFloat(angle).putFloat(rain).putFloat(elapsed).putInt(edited?1:0);
         var flash=end ? level.endFlashState() : null;
         if (flash!=null) {
             double y=Math.toRadians(180-flash.getYAngle()), x=Math.toRadians(-90-flash.getXAngle());
@@ -78,8 +104,7 @@ final class FrameUniforms {
         } else dst.putLong(0).putLong(0);
         Vec3 eye=state.cameraRenderState.pos;
         dst.putFloat((float)(eye.x%65536)).putFloat((float)eye.y).putFloat((float)(eye.z%65536)).putFloat((float)(seconds%65536));
-        dst.putFloat(elapsed).putFloat(delta).putFloat(turn).putFloat(wetness);
-        dst.putInt(continuous?1:0).putInt(edited?1:0).putFloat(angle).putFloat(0).flip();
+        dst.flip();
     }
 
     void shadowView(dev.voxel.vk.SceneSpec.Shadow settings,Matrix4fc projection) {
@@ -91,14 +116,8 @@ final class FrameUniforms {
               .putFloat(settings.width()/settings.resolution()).putInt(projection!=null?1:0).flip();
     }
 
-    void scene(GraphPlan plan) {
-        if (scene==null) return;
-        plan.sceneParameters(scene.clear());
-        SceneShaders.upload(scene.flip().duplicate());
-    }
-
-    void update(GraphPlan plan) {
-        plan.update(parameters==null ? null : parameters.clear());
-        if (parameters!=null) parameters.flip();
+    void scene(GraphPlan plan,boolean reset) {
+        plan.beginScene(reset,scene==null ? null : scene.clear());
+        if (scene!=null) SceneShaders.upload(scene.flip().duplicate());
     }
 }

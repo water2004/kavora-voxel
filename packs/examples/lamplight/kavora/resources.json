@@ -9,5 +9,5 @@
   },
   "buffers":[{"binding":7,"bytes":"worldPages*(1024*4+64*8)"}],
   "images":[{"binding":6,"format":"r32ui", "usage":["storage"]}],
-  "output":6
+  "presentation": {"color": 6}
 }

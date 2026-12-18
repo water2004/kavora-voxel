@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Map;
+import dev.voxel.vk.SceneSpec.Stage;
 import java.util.function.Supplier;
 import java.util.function.IntFunction;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
@@ -83,9 +85,9 @@ public final class GraphExecutor implements AutoCloseable {
         resources=new PackResources(plan,capabilities,encoder,streams);
         scene=new SceneBindings(spec,resources,worldInputs,localBytes,surfaceOffset,worldBytes);
         try (MemoryStack s = MemoryStack.stackPush()) {
-            if (batch!=null) spec.data.batch.spaces().forEach((key,def) -> spaces.put(key,
-                    new Space(new BatchWorkspace(batch,device,encoder,def.mode()),
-                            plan.vars.compile(def.size()),plan.vars.compile(def.clear()))));
+            if (batch!=null) plan.spaces.forEach((key,def) -> spaces.put(key,
+                    new Space(new BatchWorkspace(batch,device,encoder,spec.data.batch.spaces().get(key).mode()),
+                            def.size(),def.clear())));
             resources.initialize(batch!=null);
             if (worldBytes!=0) initializeWorld(s);
             profile=GpuProfile.open(device,plan);
@@ -122,8 +124,9 @@ public final class GraphExecutor implements AutoCloseable {
     }
 
     public IntFunction<TextureViewAndSampler> beginScene(boolean reset) {
+        fresh|=reset;
         if (plan.sceneAccess.empty()) return null;
-        resources.beginScene(reset);
+        resources.beginScene(fresh);
         return resources::sceneView;
     }
 
@@ -276,24 +279,30 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
-                          Supplier<Layers> layers,Runnable translucent,Runnable hand) {
+                          Supplier<Layers> layers,Map<Stage,Runnable> draws) {
         if (closed || !supports(target)) {
-            if (translucent!=null) translucent.run();
+            draws.values().forEach(Runnable::run);
             uploads.clear();
             return false;
         }
         try (MemoryStack stack=MemoryStack.stackPush()) {
+            for (var stage:spec.schedule.at(0)) {
+                var draw=draws.get(stage);
+                if (draw!=null) draw.run();
+            }
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
             if (profile!=null) profile.mark(cmd,1);
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
-            fresh |= resources.resize(cmd,reconstruct);
+            fresh|=resources.resize(cmd,reconstruct,fresh);
             boolean matrix=prepareBatch(cmd,stack);
-            plan.prepare(fresh,distantDirty,matrix);
             geometry.prepare();
-            if (geometry.resident!=null) plan.vars.set("terrainSlots",geometry.resident.slots());
+            plan.vars.set("terrainSlots",geometry.resident==null?0:geometry.resident.slots());
+            var captured=layers.get();
+            scene.observe(captured,plan.vars);
+            plan.prepare(fresh,distantDirty,matrix,uniforms.get(Input.parameters));
             if (trace()) {
                 if (rayScene==null) rayScene=spec.terrainRays()
                         ? new TerrainScene(capabilities,encoder,geometry,spec.triangles)
@@ -301,7 +310,7 @@ public final class GraphExecutor implements AutoCloseable {
                 rayScene.collect();
             }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
-            var sets=bindings(stack,inputs,target,layers.get(),uniforms);
+            var sets=bindings(stack,inputs,target,captured,uniforms);
             kernels.textures(encoder,dynamic.textures(),target.getColorTextureView(),resources.sampler("nearest"));
             if (spec.reads(Input.lights)) {
                 bytes+=mobile.remaining();
@@ -318,18 +327,15 @@ public final class GraphExecutor implements AutoCloseable {
             Space active=null;
             for(var op:plan.operations) {
                 var pass=op.pass;
-                // The scene and the graph share one submission timeline and history.
-                // Rebind the newly captured layers after each draw boundary.
-                for (var stage:op.draws) {
+                if (pass.index!=0) for (var stage:spec.schedule.at(pass.index)) {
                     if (profile!=null) profile.mark(cmd,++mark);
-                    var draw=switch(stage) {
-                        case translucent -> translucent;
-                        case hand -> hand;
-                        default -> throw new AssertionError(stage);
-                    };
-                    if (draw!=null) cmd=draw(cmd,stack,draw);
+                    var draw=draws.get(stage);
+                    if (draw!=null) {
+                        resources.beforeDraw(stage);
+                        cmd=draw(cmd,stack,draw);
+                        scene.bind(stack,sets,inputs,target,layers.get(),worldBuffer);
+                    }
                 }
-                if (op.draws.length!=0) scene.bind(stack,sets,inputs,target,layers.get(),worldBuffer);
                 if (pass.index>0 && profile!=null) profile.mark(cmd,++mark);
                 cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
@@ -354,11 +360,10 @@ public final class GraphExecutor implements AutoCloseable {
                 switch(pass.kind) {
                     case copy -> resources.copy(cmd,stack,pass.copy);
                     case batch -> active.workspace.run(cmd,stack,sets);
-                    case reconstruct -> {
-                        if (reconstruct) frame.reconstruct(cmd,stack);
+                    case program -> {
+                        if (reconstruct && spec.data.presentation.boundary(pass)) frame.reconstruct(cmd,stack);
                         else kernels.run(encoder,cmd,op,sets,resources);
                     }
-                    case program -> kernels.run(encoder,cmd,op,sets,resources);
                 }
                 VulkanCommandEncoder.memoryBarrier(cmd,stack);
                 op.completed();
@@ -375,6 +380,7 @@ public final class GraphExecutor implements AutoCloseable {
             encoder.execute(cmd);
             fresh=distantDirty=false;
             resources.publish();
+            plan.commit();
             geometry.publish();
             return true;
         }
