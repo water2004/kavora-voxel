@@ -19,7 +19,8 @@ import static org.lwjgl.vulkan.VK12.*;
 /** Read timestamps only when RenderPearl retires the submission. No queue waits. */
 final class GpuProfile extends VulkanQueryPool {
     private static final int SLOT_COUNT = VulkanCommandEncoder.MAX_SUBMITS_IN_FLIGHT + 1;
-    private final int marks;
+    private final int marks, passCount;
+    private final boolean summary;
     private final VulkanDevice device;
     private final PrintWriter csv;
     private final StringBuilder line = new StringBuilder(192);
@@ -56,7 +57,7 @@ final class GpuProfile extends VulkanQueryPool {
             }
             boolean budget = hasMemoryBudget(physical);
             var out = new PrintWriter(Files.newBufferedWriter(Path.of("voxel-gpu.csv")));
-            return new GpuProfile(device, out, bits, localMask, budget,spec);
+            return new GpuProfile(device,out,bits,localMask,budget,spec,Boolean.getBoolean("voxel.profile.summary"));
         } catch (IOException | RuntimeException e) {
             LoggerFactory.getLogger(GpuProfile.class).warn("GPU profile disabled", e);
             return null;
@@ -78,9 +79,12 @@ final class GpuProfile extends VulkanQueryPool {
         }
     }
 
-    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget,PackSpec spec) {
-        super(device, SLOT_COUNT * (spec.steps.length+9));
-        marks=spec.steps.length+9;
+    private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget,
+                       PackSpec spec, boolean summary) {
+        super(device, SLOT_COUNT * ((summary?1:spec.steps.length)+9));
+        this.summary=summary;
+        passCount=spec.steps.length;
+        marks=(summary?1:passCount)+9;
         this.device = device;
         csv = out;
         validMask = -1L >>> (64 - bits);
@@ -88,7 +92,8 @@ final class GpuProfile extends VulkanQueryPool {
         memoryBudget = budget;
         periodMs = device.getDeviceInfo().timestampPeriod() * 1e-6;
         csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
-        for (Pass pass : spec.steps) csv.print(pass.name + "_ms,");
+        if (summary) csv.print("graph_ms,");
+        else for (Pass pass : spec.steps) csv.print(pass.name + "_ms,");
         csv.println("copy_ms,late_world_ms,frame_generation_ms,hud_ms,defer_present_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
             + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
             + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");
@@ -130,6 +135,11 @@ final class GpuProfile extends VulkanQueryPool {
 
     void mark(VkCommandBuffer cmd, int id) {
         if (base >= 0 && !rendered) {
+            // No timestamp commands between passes when measuring overlap.
+            if (summary && id>2) {
+                if (id<passCount+2) return;
+                id-=passCount-1;
+            }
             // Some drivers account a short dispatch to the next interval even
             // at BOTTOM_OF_PIPE. Request full isolation only for attribution:
             // each timestamp then includes the cost of an extra global barrier.
