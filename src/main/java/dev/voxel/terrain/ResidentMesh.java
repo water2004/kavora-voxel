@@ -7,10 +7,12 @@ import dev.voxel.terrain.TerrainGeometry.Section;
 import java.util.ArrayList;
 import java.util.HashMap;
 
+import static dev.voxel.vk.TerrainLayout.*;
+
 /** Optional read-only view of uploaded terrain, independent of camera culling.
  * A section owns any number of pages. Removing one moves at most one other page. */
 public final class ResidentMesh {
-    private static final int PAGE_QUADS=64, QUAD_WORDS=20, PAGE_BYTES=16+4*PAGE_QUADS*QUAD_WORDS;
+    private static final int PAGE_BYTES = Integer.BYTES * PAGE_WORDS;
     public final SceneStream stream=new SceneStream();
     private static final class Page { int slot; }
     private final ArrayList<Page> slots=new ArrayList<>();

@@ -19,23 +19,30 @@ struct TerrainVertex {
     uint tag;
     uint material;
 };
+TerrainVertex decodeTerrainVertex(uvec2 position, uint color, uint uv, uint attr) {
+    return TerrainVertex(terrainPosition(position),terrainUv(uv),unpackUnorm4x8(color),
+        terrainLight(attr),(attr>>19u)&31u,(attr>>16u)&7u);
+}
 #ifdef KV_INPUT_TERRAIN_MESH
 // Draw terrainSlots instances. Slots are frame-local, including padding at page ends.
 layout(std430,binding=KV_INPUT_TERRAIN_MESH) readonly buffer ResidentTerrain {
     uint terrainWords[];
 };
+uint terrainPageOffset(uint slot) {
+    return (slot/uint(KV_TERRAIN_PAGE_QUADS))*uint(KV_TERRAIN_PAGE_WORDS);
+}
 bool terrainQuad(uint slot,out ivec3 section,out uint layer) {
-    uint page=(slot/64u)*1284u;
+    uint page=terrainPageOffset(slot);
     section=ivec3(terrainWords[page],terrainWords[page+1u],terrainWords[page+2u]);
     uint meta=terrainWords[page+3u];
     layer=meta>>16u;
-    return (slot%64u)<(meta&65535u);
+    return (slot%uint(KV_TERRAIN_PAGE_QUADS))<(meta&65535u);
 }
 TerrainVertex terrainVertex(uint slot,uint vertex) {
-    uint w=(slot/64u)*1284u+4u+(slot%64u)*20u+vertex*5u;
-    uint attr=terrainWords[w+4u];
-    return TerrainVertex(terrainPosition(uvec2(terrainWords[w],terrainWords[w+1u])),terrainUv(terrainWords[w+3u]),
-        unpackUnorm4x8(terrainWords[w+2u]),terrainLight(attr),(attr>>19u)&31u,(attr>>16u)&7u);
+    uint w=terrainPageOffset(slot)+uint(KV_TERRAIN_PAGE_HEADER_WORDS)
+          +(slot%uint(KV_TERRAIN_PAGE_QUADS))*uint(KV_TERRAIN_QUAD_WORDS)+vertex*uint(KV_TERRAIN_VERTEX_WORDS);
+    return decodeTerrainVertex(uvec2(terrainWords[w],terrainWords[w+1u]),
+        terrainWords[w+2u],terrainWords[w+3u],terrainWords[w+4u]);
 }
 #endif
 
@@ -53,7 +60,7 @@ struct MeshChange {
     bool present;
 };
 MeshChange meshChange(uint i) {
-    uint w=8u*i;
+    uint w=uint(KV_TERRAIN_CHANGE_WORDS)*i;
     return MeshChange(ivec3(meshWords[w],meshWords[w+1u],meshWords[w+2u]),meshWords[w+3u],
         uvec3(meshWords[w+4u],meshWords[w+5u],meshWords[w+6u]),meshWords[w+7u]!=0u);
 }
@@ -62,10 +69,9 @@ uint meshLayer(MeshChange change,uint localQuad) {
            localQuad<change.layers.x+change.layers.y ? TERRAIN_CUTOUT : TERRAIN_TRANSLUCENT;
 }
 TerrainVertex meshVertex(uint quad,uint vertex) {
-    uint w=meshHeader.x*8u+quad*20u+vertex*5u;
-    uint attr=meshWords[w+4u];
-    return TerrainVertex(terrainPosition(uvec2(meshWords[w],meshWords[w+1u])),terrainUv(meshWords[w+3u]),
-        unpackUnorm4x8(meshWords[w+2u]),terrainLight(attr),(attr>>19u)&31u,(attr>>16u)&7u);
+    uint w=meshHeader.x*uint(KV_TERRAIN_CHANGE_WORDS)+quad*uint(KV_TERRAIN_QUAD_WORDS)+vertex*uint(KV_TERRAIN_VERTEX_WORDS);
+    return decodeTerrainVertex(uvec2(meshWords[w],meshWords[w+1u]),
+        meshWords[w+2u],meshWords[w+3u],meshWords[w+4u]);
 }
 #endif
 #endif

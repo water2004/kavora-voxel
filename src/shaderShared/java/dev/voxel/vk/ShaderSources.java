@@ -70,6 +70,14 @@ final class ShaderSources {
         spec.imports.forEach((input,binding) -> {
             if (Input.standard(input)) define(header,"KV_INPUT_",input.path().replace('.','_'),binding);
         });
+        if (spec.reads(Input.mesh) || spec.reads(Input.meshChanges)) {
+            define(header,"KV_TERRAIN_","vertexWords",TerrainLayout.VERTEX_WORDS);
+            define(header,"KV_TERRAIN_","quadWords",TerrainLayout.QUAD_WORDS);
+            define(header,"KV_TERRAIN_","changeWords",TerrainLayout.CHANGE_WORDS);
+            define(header,"KV_TERRAIN_","pageQuads",TerrainLayout.PAGE_QUADS);
+            define(header,"KV_TERRAIN_","pageHeaderWords",TerrainLayout.PAGE_HEADER_WORDS);
+            define(header,"KV_TERRAIN_","pageWords",TerrainLayout.PAGE_WORDS);
+        }
         bindings=header.toString();
         directory = override!=null ? override : spec.file("programs");
     }

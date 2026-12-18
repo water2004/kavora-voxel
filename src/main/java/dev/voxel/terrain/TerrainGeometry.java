@@ -9,6 +9,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.impl.Compact
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static dev.voxel.vk.TerrainLayout.*;
 import static net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses.*;
 
 /** One accepted section replacement per coordinate per submitted frame.
@@ -20,7 +21,7 @@ public final class TerrainGeometry {
     }
 
     private static final TerrainRenderPass[] LAYERS={SOLID,CUTOUT,TRANSLUCENT};
-    private static final int QUAD_BYTES=4*CompactChunkVertex.STRIDE;
+    private static final int QUAD_BYTES = Integer.BYTES * QUAD_WORDS;
     private final LinkedHashMap<Section,Mesh> pending=new LinkedHashMap<>();
     public final SceneStream changes;
     private int quads, generation;
@@ -63,14 +64,15 @@ public final class TerrainGeometry {
     void upload(ChunkBuildOutput output) {
         var s=output.section;
         var key=new Section(s.getChunkX(),s.getChunkY(),s.getChunkZ());
-        if (!(ChunkMeshFormats.getCurrent() instanceof CompactChunkVertex)) {
+        if (!(ChunkMeshFormats.getCurrent() instanceof CompactChunkVertex)
+                || CompactChunkVertex.STRIDE != Integer.BYTES * VERTEX_WORDS) {
             // Withdraw stale geometry rather than interpreting an unknown layout.
             replace(key,null);
             return;
         }
         int solid=quads(output,SOLID),cutout=quads(output,CUTOUT),translucent=quads(output,TRANSLUCENT);
         int count=Math.addExact(solid,Math.addExact(cutout,translucent));
-        int[] vertices=new int[Math.multiplyExact(count,QUAD_BYTES/4)];
+        int[] vertices=new int[Math.multiplyExact(count,QUAD_WORDS)];
         int at=0;
         for (var pass:LAYERS) {
             var mesh=output.getMesh(pass);
@@ -91,7 +93,7 @@ public final class TerrainGeometry {
         changes.reset();
         // Reserve the complete delta first. Growing an append-only stream
         // invalidates all previously acquired CPU slices.
-        int header=Math.addExact(16,Math.multiplyExact(count(),32));
+        int header=Math.addExact(16,Math.multiplyExact(count(),Integer.BYTES * CHANGE_WORDS));
         int bytes=Math.multiplyExact(quads,QUAD_BYTES);
         var table=changes.append(Math.addExact(header,bytes));
         table.putInt(count()).putInt(quads).putInt(generation).putInt(0);
