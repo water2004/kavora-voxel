@@ -57,19 +57,6 @@ public final class VoxelWorld {
         final ArrayDeque<Change> pending = new ArrayDeque<>();
         boolean meshChanged;
         long hiddenEdit = Long.MIN_VALUE;
-
-        // An accepted build may predate more recent changes. In that case
-        // replay just the outstanding edits backwards on a private copy.
-        LevelChunkSection presented(LevelChunkSection live) {
-            if (pending.isEmpty() || live == null) return live;
-            var snapshot = live.copy();
-            for (var it = pending.descendingIterator(); it.hasNext();) {
-                var change = it.next();
-                int i = change.index;
-                snapshot.setBlockState(i & 15, i >> 8, i >> 4 & 15, change.before);
-            }
-            return snapshot;
-        }
     }
 
     private final Page[] pages;
@@ -96,6 +83,7 @@ public final class VoxelWorld {
     private final ByteBuffer uploadBytes;
     private final IntBuffer uploadWords;
     private final int[] skyRow = new int[256];
+    private final BlockState[] meshOverrides = new BlockState[4096];
     private final BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos();
     private final DistantTerrain distant;
     private ClientLevel level;
@@ -330,8 +318,18 @@ public final class VoxelWorld {
         if (raining && rain != null) rain.flush(rainUpload);
     }
 
-    // Category IDs shared with api/world.glsl. Weather response and
-    // extinction coefficients belong to the consuming pack.
+    // A mesh upload may predate later edits. The oldest outstanding edit at
+    // each cell gives its displayed state, just as in presentedState(). Reuse
+    // one scratch page on the render thread. Section writes would run game hooks.
+    private BlockState[] collectOverrides(Page page) {
+        if (page.pending.isEmpty()) return null;
+        Arrays.fill(meshOverrides, null);
+        for (var change : page.pending) {
+            if (meshOverrides[change.index] == null) meshOverrides[change.index] = change.before;
+        }
+        return meshOverrides;
+    }
+
     private boolean capture(int p, Page page, LayerLightEventListener sky) {
         boolean reset = reload.get(p);
         int start = p * 4096;
@@ -345,7 +343,7 @@ public final class VoxelWorld {
         LevelChunkSection section = sectionIndex >= 0 && sectionIndex < level.getSectionsCount()
                 ? page.chunk.getSection(sectionIndex) : null;
         boolean geometry = reset || edits.get(p);
-        if (geometry) section = page.presented(section);
+        BlockState[] overrides = geometry && section != null ? collectOverrides(page) : null;
         if (geometry) {
             dirty.set(p);
             biomes.write(level,section,biomeData.position(p*BiomeCatalog.BYTES));
@@ -364,7 +362,8 @@ public final class VoxelWorld {
             int skyValue = page.sky == null ? skyRow[j & 255] : page.sky.get(x, y, z);
             int packed = (current & 0x0fffffff) | skyValue << 28;
             if (geometry) {
-                var state = section==null ? null : section.getBlockState(x,y,z);
+                BlockState state = overrides == null ? null : overrides[j];
+                if (state == null && section != null) state = section.getBlockState(x,y,z);
                 int id = state==null ? 0 : catalog.handle(state);
                 int emission = state==null ? 0 : state.getLightEmission();
                 packed = skyValue << 28 | emission << 24 | 1;
