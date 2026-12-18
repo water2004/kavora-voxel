@@ -2,25 +2,19 @@
 
 面向 Minecraft Java Edition 26.3 的 Fabric 客户端渲染模组。保留游戏和 Sodium 的地形光栅化，在同一 Vulkan 设备上用计算着色器完成体素光照、反射、水体和大气渲染。无需硬件光追、Tensor Core 或 DLSS。
 
-## Write a shader pack
-
-Open the [API 8 manual](docs/shaderpacks/README.md) or open [index.html](docs/shaderpacks/index.html) locally for offline search and source examples.
-
-- [Make your first pack](docs/shaderpacks/tutorial/01-first-pixels.md) and [follow the 23 lessons](docs/shaderpacks/tutorial/getting-started.md).
-- [Trace a binding from JSON to GLSL](docs/shaderpacks/architecture/bindings.md) or [look up an API](docs/shaderpacks/reference/catalog.md).
-- [Port an Iris effect](docs/shaderpacks/porting/iris-example.md). The [migration skill](.agents/skills/kavora-iris-port/SKILL.md) is for coding agents.
+`main` 维护独立模组，着色器源文件位于 [renderer](renderer)。通用加载器、独立光影包及 API 手册在 `kavora-shaders` 分支。两者可共用 DLSS、FSR 和 XeSS 附加包。
 
 ## 安装
 
-1. 使用 Java 25、Fabric Loader 0.20.1、Fabric API `0.165.0+26.3` 和 Sodium `0.9.2+mc26.3`。将 `kavora-voxel-0.1.0.jar` 放入实例的 `mods/`，将 `kavora-voxel-0.1.0.kavora` 放入 `shaderpacks/`。请先移出开发代号版本，服务器无需安装。
+1. 使用 Java 25、Fabric Loader 0.20.1、Fabric API `0.165.0+26.3` 和 Sodium `0.9.2+mc26.3`。将 `kavora-voxel-0.1.0.jar` 放入实例的 `mods/`。请勿同时安装 Kavora Shaders。服务器无需安装。
 2. 视频设置中选择「优先使用 Vulkan」，关闭 **改进透明显示**（Improved Transparency）并重启客户端。也可用游戏参数 `--graphicsBackend vulkan` 选择后端。
 3. 首次进入世界时，模组会在后台创建 Vulkan 管线。界面显示已完成数量和当前阶段。可取消本次进入，编译结果在同一次游戏进程内复用。若编译失败，可继续使用基础渲染，详细错误在 `logs/latest.log`。
 
 ## 设置
 
-**选项 → 视频设置 → Kavora Voxel → 渲染与性能** 由 Sodium 管理，包含混合渲染总开关、LabPBR 材质加载、超远景地形、远景模型及细节距离、区块更新预算、体素显存预算和模型显存预算。默认 **I** 打开光影包列表，**K** 切换光影，**R** 重新加载。可在按键绑定中更改。
+**选项 → 视频设置 → Kavora Voxel → 渲染与性能** 由 Sodium 管理，包含混合渲染总开关、LabPBR 材质加载、超远景地形、远景模型及细节距离、区块更新预算、体素显存预算和模型显存预算。默认按 **I** 打开画质面板，**K** 切换渲染，**R** 重新读取画质配置。可在按键绑定中更改。
 
-**选项 → Kavora Voxel** 打开光影包列表。Sodium 侧栏的「光影包…」是同一面板的快捷入口。Kavora Voxel 光影包的预设只改阴影分辨率和反射天空刷新频率。
+在画质面板里选择预设、调整效果，也可导入或导出自己的预设。
 
 | 画质页面 | 控制内容 |
 | --- | --- |
@@ -30,11 +24,11 @@ Open the [API 8 manual](docs/shaderpacks/README.md) or open [index.html](docs/sh
 | 水体与降雨 | 风浪、光衰减、焦散、水下光束、雨天地表和涟漪 |
 | 曝光与调色 | 自动曝光、曝光补偿、泛光、暗角、饱和度、对比度和冷暖偏移 |
 
-把光标移到数值上展开滑杆，拖动或用左右键微调。右键或 Ctrl + 点击可按显示单位精确输入，Shift + 点击恢复该项默认值。世界内可用「预览画面」隐藏面板。按 Esc 逐级返回，取消会放弃自上次应用以来的修改。按住 Shift 点击「重置」可将当前光影包的全部选项恢复为默认值，视频设置会保留。
+把光标移到数值上展开滑杆，拖动或用左右键微调。右键或 Ctrl + 点击可按显示单位精确输入，Shift + 点击恢复该项默认值。世界内可用「预览画面」隐藏面板。按 Esc 逐级返回，取消会放弃自上次应用以来的修改。按住 Shift 点击「重置」可将画质面板的全部选项恢复为默认值，视频设置会保留。
 
 「全分辨率体积云」独立于「体积云渲染」。默认每 2×2 像素共享一条云层射线。开启后，每个屏幕像素单独追踪。细致档为每条射线生成一份预测，反射环境贴图始终使用自己的 512×160 网格。
 
-当前包和视频设置保存在 `config/kavora-voxel.json`。光影包设置单独保存在包旁边的 `<包名>.kavora.settings.json` 或 `<包名>.zip.kavora.json`。阴影分辨率在应用时更新。LabPBR、远景开关、远景模型开关以及两项显存预算需要重启客户端。显存预算受设备存储缓冲区范围和分配上限约束，贴图分辨率由资源包和设备决定。
+视频设置保存在 `config/kavora-voxel.json`，画质配置保存在 `config/kavora-voxel/quality.json`。阴影分辨率在应用时更新。LabPBR、远景开关、远景模型开关以及两项显存预算需要重启客户端。显存预算受设备存储缓冲区范围和分配上限约束，贴图分辨率由资源包和设备决定。
 
 ## LabPBR 1.3
 
@@ -63,13 +57,13 @@ Open the [API 8 manual](docs/shaderpacks/README.md) or open [index.html](docs/sh
 - **地形与光照**　保留原有纹理、群系色和顶点遮蔽，另取几何法线与材质类别。区块加载和方块变化会更新相机附近 128×64×128 的体素网格。日月阴影、彩色局部光、反射和雾共享这份数据。64×40×64 的辐照度缓存分批更新，每个探针采样 24 个方向，按六个朝向保存间接光。
 - **远处的局部光**　离开精细体素范围后，已加载地形上的独立灯具仍按同一位置、功率和入射角计算直射光。遮挡由游戏的顶点光照估计。多盏灯挤在同一个 4×4×4 格单元中时只能保留代表光源，密集灯群、薄墙和视距外地形仍可能有明暗差异。
 - **体积云渲染**　「标准」使用双流近似。「细致」借助 Vulkan KHR 协作矩阵，在主视图和反射环境贴图中用同一份模型计算低层水云与高层冰云。模型预测方向光的单次与多次散射总和，以及天空和地面边界光的贡献比例。密度、透明度、阴影和大气仍由着色器计算。设备不支持所需的矩阵运算或分配不到足够显存时，自动使用标准档。详见[训练与验证](tools/halort/README.md)。
-- **天空与天气**　主世界使用大气查找表、带自阴影的积云和高空卷云。薄雾在河谷低处和林间聚集。体积雾结合场景遮挡、太阳、天空和局部光照计算散射。降雨在露天平面形成水洼、湿痕和冲击波纹。停雨后水膜在约 40 秒游戏时间内消退。局部积水受屋顶高度、地面落差和材质影响，剩余湿度在当前世界内共享，切换世界或维度后重置。
+- **天空与天气**　主世界使用大气查找表、带自阴影的积云和高空卷云。薄雾在河谷低处和林间聚集。体积雾结合场景遮挡、太阳、天空和局部光照计算散射。降雨在露天平面形成水洼、湿痕和冲击波纹。停雨后地面湿度每 12 秒游戏时间衰减一半，云层更快散开。局部积水受屋顶高度、地面落差和材质影响，剩余湿度在当前世界内共享，切换世界或维度后重置。
 - **银河与星点**　使用 [NASA SVS 的 Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/) 星表可视化数据。银道带保留 8192×4096 原图的中间 1024 行，存为亮度和冷暖色差，另从 Hipparcos 与 Tycho 前景图提取亮点。相机在全分辨率下透过两层云采样夜空，时域重建考虑星空自转。水面读取过滤后的银河，未逐颗反射亮星。方位和颜色经过艺术调整，密集区每格只保留最亮的前景星。数据和[署名](src/main/resources/sky/NOTICE.txt)随模组分发。
 - **水与反射**　FFT 风浪结合折射、水体吸收、散射和焦散。水下光束沿折射方向查询遮挡，细化海草、海带的透光，悬浮颗粒遵循游戏粒子数量设置。反射先查屏幕内的分层深度，再用附近体素、已有远景和天空补足离屏部分。多层玻璃、交叠水面和离屏动态实体仍可能缺失或错位。
 - **其他维度**　下界的熔岩和菌光体照亮局部烟雾。末地使用引力透镜、吸积盘、带环行星和悬浮尘埃，天空与地面的间接光会跟随星空运动。
 - **画面重建**　时域抗锯齿结合相机、部分实体和水面运动。HDR 光照经自动曝光、泛光和色调映射输出为 SDR。快速转身、薄墙、细小植被和新加载区块仍可能出现残影、漏光或短暂明暗变化。
 
-OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图和地形线框模式会沿用基础渲染。水下支持混合渲染。
+OpenGL、开启改进透明显示、全景截图和地形线框模式会沿用基础渲染。水下支持混合渲染。
 
 ## 本地数据与启动参数
 
@@ -92,9 +86,9 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 
 游戏和 Sodium 仍负责原有的栅格化流程。RenderPearl 拥有 Vulkan 设备、提交队列、命令缓冲和交换链。每个逻辑设备各有一份 [DeviceProfile](src/main/java/dev/voxel/vk/DeviceProfile.java)，记录实际启用的特性、矩阵规格、缓冲区限制和扩展包查询结果。光追阴影和云推理分别判断可用性，分别回退到分页阴影和双流光照。
 
-- [ShaderSources](src/shaderShared/java/dev/voxel/vk/ShaderSources.java) 供离线编译和开发时重载共用。包含路径从 `voxel/` 算起。[运动重投影](src/main/resources/voxel/reconstruction/motion.glsl) 将几何、角色、水面和天空转换为去除抖动的当前帧到前一帧位移，单位是渲染像素。TAA 负责历史拒绝和滤波。
-- [AddonSupport](src/main/java/dev/voxel/addon/AddonSupport.java) 在创建实例前收集 API 版本和实例扩展，选定物理设备后逐项合并可用的功能组，最后用逻辑设备实际启用的集合复核。SDK 不参与显卡选择。
-- [NativeProbe](src/main/java/dev/voxel/addon/NativeProbe.java) 用 Java 25 FFM 调用[版本化 C 接口](native/probe.hpp)。每次查询结束就释放库和临时内存。SDK 特有的头文件、结构体和错误码留在各自的 C++ 适配库中。
+- [CompileShaders](src/shaderTool/java/dev/voxel/vk/CompileShaders.java) 在构建时编译计算管线。[FrameState](src/shaderShared/java/dev/voxel/vk/FrameState.java) 定义每帧输入。[运动重投影](renderer/programs/reconstruction/motion.glsl) 将几何、角色、水面和天空转换为去除抖动的当前帧到前一帧位移，单位是渲染像素。TAA 负责历史拒绝和滤波。
+- [AddonSupport](src/main/java/dev/kavora/sdk/AddonSupport.java) 在创建实例前收集 API 版本和实例扩展，选定物理设备后逐项合并可用的功能组，最后用逻辑设备实际启用的集合复核。SDK 不参与显卡选择。
+- [NativeProbe](src/main/java/dev/kavora/sdk/NativeProbe.java) 用 Java 25 FFM 调用[版本化 C 接口](native/probe.hpp)。每次查询结束就释放库和临时内存。SDK 特有的头文件、结构体和错误码留在各自的 C++ 适配库中。
 
 ### 超分辨率与帧生成
 
@@ -108,10 +102,10 @@ OpenGL、开启改进透明显示、相机浸入岩浆或细雪、全景截图�
 | `kavora-fsr` | FSR | FSR Frame Generation |
 | `kavora-xess` | XeSS SR / Native AA | 此版 XeSS SDK 没有 Vulkan 插帧入口，可搭配 FSR 包 |
 
-- [FrameEffects](src/main/java/dev/voxel/frame/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/voxel/addon/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
+- [FrameEffects](src/main/java/dev/voxel/frame/FrameEffects.java) 在进入世界前准备所选方案。运行中切换或改变尺寸时会临时使用原生渲染，待新管线就绪后重置历史。[NativeEffect](src/main/java/dev/kavora/sdk/NativeEffect.java) 持有每个上下文的 FFM 作用域，通过[帧接口](native/effect.hpp)传入 Vulkan 纹理、相机和时间。旧上下文随最后一次提交完成后释放。
 - [FramePipeline](src/main/java/dev/voxel/frame/FramePipeline.java) 采用 SDK 返回的渲染尺寸，世界阶段输出线性 HDR、反向深度、去抖动运动矢量和响应遮罩。各厂商重建替换内置 TAA，随后进行曝光、泛光和全分辨率色调映射。质量档由各 SDK 定义，内部尺寸可能不同。
 - 插帧使用无手部和 HUD 的世界画面，将已准备好的手部、屏幕特效和 HUD 绘制命令分别执行到真实帧与插帧上。上一张真实帧在下一帧场景计算过程中呈现，生成帧在游戏正常的呈现点输出。切镜、暂停、进入菜单、启用额外游戏后处理链和历史失效时跳过插帧。原版暗角和半透明界面分别与各自的背景混合。
-- 插帧不提高游戏逻辑更新率，可能增加操作延迟。当前没有接入 Reflex、Anti-Lag 或多帧生成。日志中的 `FOUND` 只代表 SDK 查询成功，`Active SR` 记录实际启用的方案与尺寸。找不到可用 SDK 或初始化失败时可继续使用内置渲染。
+- 插帧不提高游戏逻辑更新率，可能增加操作延迟。可选倍率由设备和驱动的实际支持情况决定。日志中的 `FOUND` 只代表 SDK 查询成功，`Active SR` 记录实际启用的方案与尺寸。找不到可用 SDK 或初始化失败时可继续使用内置渲染。
 
 ### 单独构建附加包
 
@@ -133,7 +127,7 @@ python tools/addons.py --fetch dlss fsr xess
 ./dev.ps1 runClient
 ```
 
-加载器位于 `build/libs/kavora-voxel-0.1.0.jar`，光影包位于 `build/shaderpacks/kavora-voxel-0.1.0.kavora`。`kavora-voxel-0.1.0-sources.jar` 是配套源码，无需放进 `mods/`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
+成品位于 `build/libs/kavora-voxel-0.1.0.jar`。`kavora-voxel-0.1.0-sources.jar` 是配套源码，无需放进 `mods/`。`runClient` 启动交互客户端。以下自动测试可以分别运行，第一组依次拍摄白天、水面和火把。用 Python 3 汇总最近一次运行的计时。
 
 ```powershell
 ./dev.ps1 runScenes -Pscenes=smoke
@@ -156,4 +150,4 @@ python tools/profile.py run/voxel-gpu.csv
 
 画质面板沿用 Kavora 中适配 Minecraft 26.3 的 Iris 控件和纹理。相关文件遵循 LGPL-3.0-only，见[来源、变更和许可说明](src/main/resources/META-INF/licenses/iris/NOTICE.txt)。构建和运行均无需安装 Iris。
 
-[场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](src/shaderShared/java/dev/voxel/vk/Pass.java)可供复现和排查。
+[场景列表](src/testmod/java/dev/voxel/test/Scene.java)和[计算着色器执行顺序](renderer/graph/passes.json)可供复现和排查。

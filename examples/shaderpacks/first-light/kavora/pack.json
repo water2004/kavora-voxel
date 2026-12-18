@@ -1,9 +1,0 @@
-{
-  "api": 8,
-  "id": "first-light",
-  "name": "First Light",
-  "resources": "resources.json",
-  "graph": "passes.json",
-  "options": "options.json",
-  "frame": "frame.json"
-}
