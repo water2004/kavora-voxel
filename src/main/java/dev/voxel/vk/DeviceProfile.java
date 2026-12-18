@@ -45,6 +45,7 @@ public final class DeviceProfile {
     final VulkanDevice backend;
     public VulkanDevice backend() { return backend; }
     record RayLimits(int scratchAlignment, long instances, long primitives) {}
+    public final long uniformRange;
     final long storageRange, storageAlignment, allocationLimit;
     final RayLimits rayLimits;
     final int pushDescriptors,maxPushBytes,maxColors,maxStreams,maxAttributes,maxStride,maxAttributeOffset;
@@ -76,6 +77,7 @@ public final class DeviceProfile {
             storageAlignment = props.properties().limits().minStorageBufferOffsetAlignment();
             pushDescriptors = push.maxPushDescriptors();
             var limits=props.properties().limits();
+            uniformRange=Integer.toUnsignedLong(limits.maxUniformBufferRange());
             maxPushBytes=limits.maxPushConstantsSize();
             maxColors=limits.maxColorAttachments();
             maxStreams=limits.maxVertexInputBindings();

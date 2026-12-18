@@ -15,7 +15,7 @@ public final class GraphPlan {
     final Map<Integer,Value> bufferSizes=new java.util.LinkedHashMap<>();
     final Target[] targets;
     private final Assignment[] reset, frame, dispatch;
-    private final Value[] parameters;
+    private final Value[] sceneParameters,parameters;
     private int epoch;
 
     private record Assignment(String name, Value value) {}
@@ -28,11 +28,9 @@ public final class GraphPlan {
     }
     public GraphPlan(PackSpec spec) {
         this.spec=spec;
+        // Compile scene expressions before declaring anything produced by capture or the graph.
         for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta wallDelta wallSeconds moisture " +
-                "continuous travel advance sunTravel rainChange seconds lastTime weatherColumns immersed captured surface lab " +
-                "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
-                "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
-                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads surfaceInstances terrainSlots terrainEpoch matrix rays").split(" "))
+                "travel advance sunTravel rainChange seconds lastTime immersed temporal reconstruct trace horizon regionPages worldPages").split(" "))
             vars.declare(name);
         vars.set("regionPages",spec.region==null ? 0 : spec.region.pages());
         vars.set("worldPages",spec.sections==null ? 0 : spec.sections.pages());
@@ -43,6 +41,11 @@ public final class GraphPlan {
         var p=spec.params;
         p.queries.keySet().forEach(vars::declare);
         p.device.keySet().forEach(vars::declare);
+        sceneParameters=vars.compile(p.sceneParameters);
+        for (var name:("continuous weatherColumns captured surface lab mobile exports fresh distantDirty regionChanges regionMoved voxelEpoch worldGeneration " +
+                "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
+                "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads surfaceInstances terrainSlots terrainEpoch matrix rays").split(" "))
+            vars.declare(name);
         sun=vars.compile(p.sun);
         trace=vars.compile(p.trace);
         wetness=vars.compile(p.wetness);
@@ -60,6 +63,11 @@ public final class GraphPlan {
         operations=java.util.Arrays.stream(spec.steps).map(Operation::new).toArray(Operation[]::new);
         targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         apply(reset);
+    }
+
+    public int sceneParameterBytes() { return sceneParameters.length*Float.BYTES; }
+    public void sceneParameters(ByteBuffer out) {
+        for (Value value:sceneParameters) out.putFloat((float)value.get());
     }
 
     public int parameterBytes() { return parameters.length*4; }

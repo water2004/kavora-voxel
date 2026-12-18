@@ -1,6 +1,7 @@
 package dev.voxel.shader.pack;
 
 import dev.voxel.Daylight;
+import dev.voxel.terrain.SceneShaders;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.vk.GraphPlan;
 import dev.voxel.vk.Input;
@@ -17,13 +18,15 @@ import org.joml.Matrix4fc;
 /** One independently bound std140 block per requested service. */
 final class FrameUniforms {
     final Map<Input,ByteBuffer> blocks=new LinkedHashMap<>();
-    private final ByteBuffer camera,environment,parameters,shadow;
+    private final ByteBuffer camera,environment,parameters,shadow,scene;
 
     FrameUniforms(GraphPlan plan) {
         camera=block(plan,Input.camera,5*64+5*16);
         environment=block(plan,Input.environment,6*16);
         shadow=block(plan,Input.shadowView,64+16);
         parameters=block(plan,Input.parameters,plan.parameterBytes());
+        scene=plan.sceneParameterBytes()==0 ? null : ByteBuffer.allocateDirect(plan.sceneParameterBytes()).order(ByteOrder.nativeOrder());
+        if (plan.spec.reads(Input.sceneParameters)) blocks.put(Input.sceneParameters,scene);
     }
 
     private ByteBuffer block(GraphPlan plan,Input input,int bytes) {
@@ -86,6 +89,12 @@ final class FrameUniforms {
         else while (shadow.position()<64) shadow.putLong(0);
         shadow.putFloat(settings.width()).putFloat(settings.depth())
               .putFloat(settings.width()/settings.resolution()).putInt(projection!=null?1:0).flip();
+    }
+
+    void scene(GraphPlan plan) {
+        if (scene==null) return;
+        plan.sceneParameters(scene.clear());
+        SceneShaders.upload(scene.flip().duplicate());
     }
 
     void update(GraphPlan plan) {

@@ -117,9 +117,9 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
         if (eligible(renderer)) {
             state = State.RENDERING;
-            pack.beginWorld(renderer);
             var camera = renderer.gameRenderState().levelRenderState.cameraRenderState;
             pipeline().begin(renderer.mainRenderTarget(),camera,projection);
+            pack.beginWorld(renderer,frames);
         } else {
             if (state!=State.IDLE) pack.skipWorld();
             state = State.IDLE;

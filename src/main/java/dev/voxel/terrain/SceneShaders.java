@@ -1,5 +1,11 @@
 package dev.voxel.terrain;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
@@ -7,6 +13,7 @@ import com.mojang.renderpearl.api.pipeline.ShaderType;
 import dev.voxel.vk.SceneSpec;
 import net.minecraft.resources.Identifier;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,6 +30,27 @@ public final class SceneShaders {
 
     public static Identifier id(SceneSpec.Stage stage) {
         return keys[stage.ordinal()];
+    }
+
+    private static final String PARAMETERS="SceneParameters";
+    private static final BindGroupLayout LAYOUT=BindGroupLayout.builder()
+            .withUniform(PARAMETERS,UniformType.UNIFORM_BUFFER).build();
+    private static GpuBufferSlice parameters;
+
+    /** One slice shared by the original draws and all of their replays. */
+    public static void upload(ByteBuffer data) {
+        var device=RenderSystem.getDevice();
+        parameters=device.createCommandEncoder().transientMemory().uploadStaging(data,
+                device.getDeviceInfo().limits().minUniformOffsetAlignment(),GpuBuffer.USAGE_UNIFORM);
+    }
+
+    static void bind(RenderPass pass) {
+        if (parameters!=null) pass.setUniform(PARAMETERS,parameters);
+    }
+
+    static RenderPipeline build(RenderPipeline.Builder builder) {
+        if (parameters!=null) builder.withBindGroupLayout(LAYOUT);
+        return builder.build();
     }
 
     public static void install(SceneSpec spec) {
@@ -58,6 +86,7 @@ public final class SceneShaders {
         }
         entries.clear();
         programs.clear();
+        parameters=null;
         if (targets!=null) targets.close();
         targets=null;
         Surface.install(null);

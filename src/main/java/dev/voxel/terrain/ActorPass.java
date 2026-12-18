@@ -111,12 +111,13 @@ public final class ActorPass {
         var attributes=DynamicScene.attributes(Stage.actor);
         if (attributes!=null) b.withVertexBinding(1,attributes.format);
         if (moving) b.withShaderDefine("MOTION_READ").withVertexBinding(attributes==null?1:2, VELOCITY);
-        return b.build();
+        return SceneShaders.build(b);
     }
 
     public void record(RenderPass pass, Runnable drawFeatures) {
         replay.clear();
         recording = pass;
+        SceneShaders.bind(pass);
         try {
             drawFeatures.run();
             // Reversed depth rejects the already drawn opaque texels and any
@@ -188,6 +189,7 @@ public final class ActorPass {
         var descriptor=RenderPassDescriptor.builder(() -> "Actor attributes").withDepthAttachment(depth);
         targets.attach(descriptor,targets.spec.actor);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+            SceneShaders.bind(pass);
             for (var d : replay) d.draw(pass);
         } finally {
             replay.clear();

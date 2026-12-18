@@ -89,7 +89,7 @@ public final class PackSpec {
     public static final class Frame {
         public String sun = "sunAngle", trace = "1", wetness = "rain";
         public Map<String,String> queries = Map.of(), device = Map.of();
-        public String[] parameters = {};
+        public String[] sceneParameters = {}, parameters = {};
         public Map<String,String> variables = Map.of();
         public Map<String,String> dispatch = Map.of();
         public Map<String,String> state = Map.of();
@@ -267,7 +267,7 @@ public final class PackSpec {
         spec.controls.validate();
         if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
         spec.params=spec.frame==null ? new Frame() : readObject(root,spec.frame,Frame.class,
-                "sun","trace","wetness","queries","device","parameters","variables","dispatch","state");
+                "sun","trace","wetness","queries","device","sceneParameters","parameters","variables","dispatch","state");
         if (spec.blockMaterials!=null) spec.materials=read(root,spec.blockMaterials,MaterialSpec.class);
         spec.materials.validate();
         spec.validate();
@@ -343,6 +343,9 @@ public final class PackSpec {
         }
         if (reads(Input.blockGeometry) && !reads(Input.states))
             throw new IOException("world.geometry requires the ranges in world.states");
+        if ((params.sceneParameters.length&3)!=0 || (params.sceneParameters.length!=0 && capture==null)
+                || (reads(Input.sceneParameters) && params.sceneParameters.length==0))
+            throw new IOException("sceneParameters requires scene programs and complete vec4 groups");
         if (reads(Input.parameters)!=(params.parameters.length>0) || (params.parameters.length&3)!=0)
             throw new IOException("Bind pack.parameters for nonempty vec4 parameters");
         for (var image:data.images) image.validate();

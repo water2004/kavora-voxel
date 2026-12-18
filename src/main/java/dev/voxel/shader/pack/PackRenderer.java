@@ -84,7 +84,8 @@ public final class PackRenderer implements PackAdapter {
     private int frame, width, height;
     private FogType previousMedium;
     private float sunAngle, rain, prevSun, prevRain, captureOffset;
-    private double prevTime;
+    private double prevTime, seconds;
+    private float elapsed, advance;
     private double previousGameTime, wallSeconds, moisture;
     private long previousNanos;
     private int debugView = Integer.getInteger("voxel.view", 0);
@@ -242,7 +243,7 @@ public final class PackRenderer implements PackAdapter {
         history=false;
     }
 
-    @Override public void beginWorld(GameRenderer renderer) {
+    @Override public void beginWorld(GameRenderer renderer, ShaderFrame output) {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
         // Sodium suppresses the sky pass underwater. When the player
@@ -264,9 +265,50 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("sunAngle",sunAngle);
         plan.vars.set("rain",rain);
         sunAngle=(float)plan.sun.get();
-        if (capture) scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
+        sampleFrame(renderer,output);
+        if (capture) {
+            scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
+            uniforms.scene(plan);
+        }
         else if (spec.reads(Input.lights)) scene.held.begin(level);
         dynamic.beginFrame(renderer);
+    }
+
+    private void sampleFrame(GameRenderer renderer, ShaderFrame output) {
+        var state=renderer.gameRenderState().levelRenderState;
+        var camera=state.cameraRenderState;
+        var eye=camera.pos;
+        // Pack expressions can use either simulation time or the render clock.
+        // Neither clock depends on TAA validity, camera cuts or time of day.
+        long now=System.nanoTime();
+        boolean first=previousNanos==0;
+        elapsed=first?0:(now-previousNanos)*1e-9f;
+        previousNanos=now;
+        wallSeconds+=elapsed;
+        double gameTime=(state.gameTime+(double)state.worldPartialTicks)*.05;
+        var vars=plan.vars;
+        vars.set("wallDelta",elapsed);
+        vars.set("wallSeconds",fixedTime>=0 ? fixedTime+captureOffset : wallSeconds);
+        vars.set("gameDelta",first?0:Math.max(0,gameTime-previousGameTime));
+        previousGameTime=gameTime;
+        vars.set("moisture",first?rain:moisture);
+        moisture=plan.wetness.get();
+        vars.set("moisture",moisture);
+        var light=Daylight.at(sunAngle);
+        seconds=fixedTime>=0 ? (double)fixedTime+captureOffset : gameTime;
+        advance=(float)(seconds-prevTime);
+        vars.set("w",output.renderSize().width()); vars.set("h",output.renderSize().height());
+        vars.set("outW",output.displaySize().width()); vars.set("outH",output.displaySize().height());
+        vars.set("sunY",light.y()); vars.set("lightAngle",(float)Math.atan2(light.lightX(),light.lightY()));
+        vars.set("eyeX",eye.x); vars.set("eyeY",eye.y); vars.set("eyeZ",eye.z);
+        vars.set("travel",eye.distanceTo(prevEye));
+        vars.set("advance",advance); vars.set("sunTravel",sunTravel(sunAngle)); vars.set("rainChange",Math.abs(prevRain-rain));
+        vars.set("seconds",seconds); vars.set("lastTime",prevTime);
+        vars.set("immersed",camera.fogType==FogType.WATER);
+        vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
+        vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
+        vars.set("horizon",useDistant);
+        vars.set("debugView",debugView);
     }
 
     private double sunTravel(float angle) {
@@ -301,22 +343,7 @@ public final class PackRenderer implements PackAdapter {
             scene.observe(world);
             history = false;
         }
-        // Pack expressions can use either simulation time or the render clock.
-        // Neither clock depends on TAA validity, camera cuts or time of day.
-        long now=System.nanoTime();
-        boolean first=previousNanos==0;
-        float elapsed=first?0:(now-previousNanos)*1e-9f;
-        previousNanos=now;
-        wallSeconds+=elapsed;
-        double gameTime=(state.gameTime+(double)state.worldPartialTicks)*.05;
         var vars=plan.vars;
-        vars.set("wallDelta",elapsed);
-        vars.set("wallSeconds",fixedTime>=0 ? fixedTime+captureOffset : wallSeconds);
-        vars.set("gameDelta",first?0:Math.max(0,gameTime-previousGameTime));
-        previousGameTime=gameTime;
-        vars.set("moisture",first?rain:moisture);
-        moisture=plan.wetness.get();
-        vars.set("moisture",moisture);
         if (world!=null) world.update(level, block.getX(), block.getY(), block.getZ(), moisture > 0);
 
         if (output.resetHistory()) history = false;
@@ -346,29 +373,17 @@ public final class PackRenderer implements PackAdapter {
         boolean continuous = history && width == target.width && height == target.height
                 && eye.distanceToSqr(prevEye) < 16
                 && sunTravel(a) < .04;
-        boolean immersed = camera.fogType == FogType.WATER;
         boolean valid = continuous && camera.fogType==previousMedium;
         previousMedium=camera.fogType;
         width = target.width;
         height = target.height;
         uniforms.view(state,output,inverse,current,previous,world,prevEye,frame++,valid,terrainRadius);
         var light=Daylight.at(a);
-        double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset : gameTime;
-        float advance = (float)(seconds - prevTime);
         dynamic.precipitation(plan,state.weatherRenderState);
-        vars.set("w",width); vars.set("h",height);
-        vars.set("outW",output.displaySize().width()); vars.set("outH",output.displaySize().height());
-        vars.set("sunY",light.y()); vars.set("lightAngle",(float)Math.atan2(light.lightX(),light.lightY()));
-        vars.set("eyeX",eye.x); vars.set("eyeY",eye.y); vars.set("eyeZ",eye.z);
-        vars.set("continuous",continuous); vars.set("travel",eye.distanceTo(prevEye));
-        vars.set("advance",advance); vars.set("sunTravel",sunTravel(a)); vars.set("rainChange",Math.abs(prevRain-rain));
-        vars.set("seconds",seconds); vars.set("lastTime",prevTime);
-        vars.set("immersed",immersed);
+        vars.set("continuous",continuous);
         vars.set("captured",capture && terrain.captured()); vars.set("surface",surfaceInstances>0);
         vars.set("surfaceInstances",surfaceInstances);
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
-        vars.set("reconstruct",output.temporal()==ShaderFrame.Temporal.LOADER);
-        vars.set("temporal",output.temporal()!=ShaderFrame.Temporal.OFF);
         vars.set("meshGeneration",geometry.generation());
         vars.set("meshChanges",geometry.count());
         vars.set("meshQuads",geometry.quads());
@@ -377,10 +392,8 @@ public final class PackRenderer implements PackAdapter {
         vars.set("geometryWords",worldInputs.geometryWords());
         vars.set("changedSections",world==null?0:world.changedSections());
         vars.set("voxelEpoch",world==null?0:Integer.toUnsignedLong(world.revision()));
-        vars.set("horizon",useDistant);
         vars.set("regionChanges",world==null?0:world.regionChanges());
         vars.set("regionMoved",world!=null && world.regionMoved());
-        vars.set("debugView",debugView);
         prevTime=seconds;
         uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,light,a,
                 continuous && skybox==Skybox.OVERWORLD ? prevSun-a : 0,seconds,elapsed,

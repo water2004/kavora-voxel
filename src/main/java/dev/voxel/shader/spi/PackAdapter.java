@@ -49,7 +49,7 @@ public interface PackAdapter extends AutoCloseable {
 
     /** Called even when disabled so the adapter can release scene overrides. */
     default void beginFrame(boolean enabled) {}
-    void beginWorld(GameRenderer renderer);
+    void beginWorld(GameRenderer renderer, ShaderFrame frame);
     void skipWorld();
     /** True only if this render actually produced the scene. */
     boolean shade(GameRenderer renderer, ShaderFrame frame);
