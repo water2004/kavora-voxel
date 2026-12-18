@@ -2,7 +2,6 @@ package dev.voxel.vk;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -12,7 +11,7 @@ import static org.lwjgl.vulkan.KHRPushDescriptor.*;
 import static org.lwjgl.vulkan.VK12.*;
 
 /** Presentation-only inputs, independent of the world's shading graph.
- * Compiled alongside the optional interpolation session on its worker. */
+ * Created alongside the optional interpolation session on its worker. */
 public final class InterpolationResolve implements AutoCloseable {
     private static final int[] TYPES = {
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -24,12 +23,11 @@ public final class InterpolationResolve implements AutoCloseable {
         this.device = device;
         long module = 0;
         ByteBuffer code = null;
-        String file = "/voxel/interpolate.comp";
+        String file = "/voxel/renderer/spirv/interpolate.comp.spv";
         try (var input = InterpolationResolve.class.getResourceAsStream(file);
-             var compiler = new ShaderCompiler(); var s = MemoryStack.stackPush()) {
+             var s = MemoryStack.stackPush()) {
             if (input == null) throw new IOException("Missing " + file);
-            var data = compiler.compile(file,new String(input.readAllBytes(),StandardCharsets.UTF_8),
-                    org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader);
+            var data = input.readAllBytes();
             code = MemoryUtil.memAlloc(data.length).put(data).flip();
             var id = s.mallocLong(1);
             check(vkCreateShaderModule(device,VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code),null,id),file);

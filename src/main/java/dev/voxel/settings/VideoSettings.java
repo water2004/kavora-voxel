@@ -7,22 +7,19 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Objects;
 
 import static dev.voxel.KavoraVoxel.LOG;
 
-/** The selected file and the renderer switch are published together on Apply. */
+/** Video options are applied independently of the quality preset. */
 public final class VideoSettings {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("kavora-voxel.json");
     private static final VideoSettings INITIAL = load();
     private static volatile VideoSettings current = INITIAL;
     private final int[] values;
-    private final String pack;
 
-    private VideoSettings(int[] values, String pack) { this.values = values; this.pack = pack; }
+    private VideoSettings(int[] values) { this.values = values; }
     public static VideoSettings startup() { return INITIAL; }
     public static VideoSettings current() { return current; }
-    public String pack() { return pack; }
     public int get(VideoOption key) { return values[key.ordinal()]; }
     public boolean on(VideoOption key) { return get(key)!=0; }
     public float scale(VideoOption key) { return get(key)*.01f; }
@@ -31,21 +28,14 @@ public final class VideoSettings {
         if (value == get(key)) return this;
         int[] next = values.clone();
         next[key.ordinal()] = Math.clamp(value,key.min,key.max);
-        return new VideoSettings(next,pack);
-    }
-
-    public VideoSettings select(String name,boolean enable) {
-        var selection = Objects.equals(pack,name) ? this : new VideoSettings(values,name);
-        return selection.with(VideoOption.ENABLED,enable ? 1 : 0);
+        return new VideoSettings(next);
     }
 
     private static VideoSettings load() {
         int[] values = Arrays.stream(VideoOption.values()).mapToInt(k -> k.initial).toArray();
-        String pack = null;
         try {
             if (Files.exists(FILE)) {
                 var json = ConfigFile.read(FILE);
-                if (json.has("pack") && json.get("pack").isJsonPrimitive()) pack = json.get("pack").getAsString();
                 for (var key : VideoOption.values()) {
                     var entry = json.get(key.key);
                     if (entry == null || !entry.isJsonPrimitive()) continue;
@@ -58,15 +48,13 @@ public final class VideoSettings {
                 }
             }
         } catch (IOException | RuntimeException e) { LOG.warn("Cannot read {}",FILE,e); }
-        return new VideoSettings(values,pack);
+        return new VideoSettings(values);
     }
 
     public boolean save() {
         if (this == current) return true;
         try {
-            var json = Files.exists(FILE) ? ConfigFile.read(FILE) : new JsonObject();
-            if (pack != null) json.addProperty("pack",pack);
-            else json.remove("pack");
+            var json = new JsonObject();
             for (var key : VideoOption.values()) {
                 if (key.toggle()) json.addProperty(key.key,on(key));
                 else json.addProperty(key.key,get(key));

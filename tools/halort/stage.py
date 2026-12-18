@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK = ROOT / ".dev" / "halo" / "project"
 VK = WORK / "src/main/java/dev/voxel/vk"
-PACK = WORK / "packs/kavora-voxel"
+PACK = WORK / "renderer"
 GRAPH = PACK / "graph"
 SHADERS = PACK / "programs"
 SHARED = WORK / "src/shaderShared/java/dev/voxel/vk"
@@ -60,11 +60,11 @@ def prepare(mode, spp=32, depth=48, survey=False, stripes=1):
     if (WORK / "src").exists():
         shutil.rmtree(WORK / "src")
     shutil.copytree(ROOT / "src", WORK / "src")
-    if PACK.resolve() != ROOT / ".dev/halo/project/packs/kavora-voxel":
+    if PACK.resolve() != ROOT / ".dev/halo/project/renderer":
         raise RuntimeError("Refusing to overwrite redirected pack")
     if PACK.exists():
         shutil.rmtree(PACK)
-    shutil.copytree(ROOT / "packs/kavora-voxel", PACK)
+    shutil.copytree(ROOT / "renderer", PACK)
     if mode == "baseline":
         return
     java = VK / "GraphExecutor.java"

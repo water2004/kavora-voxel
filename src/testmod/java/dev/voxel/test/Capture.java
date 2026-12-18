@@ -44,9 +44,6 @@ public final class Capture {
     // Keep every simulation step, but allow motion profiling without PNG readbacks.
     private static final boolean PROFILE_MOTION = Boolean.getBoolean("voxel.profileMotion");
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
-    private static final String SHADERS = System.getProperty("voxel.shaderRoot");
-    private static final Path REVIEW = Path.of("voxel-review.txt");
-    private static boolean idle, reviewed;
     private static final AtomicInteger PENDING = new AtomicInteger();
     // Vanilla sends one PNG compression task per frame to the unbounded
     // I/O pool. Under sustained capture this can starve mesh workers.
@@ -90,11 +87,11 @@ public final class Capture {
             return;
         }
         if (index == scenes.length) {
-            if (PENDING.get() == 0) reviewOrStop(mc);
+            if (PENDING.get() == 0) finish(mc);
             return;
         }
         // Keep the capture workload independent of the client's AFK
-        // frame limiter. Leave idle shader review sessions throttled.
+        // frame limiter.
         mc.getFramerateLimitTracker().onInputReceived();
         if (System.nanoTime() - lastStep > 180_000_000_000L) {
             throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
@@ -236,48 +233,12 @@ public final class Capture {
 
     // Optional developer loop. A request contains only a view number and a
     // comma-separated list of predefined scenes. No external commands are run.
-    private static void reviewOrStop(Minecraft mc) {
-        if (!idle) {
-            mc.options.keyUse.setDown(false);
-            if (mc.player!=null && mc.player.isScoping()) mc.player.stopUsingItem();
-            LOG.info("Voxel capture completed");
-            idle = true;
-            if (SHADERS != null) mc.getFramerateLimitTracker().setFramerateLimit(10);
-        }
-        if (SHADERS == null || System.nanoTime() - lastStep > 300_000_000_000L) {
-            mc.options.renderDistance().set(savedDistance);
-            mc.stop();
-            return;
-        }
-        if (!Files.isRegularFile(REVIEW)) return;
-        try {
-            String command = Files.readString(REVIEW).trim();
-            Files.delete(REVIEW);
-            if (command.equals("quit")) {
-                mc.options.renderDistance().set(savedDistance);
-                mc.stop();
-                return;
-            }
-            String[] parts = command.split(" +", 2);
-            int view = Integer.parseInt(parts[0]);
-            var next = Arrays.stream(parts[1].split(","))
-                .map(s -> Scene.valueOf(s.trim().toUpperCase(Locale.ROOT))).toArray(Scene[]::new);
-            dev.voxel.KavoraVoxel.SHADERS.active().reloadShaders(Path.of(SHADERS), view);
-            // Exercise a real model/atlas replacement between matched takes.
-            if (!reviewed && Boolean.getBoolean("voxel.reloadPacks")) {
-                LOG.info("Reloading game resources before the second capture");
-                mc.reloadResourcePacks();
-            }
-            mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
-            mc.getFramerateLimitTracker().onInputReceived();
-            scenes = next;
-            index = 0;
-            lastStep = System.nanoTime();
-            reviewed = true;
-            idle = false;
-        } catch (IOException | RuntimeException e) {
-            LOG.error("Voxel review failed", e);
-        }
+    private static void finish(Minecraft mc) {
+        mc.options.keyUse.setDown(false);
+        if (mc.player!=null && mc.player.isScoping()) mc.player.stopUsingItem();
+        mc.options.renderDistance().set(savedDistance);
+        LOG.info("Voxel capture completed");
+        mc.stop();
     }
 
     private static void launch(Minecraft mc) {
@@ -344,7 +305,7 @@ public final class Capture {
     public static void afterRender(Minecraft mc) {
         interpolatedFile = null;
         if (scenes == null || index >= scenes.length || mc.level == null || mc.player == null ||
-            mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
+            mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 ? 60 : 24)) return;
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
         if (WAIT_HORIZON && (stableFrames==0 || scene==Scene.LOD_RETURN && (motion==480 || motion==960)) &&

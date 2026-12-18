@@ -4,16 +4,18 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
 
-import static org.lwjgl.util.shaderc.Shaderc.*;
+import static org.lwjgl.vulkan.VK12.*;
 
 /** Backends link the stage set to a command. Scheduling sees only expressions
  * and whether empty work still has side effects such as attachment clears. */
 final class Program {
     enum Stage {
-        compute(shaderc_compute_shader), vertex(shaderc_vertex_shader), fragment(shaderc_fragment_shader);
-        final int shaderc;
-        Stage(int shaderc) { this.shaderc=shaderc; }
+        compute(VK_SHADER_STAGE_COMPUTE_BIT), vertex(VK_SHADER_STAGE_VERTEX_BIT), fragment(VK_SHADER_STAGE_FRAGMENT_BIT);
+        final int flag;
+        Stage(int flag) { this.flag=flag; }
     }
+
+    record Binding(int index, int type, int stages, boolean writable) {}
 
     Map<Stage,String> stages=Map.of();
     GraphicsState graphics;

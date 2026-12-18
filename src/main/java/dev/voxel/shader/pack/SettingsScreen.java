@@ -30,10 +30,12 @@ import java.util.concurrent.CompletionException;
 
 import static dev.voxel.KavoraVoxel.LOG;
 
-/** A single draft covers every pack-defined page and the unobstructed preview. */
+/** Keep a single draft across all quality pages and the live preview. */
 final class SettingsScreen extends Screen {
     private final PackControls model;
-    private final PackScreen list;
+    private final Screen parent;
+    private final PackRenderer renderer;
+    private ShaderSettings draft;
     private final List<ShaderOptionWidget> controls=new ArrayList<>();
     private final ArrayDeque<Location> history=new ArrayDeque<>();
     private record Location(String page,double scroll) {}
@@ -48,14 +50,16 @@ final class SettingsScreen extends Screen {
     private Component presetName;
     private String status;
 
-    SettingsScreen(PackScreen list,PackControls model) {
+    SettingsScreen(Screen parent,PackRenderer renderer,PackControls model) {
         super(Component.literal(model.spec.name));
-        this.list=list;
+        this.parent=parent;
+        this.renderer=renderer;
+        this.draft=model.saved;
         this.model=model;
-        model.preview(list.draft);
+        model.preview(draft);
     }
 
-    boolean supports(String capability) { return list.renderer.supports(capability); }
+    boolean supports(String capability) { return renderer.supports(capability); }
 
     private ShaderMenuButton button(int x,int y,int w,Component label,Runnable action) {
         return addRenderableWidget(new ShaderMenuButton(x,y,w,label,false,action));
@@ -84,17 +88,14 @@ final class SettingsScreen extends Screen {
         });
         reset.setTooltip(Tooltip.create(Component.translatable("kv.reset.all")));
         var menu=model.spec.controls.pages.get(page);
-        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-71,menu.columns(),false));
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-46,menu.columns()));
         for (var item:menu.items()) addItem(item);
         grid.setScrollAmount(scroll);
 
         int w=Math.min(100,(width-16)/3);
-        int half=Math.min(152,(width-16)/2);
-        button(center-half-2,height-53,half,Component.translatable("kv.packs.folder"),PackScreen::openFolder);
-        button(center+2,height-53,half,Component.translatable("kv.packs"),this::showList);
-        button(center-w/2-w-4,height-28,w,CommonComponents.GUI_CANCEL,list::exit);
+        button(center-w/2-w-4,height-28,w,CommonComponents.GUI_CANCEL,this::exit);
         apply=button(center-w/2,height-28,w,Component.translatable("kv.apply"),this::apply);
-        button(center-w/2+w+4,height-28,w,CommonComponents.GUI_DONE,()->{ if (apply()) list.exit(); });
+        button(center-w/2+w+4,height-28,w,CommonComponents.GUI_DONE,()->{ if (apply()) exit(); });
         refresh();
     }
 
@@ -150,7 +151,7 @@ final class SettingsScreen extends Screen {
     private void cycle(int direction) {
         var presets=model.spec.controls.presets;
         int index=presetIndex<0 ? direction>0 ? 0 : presets.length-1 : Math.floorMod(presetIndex+direction,presets.length);
-        change(list.draft.with(presets[index].values()));
+        change(draft.with(presets[index].values()));
     }
 
     private void rebuildPage() {
@@ -165,7 +166,7 @@ final class SettingsScreen extends Screen {
 
     private void buildEditor() {
         int x=width/2, y=height/2;
-        String text=entry==null ? editing.input(list.draft.get(editing)) : entry.getValue();
+        String text=entry==null ? editing.input(draft.get(editing)) : entry.getValue();
         entry=addRenderableWidget(new EditBox(font,x-122,y-7,244,20,editing.label()));
         entry.setBordered(false);
         entry.setValue(text);
@@ -188,7 +189,7 @@ final class SettingsScreen extends Screen {
         if (dialog) return;
         dialog=true;
         var client=minecraft;
-        var snapshot=list.draft;
+        var snapshot=draft;
         SettingsDialog.choose(client.getWindow().handle(),model.settings.getParent(),exporting).thenApplyAsync(file->{
             try {
                 if (file!=null && exporting) snapshot.write(SettingsDialog.exportPath(file,model.settings),true);
@@ -239,44 +240,39 @@ final class SettingsScreen extends Screen {
         } else if (event.key()==InputConstants.KEY_F1 && minecraft.level!=null) {
             hideUi();
             return true;
-        } else if (!hidden && event.isCycleFocus()) {
-            showList();
-            return true;
         }
         return super.keyPressed(event);
     }
 
     private void refresh() {
-        apply.active=!list.draft.same(model.saved);
-        presetIndex=model.presetIndex(list.draft);
+        apply.active=!draft.same(model.saved);
+        presetIndex=model.presetIndex(draft);
         if (presetIndex<0) presetName=Component.translatable("kv.custom");
         else {
             String key=model.spec.controls.presets[presetIndex].name();
             presetName=model.text(key,key);
         }
-        for (var control:controls) control.refresh(list.draft);
+        for (var control:controls) control.refresh(draft);
     }
 
-    void change(ShaderOption option,int value) { change(list.draft.with(option,value)); }
+    void change(ShaderOption option,int value) { change(draft.with(option,value)); }
 
     private void change(ShaderSettings value) {
-        if (list.draft==value) return;
-        list.draft=value;
+        if (draft==value) return;
+        draft=value;
         status=null;
         model.preview(value);
         refresh();
     }
 
     private boolean apply() {
-        boolean ok=list.draft.save();
+        boolean ok=draft.save();
         report(ok?null:"kv.error",!ok);
         refresh();
         return ok;
     }
 
-    private void showList() {
-        if (apply()) minecraft.gui.setScreen(list);
-    }
+    private void exit() { minecraft.gui.setScreen(parent); }
 
     @Override public void onClose() {
         if (editing!=null) { editing=null; entry=null; }
@@ -285,7 +281,7 @@ final class SettingsScreen extends Screen {
             var previous=history.pop();
             page=previous.page();
             scroll=previous.scroll();
-        } else { minecraft.gui.setScreen(list); return; }
+        } else { exit(); return; }
         rebuildWidgets();
     }
 
@@ -315,8 +311,8 @@ final class SettingsScreen extends Screen {
             int half=Math.min(400,width-24)/2;
             gui.textRenderer().acceptScrolling(title,x,30,width-30,10,20);
             gui.textRenderer().acceptScrolling(pageTitle(page),x,x-half+(history.isEmpty()?4:60),x+half-96,30,40);
-            String message=status!=null ? status : !list.draft.same(model.saved) ? "kv.changed" : null;
-            if (message!=null) gui.centeredText(font,Component.translatable(message),x,height-66,
+            String message=status!=null ? status : !draft.same(model.saved) ? "kv.changed" : null;
+            if (message!=null) gui.centeredText(font,Component.translatable(message),x,height-41,
                     status!=null && error?0xffff9f8a:0xffffc94a);
         }
         super.extractRenderState(gui,mouseX,mouseY,delta);

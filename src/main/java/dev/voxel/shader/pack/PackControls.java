@@ -13,7 +13,7 @@ import java.util.*;
 
 import static dev.voxel.KavoraVoxel.LOG;
 
-/** Options, presets, translations and previews are scoped to one installed pack. */
+/** Keeps preview values separate from the committed quality preset. */
 final class PackControls {
     final PackSpec spec;
     final Map<String,ShaderOption> options=new LinkedHashMap<>();
@@ -30,11 +30,17 @@ final class PackControls {
         for(var o:spec.controls.options)
             options.put(o.key(),new ShaderOption(this,o,options.size()));
         saved=ShaderSettings.defaults(this);
-        if (Files.isRegularFile(settings)) {
-            try { saved=ShaderSettings.read(this,settings,false); }
-            catch (IOException | RuntimeException e) { LOG.warn("Cannot load {}",settings,e); }
-        }
         preview(saved);
+        reload();
+    }
+
+    void reload() {
+        try {
+            saved=Files.isRegularFile(settings) ? ShaderSettings.read(this,settings,false) : ShaderSettings.defaults(this);
+            preview(saved);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Cannot load {}, retaining active settings",settings,e);
+        }
     }
 
     private void load(String code) {

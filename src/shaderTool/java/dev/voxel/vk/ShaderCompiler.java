@@ -5,25 +5,25 @@ import org.lwjgl.system.MemoryUtil;
 
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
-/** Shared by the Gradle build and the optional in-game shader review. */
 final class ShaderCompiler implements AutoCloseable {
     private final long compiler = shaderc_compiler_initialize();
     private final long options = shaderc_compile_options_initialize();
 
-    ShaderCompiler() { this(false); }
-
-    ShaderCompiler(boolean bindByName) {
+    ShaderCompiler() {
         if (compiler == 0 || options == 0) {
             close();
             throw new IllegalStateException("Failed to start shaderc");
         }
-        if (bindByName) shaderc_compile_options_set_auto_bind_uniforms(options,true);
         shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
         shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
     }
 
     byte[] compile(ShaderSources.Source source) {
-        return compile(source.file(),source.text(),source.stage().shaderc);
+        return compile(source.file(),source.text(),switch (source.stage()) {
+            case compute -> shaderc_compute_shader;
+            case vertex -> shaderc_vertex_shader;
+            case fragment -> shaderc_fragment_shader;
+        });
     }
 
     byte[] compile(String file, String source, int type) {

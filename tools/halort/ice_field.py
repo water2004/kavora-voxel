@@ -21,7 +21,7 @@ def overcast(samples, seed, root):
     # uniform weather origin commonly lands between ice filaments.
     import numpy as np
     rng = random.Random(seed)
-    field = np.fromfile(root/"packs/kavora-voxel/sky/clouds/revelation_maps.bin",
+    field = np.fromfile(root/"renderer/sky/clouds/revelation_maps.bin",
                         dtype=np.uint8,offset=4*(1024**2+256**2+32**2),
                         count=4*512**2).reshape(512,512,4)/255.
     types = np.maximum(1.5*field[...,:3]-.5,0.)

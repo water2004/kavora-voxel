@@ -4,9 +4,9 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
 import java.io.IOException;
-import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.ArrayList;
-import dev.voxel.vk.ProgramBindings.Binding;
+import dev.voxel.vk.Program.Binding;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
@@ -30,7 +30,6 @@ final class GraphPipelines {
     private final long[] sets, layouts, pipelines;
     private final Binding[][] resources;
     private final DescriptorSets[] allocated;
-    private final ShaderSources.Source[][] sources;
     private final PipelineCommand[] commands;
     private final int[] stageMasks;
     private final PackSpec spec;
@@ -38,7 +37,7 @@ final class GraphPipelines {
     private final boolean[] indexed;
     private boolean usesTextures;
 
-    GraphPipelines(PackSpec spec,DeviceProfile profile, Path directory, GraphPipelines previous,
+    GraphPipelines(PackSpec spec,DeviceProfile profile,
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
         this.device=profile.backend.vkDevice();
@@ -50,7 +49,6 @@ final class GraphPipelines {
         pipelines=new long[count];
         resources=new Binding[count][];
         allocated=new DescriptorSets[count];
-        sources=new ShaderSources.Source[count][];
         commands=new PipelineCommand[count];
         stageMasks=new int[count];
         int limit=profile.modelTextureLimit(spec);
@@ -59,9 +57,9 @@ final class GraphPipelines {
             dev.voxel.KavoraVoxel.LOG.info("Model texture table for {}: {} descriptors (device budget {})",
                     spec.id,textureLimit(),limit);
         indexed=new boolean[count];
-        var shaders = new ShaderSources(spec,directory,textureLimit()>0);
-        try (var compiler=new ShaderCompiler()) {
-            var cache=new KernelCache(spec,compiler);
+        try {
+            var descriptors=PackSpec.JSON.fromJson(Files.readString(spec.file("spirv/layouts.json")),
+                    new com.google.gson.reflect.TypeToken<Map<String,Binding[]>>() {});
             for (Pass pass:spec.steps) {
                 if (pass.program==null || !profile.allows(pass.requires,matrix)) continue;
                 int i=pass.ordinal();
@@ -69,36 +67,23 @@ final class GraphPipelines {
                     throw new IllegalArgumentException(pass+" exceeds maxPushConstantsSize "+profile.maxPushBytes);
                 stage.accept(pass.name);
                 commands[i]=PipelineCommand.link(pass.program,spec,profile);
-                sources[i]=shaders.program(pass);
-                if (previous!=null && java.util.Arrays.equals(sources[i],previous.sources[i])) continue;
+                String name=pass.name;
+                if (textureLimit()>0 && descriptors.containsKey(name+".indexed")) {
+                    name+=".indexed";
+                    indexed[i]=true;
+                    usesTextures=true;
+                }
+                resources[i]=java.util.Objects.requireNonNull(descriptors.get(name),name);
                 try {
-                    createPipeline(pass,cache,profile.pushDescriptors);
+                    createPipeline(pass,name,profile.pushDescriptors);
                 } catch (RuntimeException e) {
                     if (!java.util.Arrays.asList(pass.requires).contains(DeviceProfile.RAY_QUERY) || e instanceof IllegalArgumentException) throw e;
                     profile.disableRays(e);
                 }
             }
-            dev.voxel.KavoraVoxel.LOG.info("Reused {} compiled kernels for {}",cache.hits(),spec.id);
         } catch (IOException | RuntimeException | Error e) {
             destroy();
             throw e;
-        }
-        // Move ownership only after every changed pass has succeeded. The
-        // encoder retires the replaced objects once in-flight commands finish.
-        if (previous != null) {
-            for (int i = 0; i < pipelines.length; i++) {
-                if (pipelines[i] != 0 || previous.pipelines[i]==0) continue;
-                pipelines[i] = previous.pipelines[i];
-                layouts[i] = previous.layouts[i];
-                sets[i] = previous.sets[i];
-                resources[i] = previous.resources[i];
-                stageMasks[i]=previous.stageMasks[i];
-                indexed[i]=previous.indexed[i];
-                usesTextures|=indexed[i];
-                allocated[i] = previous.allocated[i];
-                previous.allocated[i] = null;
-                previous.pipelines[i] = previous.layouts[i] = previous.sets[i] = 0;
-            }
         }
     }
 
@@ -109,10 +94,9 @@ final class GraphPipelines {
         if (usesTextures) textures.update(encoder,views,fallback,nearest);
     }
 
-    private long module(Pass pass,byte[] data,int stage,ProgramBindings used) {
+    private long module(Pass pass,byte[] data) {
         var code=MemoryUtil.memAlloc(data.length).put(data).flip();
         try (var s=MemoryStack.stackPush()) {
-            used.read(code,stage);
             var result=s.mallocLong(1);
             var shader=VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
             check(vkCreateShaderModule(device,shader,null,result),pass+" module");
@@ -122,28 +106,20 @@ final class GraphPipelines {
         }
     }
 
-    private void createPipeline(Pass pass,KernelCache cache,int maxPush) {
+    private void createPipeline(Pass pass,String name,int maxPush) throws IOException {
         int i=pass.ordinal();
-        var modules=new long[sources[i].length];
+        var program=pass.program.stages.keySet().toArray(Program.Stage[]::new);
+        var modules=new long[program.length];
         try (MemoryStack s=MemoryStack.stackPush()) {
             var result=s.mallocLong(1);
-            var used=new ProgramBindings(spec,pass,textureLimit()>0);
             var stages=VkPipelineShaderStageCreateInfo.calloc(modules.length,s);
             var entry=s.UTF8("main");
             for (int n=0;n<modules.length;n++) {
-                var source=sources[i][n];
-                int flag=switch(source.stage()) {
-                    case compute -> VK_SHADER_STAGE_COMPUTE_BIT;
-                    case vertex -> VK_SHADER_STAGE_VERTEX_BIT;
-                    case fragment -> VK_SHADER_STAGE_FRAGMENT_BIT;
-                };
-                modules[n]=module(pass,cache.compile(pass,source),flag,used);
+                int flag=program[n].flag;
+                modules[n]=module(pass,Files.readAllBytes(spec.file("spirv/"+name+"."+program[n]+".spv")));
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
                 stageMasks[i]|=flag;
             }
-            indexed[i]=used.indexed;
-            usesTextures|=indexed[i];
-            resources[i]=used.finish();
             boolean push = resources[i].length <= maxPush;
             if (!push) {
                 allocated[i] = new DescriptorSets(resources[i]);

@@ -1,6 +1,7 @@
 package dev.voxel.vk;
 
 import dev.voxel.vk.PackSpec.Format;
+import dev.voxel.vk.Program.Binding;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import org.lwjgl.system.MemoryStack;
@@ -10,9 +11,8 @@ import static org.lwjgl.util.spvc.Spvc.*;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** The offline checker and live pipelines link the same optimized SPIR-V. */
+/** Verify the optimized modules and export their actual descriptor layout. */
 final class ProgramBindings {
-    record Binding(int index,int type,int stages,boolean writable) {}
     private final PackSpec spec;
     private final Pass pass;
     private final boolean allowIndexed;
@@ -26,18 +26,18 @@ final class ProgramBindings {
     }
 
     private void add(Binding b) {
-        SceneAccess.checkRead(spec,pass,b.index);
+        SceneAccess.checkRead(spec,pass,b.index());
         var graphics=pass.program.graphics;
-        if (graphics!=null && graphics.conflicts(spec.data,b.index))
-            throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index);
-        var expected=spec.port(b.index);
-        if (expected==null || descriptor(expected)!=b.type)
-            throw new IllegalArgumentException(pass+" has incompatible binding "+b.index+", declared "+expected);
-        used.merge(b.index,b,(a,next)->new Binding(a.index,a.type,a.stages|next.stages,a.writable || next.writable));
+        if (graphics!=null && graphics.conflicts(spec.data,b.index()))
+            throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index());
+        var expected=spec.port(b.index());
+        if (expected==null || descriptor(expected)!=b.type())
+            throw new IllegalArgumentException(pass+" has incompatible binding "+b.index()+", declared "+expected);
+        used.merge(b.index(),b,(a,next)->new Binding(a.index(),a.type(),a.stages()|next.stages(),a.writable() || next.writable()));
     }
 
     Binding[] finish() {
-        java.util.function.IntPredicate writes=binding -> used.containsKey(binding) && used.get(binding).writable;
+        java.util.function.IntPredicate writes=binding -> used.containsKey(binding) && used.get(binding).writable();
         SceneAccess.checkWrites(spec,pass,writes);
         spec.data.presentation.checkProgram(spec,pass,used::containsKey,writes);
         return used.values().toArray(Binding[]::new);

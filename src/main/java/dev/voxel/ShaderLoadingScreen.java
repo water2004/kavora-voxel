@@ -1,6 +1,5 @@
 package dev.voxel;
 
-import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.shader.spi.PackAdapter.Compilation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -14,17 +13,15 @@ public final class ShaderLoadingScreen extends Screen {
     private final Compilation job;
     private final Screen parent;
     private final Runnable proceed, cancel;
-    private final PackAdapter candidate;
     private boolean left, notified;
     private ShaderMenuButton back;
 
-    private ShaderLoadingScreen(Screen parent, Runnable proceed, Runnable cancel, Compilation job, PackAdapter candidate) {
+    private ShaderLoadingScreen(Screen parent, Runnable proceed, Runnable cancel, Compilation job) {
         super(Component.translatable("kv.prepare"));
         this.parent = parent;
         this.proceed = proceed;
         this.cancel = cancel;
         this.job = job;
-        this.candidate=candidate;
     }
 
     public static void before(Screen parent, Runnable proceed, Runnable cancel) {
@@ -33,16 +30,7 @@ public final class ShaderLoadingScreen extends Screen {
             proceed.run();
             return;
         }
-        Minecraft.getInstance().gui.setScreen(new ShaderLoadingScreen(parent, proceed, cancel, job,null));
-    }
-
-    public static void prepareReplacement(Screen parent,PackAdapter candidate,Runnable apply) {
-        var job=candidate.preparePipelines();
-        if (job==null || (job.done() && !job.failed())) {
-            apply.run();
-            return;
-        }
-        Minecraft.getInstance().gui.setScreen(new ShaderLoadingScreen(parent,apply,candidate::close,job,candidate));
+        Minecraft.getInstance().gui.setScreen(new ShaderLoadingScreen(parent, proceed, cancel, job));
     }
 
     @Override protected void init() {
@@ -57,20 +45,12 @@ public final class ShaderLoadingScreen extends Screen {
         if (left || !job.done()) return;
         if (!job.failed()) {
             leave(true);
-        } else if (!notified && candidate==null) {
+        } else if (!notified) {
             notified = true;
             back.setX(width/2-144);
             addRenderableWidget(new ShaderMenuButton(width/2+4, height/2+42, 140,
                     Component.translatable("kv.fallback"), false, () -> leave(true)));
         }
-    }
-
-    @Override public void removed() {
-        if (!left && candidate!=null) {
-            left=true;
-            candidate.close();
-        }
-        super.removed();
     }
 
     private void leave(boolean resume) {
@@ -85,7 +65,7 @@ public final class ShaderLoadingScreen extends Screen {
 
     private Component status(Compilation.Progress p) {
         return Component.translatable("kv.progress", p.finished(), p.total(), p.stage().isEmpty()
-                ? Component.empty() : (candidate==null?KavoraVoxel.SHADERS.active():candidate).stage(p.stage()));
+                ? Component.empty() : KavoraVoxel.SHADERS.active().stage(p.stage()));
     }
 
     @Override public Component getNarrationMessage() {

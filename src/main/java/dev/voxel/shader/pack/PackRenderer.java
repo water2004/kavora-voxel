@@ -20,7 +20,7 @@ import dev.voxel.world.WorldInputs;
 import dev.voxel.world.DistantTerrain;
 import dev.voxel.world.DistantWindow;
 import java.io.IOException;
-import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
@@ -43,41 +43,40 @@ import static dev.voxel.KavoraVoxel.LOG;
 
 /** Owns resources for one RenderPearl device. All methods run on the render thread. */
 public final class PackRenderer implements PackAdapter {
-    final PackCatalog catalog;
+    private final PackControls controls;
+    private final GameValues values;
     private final GraphPlan plan;
     private final PackSpec spec;
     private final WorldInputs worldInputs;
     private final DynamicScene dynamic;
     private final dev.voxel.terrain.TerrainGeometry geometry;
     private final java.util.List<Sample> samples;
-    private final boolean capture,useDistant;
+    private final boolean useDistant;
     private final java.util.Set<Field> fields;
     private final FrameUniforms uniforms;
     private boolean started;
 
-    public PackRenderer() { this(null); }
-
-    PackRenderer(String requested) {
-        catalog=new PackCatalog(requested);
-        plan=catalog.plan;
-        spec=plan==null?null:plan.spec;
-        samples=spec==null?java.util.List.of():java.util.Arrays.stream(spec.jitter)
-                .map(pair -> new Sample(pair[0],pair[1])).toList();
-        worldInputs=spec==null?null:new WorldInputs(spec);
-        dynamic=new DynamicScene(spec);
-        geometry=new dev.voxel.terrain.TerrainGeometry(spec!=null && spec.reads(Input.meshChanges),
-                spec!=null && spec.reads(Input.mesh));
-        capture=spec!=null && spec.capture!=null;
-        var requestedFields=java.util.EnumSet.noneOf(Field.class);
-        if (capture) {
-            if (spec.capture.tagged()) requestedFields.add(Field.SURFACE);
-            for (var stage:java.util.List.of(SceneSpec.Stage.opaque,SceneSpec.Stage.translucent))
-                if (spec.capture.attributes(stage).contains(SceneSpec.Attribute.QuadMidUV))
-                    requestedFields.add(Field.QUAD_MID_UV);
+    public PackRenderer() {
+        var loader=FabricLoader.getInstance();
+        var root=loader.getModContainer(dev.voxel.KavoraVoxel.ID).orElseThrow()
+                .findPath("voxel/renderer").orElseThrow();
+        try {
+            spec=PackSpec.open(root);
+            dev.voxel.terrain.SceneTargets.validate(spec.capture);
+        } catch (IOException e) {
+            throw new IllegalStateException("Incomplete Kavora Voxel renderer",e);
         }
-        fields=java.util.Set.copyOf(requestedFields);
-        useDistant=spec!=null && spec.distant() && DistantWindow.ENABLED;
-        uniforms=plan==null?null:new FrameUniforms(plan);
+        plan=new GraphPlan(spec);
+        controls=new PackControls(spec,loader.getConfigDir().resolve("kavora-voxel/quality.json"));
+        values=new GameValues(spec.params.queries,spec.biomes);
+        samples=java.util.Arrays.stream(spec.jitter).map(pair -> new Sample(pair[0],pair[1])).toList();
+        worldInputs=new WorldInputs(spec);
+        dynamic=new DynamicScene(spec);
+        geometry=new dev.voxel.terrain.TerrainGeometry(spec.reads(Input.meshChanges),spec.reads(Input.mesh));
+        fields=java.util.Set.of(Field.SURFACE);
+        useDistant=DistantWindow.ENABLED;
+        uniforms=new FrameUniforms(plan);
+        LOG.info("Kavora Voxel renderer ready ({} passes)",spec.passCount());
     }
 
     private final Matrix4f current = new Matrix4f(), previous = new Matrix4f(), inverse = new Matrix4f();
@@ -99,37 +98,27 @@ public final class PackRenderer implements PackAdapter {
     private float elapsed, advance;
     private double previousGameTime, wallSeconds;
     private long previousNanos;
-    private int debugView = Integer.getInteger("voxel.view", 0);
+    private final int debugView = Integer.getInteger("voxel.view", 0);
     private final float fixedTime = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
 
     private boolean capturingMeshes;
 
-    @Override public boolean installed() { return spec!=null; }
-    @Override public HostSpec host() { return spec==null ? HostSpec.VANILLA : spec.host; }
+    @Override public HostSpec host() { return spec.host; }
     @Override public java.util.Set<Field> terrainFields() { return disabled ? java.util.Set.of() : fields; }
     @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
     }
     @Override public java.util.List<Sample> jitter() { return samples; }
-    @Override public Exports exports() { return spec==null?Exports.COLOR:new Exports(spec.interpolation(),spec.reconstruction()); }
+    @Override public Exports exports() { return new Exports(true,true); }
     @Override public void openOptions(Screen parent) {
-        Minecraft.getInstance().gui.setScreen(new PackScreen(parent,this));
+        Minecraft.getInstance().gui.setScreen(new SettingsScreen(parent,this,controls));
     }
     public void reload() {
-        if (catalog.selected==null) { openOptions(null); return; }
-        var candidate=new PackRenderer(catalog.selected);
-        if (!candidate.installed()) {
-            candidate.close();
-            var player=Minecraft.getInstance().player;
-            if (player!=null) player.sendSystemMessage(Component.translatable("kv.packs.invalid"));
-            return;
-        }
-        dev.voxel.ShaderLoadingScreen.prepareReplacement(null,candidate,()->dev.voxel.KavoraVoxel.SHADERS.replace(candidate));
+        controls.reload();
     }
     @Override public Component stage(String key) {
-        if (catalog.controls==null || key.equals("reconstruction"))
-            return Component.translatableWithFallback("kv.stage."+key,key);
-        return catalog.controls.text("kv.stage."+key,key);
+        if (key.equals("reconstruction")) return Component.translatableWithFallback("kv.stage."+key,key);
+        return controls.text("kv.stage."+key,key);
     }
     boolean supports(String feature) {
         if (feature==null) return true;
@@ -143,8 +132,7 @@ public final class PackRenderer implements PackAdapter {
 
     /** Capture clients can vary declared values without writing user configuration. */
     public void preview(java.util.Map<String,Integer> changes) {
-        var controls=catalog.controls;
-        if (controls!=null && controls.options.keySet().containsAll(changes.keySet()))
+        if (controls.options.keySet().containsAll(changes.keySet()))
             controls.preview(controls.saved.with(changes));
     }
 
@@ -154,19 +142,11 @@ public final class PackRenderer implements PackAdapter {
     }
     public boolean capturePhaseReady() { return !history || samples.isEmpty() || frame%samples.size()==0; }
 
-    /** Used only by the opt-in capture client, on the render thread. */
-    public void reloadShaders(Path directory, int view) throws IOException {
-        if (compute == null) throw new IllegalStateException("No active Vulkan pipeline");
-        compute.reload(directory);
-        debugView = view;
-        history = false;
-    }
-
     /** Exact animation sample for fixed-clock reference sequences. */
     public void setCaptureOffset(float seconds) { captureOffset = seconds; }
 
     @Override public PipelineJob preparePipelines() {
-        if (spec==null || disabled || compute != null) return null;
+        if (disabled || compute != null) return null;
         if (preparing == null) {
             var profile = DeviceProfile.of(RenderSystem.getDevice());
             if (profile == null) return null;
@@ -176,8 +156,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void beginFrame(boolean enabled) {
-        if (spec==null) return;
-        if (!started && capture) SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
+        if (!started) SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
         started=true;
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
@@ -194,7 +173,7 @@ public final class PackRenderer implements PackAdapter {
         }
         if (!enabled) skipWorld();
         if (disabled) return;
-        if (catalog.controls.bind(plan.vars)) history=false;
+        if (controls.bind(plan.vars)) history=false;
         if (!spec.params.device.isEmpty()) {
             var profile=DeviceProfile.of(RenderSystem.tryGetDevice());
             boolean batch=batchAvailable();
@@ -246,7 +225,7 @@ public final class PackRenderer implements PackAdapter {
         var state=renderer.gameRenderState().levelRenderState;
         return compute!=null && !disabled && level!=null && !state.cameraRenderState.isPanoramicMode
                 && !state.renderWireframeTerrain
-                && (!renderer.useImprovedTransparency() || (!capture && !spec.host.needsWorldPass()))
+                && !renderer.useImprovedTransparency()
                 && GraphExecutor.supports(renderer.mainRenderTarget());
     }
 
@@ -273,18 +252,15 @@ public final class PackRenderer implements PackAdapter {
             sunAngle = degrees * ((float)Math.PI / 180);
             rain = level.getRainLevel(partial);
         }
-        catalog.values.sample(plan,renderer,level);
+        values.sample(plan,renderer,level);
         plan.vars.set("sunAngle",sunAngle);
         plan.vars.set("rain",rain);
         sampleFrame(renderer,output);
         var reset=!history || output.resetHistory();
         // Camera cuts invalidate image histories, not simulation state such as wetness.
         uniforms.scene(plan,!history);
-        if (capture) {
-            scene.begin(level,camera.pos,plan.shadowEnabled.test(),(float)plan.shadowAngle.get(),spec);
-            SceneShaders.sampleFrom(compute.beginScene(reset));
-        }
-        else if (spec.reads(Input.lights)) scene.held.begin(level);
+        scene.begin(level,camera.pos,plan.shadowEnabled.test(),(float)plan.shadowAngle.get(),spec);
+        SceneShaders.sampleFrom(compute.beginScene(reset));
         dynamic.beginFrame(renderer);
     }
 
@@ -386,9 +362,9 @@ public final class PackRenderer implements PackAdapter {
         vars.set("hasPrevious",history);
         uniforms.view(state,output,inverse,current,previous,world,prevEye,frame,history,terrainRadius);
         dynamic.precipitation(plan,state.weatherRenderState);
-        vars.set("captured",capture && terrain.captured()); vars.set("surface",surfaceInstances>0);
+        vars.set("captured",terrain.captured()); vars.set("surface",surfaceInstances>0);
         vars.set("surfaceInstances",surfaceInstances);
-        vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
+        vars.set("lab",terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
         vars.set("meshGeneration",geometry.generation());
         vars.set("meshChanges",geometry.count());
         vars.set("meshQuads",geometry.quads());
@@ -401,9 +377,9 @@ public final class PackRenderer implements PackAdapter {
         vars.set("regionMoved",world!=null && world.regionMoved());
         uniforms.environment(state,level,skybox==Skybox.END && fixedTime<0,a,
                 seconds,elapsed,rain,world!=null && world.edited());
-        if (capture) uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
+        uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
         var hands=ActorPass.INSTANCE.hands;
-        if (capture) hands.prepare(mobile==null?null:held.viewLighting());
+        hands.prepare(mobile==null?null:held.viewLighting());
         var draws=new java.util.EnumMap<SceneSpec.Stage,Runnable>(SceneSpec.Stage.class);
         if (translucent!=null) draws.put(SceneSpec.Stage.translucent,translucent);
         if (spec.capturesHand()) draws.put(SceneSpec.Stage.hand,() ->
@@ -411,7 +387,7 @@ public final class PackRenderer implements PackAdapter {
         try {
             history=compute.render(output,history,elapsed,target,uniforms.blocks,mobile,scene::layers,draws);
         } finally {
-            if (capture) scene.end();
+            scene.end();
         }
         if (!history) {
             scene.observe(null);
@@ -452,14 +428,13 @@ public final class PackRenderer implements PackAdapter {
     @Override public void close() {
         if (preparing != null) preparing.close();
         preparing = null;
-        catalog.close();
         if (!started) return;
         started=false;
         closeDistant();
         if (compute != null) compute.close();
         dynamic.close();
         scene.close();
-        if (capture) SceneShaders.retire();
+        SceneShaders.retire();
         compute = null;
         history = false;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);

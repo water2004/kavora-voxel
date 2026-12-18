@@ -10,6 +10,7 @@
     "sodium:config_api_user": ["dev.voxel.settings.SodiumOptions"]
   },
   "mixins": ["kavora-voxel.mixins.json"],
+  "breaks": { "kavora-shaders": "*" },
   "depends": {
     "fabricloader": ">=0.20.1",
     "fabric-api": ">=0.165.0",

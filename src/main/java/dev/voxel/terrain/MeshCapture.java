@@ -25,10 +25,10 @@ public final class MeshCapture implements AutoCloseable {
     public static void remove(int x,int y,int z) { if (consumer!=null) consumer.remove(x,y,z); }
     public static void reset() { if (consumer!=null) consumer.reset(); }
 
-    public void update(ClientLevel current,java.util.Set<Field> fields,TerrainGeometry geometry,boolean replaced) {
+    public void update(ClientLevel current,java.util.Set<Field> fields,TerrainGeometry geometry) {
         boolean materials=fields.contains(Field.SURFACE);
         boolean strideChange=fields.contains(Field.QUAD_MID_UV)!=midUV;
-        boolean layoutChange=strideChange || materials!=attributes || (materials && replaced);
+        boolean layoutChange=strideChange || materials!=attributes;
         boolean worldChange=current!=level;
         boolean refresh=geometry!=consumer || (geometry!=null && geometry.refreshing());
         if (!layoutChange && !worldChange && !refresh) return;

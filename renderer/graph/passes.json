@@ -1,6 +1,4 @@
 [
-  {"scene": "translucent"},
-  {"scene": "hand"},
   {"name": "actor_leaves", "defines": ["BUILD_ACTORS"], "program": {"stages": {"compute": "scene/actor_leaves.comp"}}, "work": ["actorTriangles/512"]},
   {"name": "actor_tree", "defines": ["BUILD_ACTORS"], "program": {"stages": {"compute": "scene/actor_tree.comp"}}, "work": ["1"]},
   {"name": "models", "defines": ["BUILD_MODELS"], "changes": ["worldGeneration", "stateCount"], "program": {"stages": {"compute": "scene/models.comp"}}, "work": ["stateCount/64"]},

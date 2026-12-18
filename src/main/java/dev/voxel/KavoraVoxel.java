@@ -53,7 +53,7 @@ public final class KavoraVoxel implements ClientModInitializer {
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(ID, "rendering"));
         var toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.toggle",
                 InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category));
-        var options = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.packs",
+        var options = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.quality",
                 InputConstants.Type.KEYBOARD, InputConstants.KEY_I, category));
         var reload = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.kavora-voxel.reload",
                 InputConstants.Type.KEYBOARD, InputConstants.KEY_R, category));

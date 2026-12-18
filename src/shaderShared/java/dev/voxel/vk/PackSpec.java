@@ -10,11 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-/** Shared format reader for the client and offline compiler. All paths are pack-relative. */
+/** Fixed world and scene contract shared by the asset compiler and renderer. */
 public final class PackSpec {
-    public static final int API = 8;
-    public static final String DIRECTORY = "kavora";
-    public static final String MANIFEST = "pack.json";
     static final Gson JSON = new Gson();
     enum Missing { required, zero }
     record Import(String source,int binding,boolean vertex,Missing missing,String valid) {}
@@ -149,33 +146,33 @@ public final class PackSpec {
         Presentation presentation;
     }
 
-    public int api;
-    public String id, name;
-    public transient HostSpec host;
-    public String scene;
-    public String[] modelTextures={};
-    public WorldGrid sections,region;
-    public double actorRadius;
+    public final String id="kavora-voxel", name="Kavora Voxel";
+    public final HostSpec host=new HostSpec(EnumSet.allOf(Effect.class),Terrain.RENDER_DISTANCE);
+    public final String[] modelTextures={"Sampler0"};
+    public final WorldGrid sections=new WorldGrid(8,4,8), region=new WorldGrid(32,16,32);
+    public final double actorRadius=24;
     public record BiomeRule(String[] match,Boolean precipitation,int value) {}
-    public BiomeRule[] biomes={};
-    public float[][] jitter = {};
-    public transient SceneSpec capture;
-    public String graph, resources, options, frame, prelude, blockMaterials;
-    public transient MaterialSpec materials = new MaterialSpec();
-    public transient Path root;
-    public transient Controls controls;
-    public transient Frame params;
-    transient Resources data;
-    transient BatchProgram program;
-    transient Pass[] steps;
-    transient SceneSchedule schedule;
-    transient TrianglePlan triangles;
-    transient PrimitivePlan primitives;
+    public BiomeRule[] biomes;
+    public final float[][] jitter = {
+        { .0625f,-.1875f}, {-.3125f, .3125f}, { .3125f, .0625f}, {-.1875f,-.3125f},
+        { .1875f, .4375f}, {-.4375f,-.0625f}, { .4375f,-.4375f}, {-.0625f, .1875f}
+    };
+    public SceneSpec capture;
+    public MaterialSpec materials = new MaterialSpec();
+    public Path root;
+    public Controls controls;
+    public Frame params;
+    Resources data;
+    BatchProgram program;
+    Pass[] steps;
+    SceneSchedule schedule;
+    TrianglePlan triangles;
+    PrimitivePlan primitives;
     public boolean terrainRays() { return triangles!=null; }
-    transient int bindings;
-    private final transient Map<Integer,Integer> slots = new LinkedHashMap<>();
+    int bindings;
+    private final Map<Integer,Integer> slots = new LinkedHashMap<>();
 
-    final transient Map<Input,Integer> imports = new LinkedHashMap<>();
+    final Map<Input,Integer> imports = new LinkedHashMap<>();
     public boolean reads(Input input) { return imports.containsKey(input); }
     int binding(Input input) {
         var value=imports.get(input);
@@ -191,21 +188,14 @@ public final class PackSpec {
     public boolean distant() { return reads(Input.distant) || reads(Input.models); }
     public boolean hasBatch() { return data.batch != null; }
     public int passCount() { return steps.length; }
-    public static Path resolve(Path root,String file) throws IOException {
-        if (file == null || !file.matches("[a-zA-Z0-9_][a-zA-Z0-9_./-]*") || file.contains(".."))
-            throw new IOException("Invalid pack path " + file);
-        var p = root.resolve(file);
-        if (!p.toRealPath().startsWith(root.toRealPath())) throw new IOException("Path outside shader pack " + file);
-        return p;
-    }
-    public Path file(String path) throws IOException { return resolve(root,path); }
+    public Path file(String path) { return root.resolve(path); }
     static <T> T read(Path root,String file,Class<T> type) throws IOException {
-        try (var reader=Files.newBufferedReader(resolve(root,file))) {
+        try (var reader=Files.newBufferedReader(root.resolve(file))) {
             return Objects.requireNonNull(JSON.fromJson(reader,type),file);
         }
     }
     public static PackSpec open(Path root) throws IOException {
-        var spec=manifest(root);
+        var spec=layout(root);
         if (spec.hasBatch()) spec.program=read(root,spec.data.batch.program,BatchProgram.class);
         return spec;
     }
@@ -238,80 +228,27 @@ public final class PackSpec {
     public boolean interpolation() { return reads(Input.motion); }
     public boolean reconstruction() { return data.presentation.resolve()!=null; }
 
-    private static HostSpec host(JsonObject manifest) throws IOException {
-        if (!manifest.has("host")) return HostSpec.VANILLA;
-        if (!manifest.get("host").isJsonObject()) throw new IOException("host must be an object");
-        var host=manifest.getAsJsonObject("host");
-        keys(host,"host","owns","visibility");
-        var owns=EnumSet.noneOf(Effect.class);
-        if (host.has("owns") && !host.get("owns").isJsonArray()) throw new IOException("host.owns must be an array");
-        if (host.has("owns")) for (var entry:host.getAsJsonArray("owns")) {
-            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString())
-                throw new IOException("host.owns expects effect identifiers");
-            String id=entry.getAsString();
-            var effect=Arrays.stream(Effect.values()).filter(e -> e.id.equals(id)).findFirst()
-                    .orElseThrow(() -> new IOException("Unknown host effect: "+id));
-            if (!owns.add(effect)) throw new IOException("Repeated host effect: "+id);
-        }
-        var terrain=Terrain.VANILLA;
-        if (host.has("visibility")) {
-            if (!host.get("visibility").isJsonObject()) throw new IOException("host.visibility must be an object");
-            var visibility=host.getAsJsonObject("visibility");
-            keys(visibility,"host.visibility","terrain");
-            if (visibility.has("terrain") && !visibility.get("terrain").isJsonPrimitive())
-                throw new IOException("host.visibility.terrain must be a policy name");
-            if (visibility.has("terrain")) terrain=switch (visibility.get("terrain").getAsString()) {
-                case "vanilla" -> Terrain.VANILLA;
-                case "render_distance" -> Terrain.RENDER_DISTANCE;
-                default -> throw new IOException("Unknown host.visibility.terrain: "+visibility.get("terrain"));
-            };
-        }
-        return new HostSpec(owns,terrain);
-    }
-    public static PackSpec header(Path root) throws IOException {
-        var manifest=read(root,MANIFEST,JsonObject.class);
-        var spec=JSON.fromJson(manifest,PackSpec.class);
+    static PackSpec layout(Path root) throws IOException {
+        var spec=new PackSpec();
         spec.root=root;
-        if (spec.api!=API) throw new IOException("Expected shader pack API "+API+", got "+spec.api);
-        keys(manifest,MANIFEST,"api","id","name","host","scene","modelTextures","sections","region",
-                "actorRadius","biomes","jitter","graph","resources","options","frame","prelude","blockMaterials");
-        spec.host=host(manifest);
-        if (spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
-            throw new IOException("Unsupported shader pack manifest");
-        return spec;
-    }
-    static PackSpec manifest(Path root) throws IOException {
-        var spec=header(root);
-        spec.data=resources(root,spec.resources);
-        spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
+        spec.data=resources(root,"graph/resources.json");
+        spec.controls=read(root,"graph/options.json",Controls.class);
         spec.controls.validate();
-        if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
-        spec.params=spec.frame==null ? new Frame() : readObject(root,spec.frame,Frame.class,
-                "queries","device","state","shared","sceneParameters","variables","parameters");
-        if (spec.blockMaterials!=null) spec.materials=read(root,spec.blockMaterials,MaterialSpec.class);
+        spec.capture=SceneSpec.open(spec);
+        spec.params=read(root,"graph/frame.json",Frame.class);
+        spec.biomes=read(root,"graph/biomes.json",BiomeRule[].class);
+        spec.materials=read(root,"graph/materials.json",MaterialSpec.class);
         spec.materials.validate();
-        var graph=read(root,spec.graph,com.google.gson.JsonArray.class);
-        var passes=new ArrayList<Pass>();
+        spec.steps=read(root,"graph/passes.json",Pass[].class);
         var draws=new LinkedHashMap<SceneSpec.Stage,Integer>();
-        for (var node:graph) {
-            var step=node.getAsJsonObject();
-            if (step.has("scene")) {
-                keys(step,spec.graph,"scene");
-                var stage=SceneSpec.Stage.valueOf(step.get("scene").getAsString());
-                if (draws.put(stage,passes.size())!=null) throw new IOException("Repeated scene draw "+stage);
-            } else {
-                keys(step,spec.graph,"name","kind","program","copy","work","push","requires","defines","extensions",
-                        "when","checkpoint","changes","once","triangles","primitives","workspace","store","captureWhen");
-                passes.add(JSON.fromJson(node,Pass.class));
-            }
-        }
-        spec.steps=passes.toArray(Pass[]::new);
+        draws.put(SceneSpec.Stage.translucent,0);
+        draws.put(SceneSpec.Stage.hand,0);
         spec.validate(draws);
         return spec;
     }
 
     public enum Port { sampler, storage, uniform, buffer, acceleration }
-    private final transient Map<Integer,Port> ports=new HashMap<>();
+    private final Map<Integer,Port> ports=new HashMap<>();
     Port port(int binding) { return ports.get(binding); }
     int samplerCount() { return java.util.Collections.frequency(ports.values(),Port.sampler); }
 

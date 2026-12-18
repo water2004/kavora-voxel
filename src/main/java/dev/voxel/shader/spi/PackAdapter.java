@@ -17,7 +17,6 @@ public interface PackAdapter extends AutoCloseable {
     record Sample(float x,float y) {}
     default java.util.List<Sample> jitter() { return java.util.List.of(); }
 
-    default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }
     HostSpec host();
     /** Pure preflight, also used during extraction before beginWorld. */

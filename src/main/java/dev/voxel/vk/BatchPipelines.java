@@ -75,9 +75,8 @@ final class BatchPipelines {
         String file=op.shader();
         long module=0;
         ByteBuffer code=null;
-        try (var compiler=new ShaderCompiler(); var s=MemoryStack.stackPush()) {
-            byte[] data=compiler.compile(file,new ShaderSources(spec,null).batch(file),
-                    org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader);
+        try (var s=MemoryStack.stackPush()) {
+            byte[] data=java.nio.file.Files.readAllBytes(spec.file("spirv/"+file+".spv"));
             code=MemoryUtil.memAlloc(data.length).put(data).flip();
             var id=s.mallocLong(1);
             check(vkCreateShaderModule(device,VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code),null,id),file);

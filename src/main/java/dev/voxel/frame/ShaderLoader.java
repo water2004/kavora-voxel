@@ -21,7 +21,7 @@ import org.joml.Matrix4f;
 /** One pack adapter and one presentation pipeline per game renderer. */
 public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable {
     private final MeshCapture meshes = new MeshCapture();
-    private P pack, pending;
+    private final P pack;
     private FramePipeline frames;
     private enum State { IDLE, EXTRACTING, RENDERING, COMPOSED }
     private State state = State.IDLE;
@@ -60,12 +60,6 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
 
     public boolean needsWorldPass() { return state==State.RENDERING && contract.needsWorldPass(); }
 
-    /** Never change the frame contract between beginWorld and presentation. */
-    public void replace(P ready) {
-        if (pending!=null) pending.close();
-        pending=ready;
-    }
-
     public PackAdapter.Exports exports() { return pack.exports(); }
     public void openOptions(Screen parent) { pack.openOptions(parent); }
 
@@ -79,7 +73,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
 
     /** Shader and SDK compilation run independently. Only the loader waits for both. */
     public Compilation prepare() {
-        if (!pack.installed() || !VideoSettings.current().on(VideoOption.ENABLED) || pipeline() == null) return null;
+        if (!VideoSettings.current().on(VideoOption.ENABLED) || pipeline() == null) return null;
         frames.prewarm(Minecraft.getInstance().gameRenderer.mainRenderTarget());
         var shaders = pack.preparePipelines();
         if (!frames.preparing()) return shaders;
@@ -99,20 +93,14 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     }
 
     public void beginFrame() {
-        boolean replaced = pending != null;
-        if (replaced) {
-            retire();
-            pack=pending;
-            pending=null;
-        }
         if (frames != null) frames.startFrame();
-        boolean enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
+        boolean enabled = VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
         pack.beginFrame(enabled);
         contract = enabled ? pack.host() : HostSpec.VANILLA;
         state = enabled ? State.EXTRACTING : State.IDLE;
         if (!enabled || tickLevel!=Minecraft.getInstance().level) tickLevel=null;
         meshes.update(Minecraft.getInstance().level, enabled ? pack.terrainFields() : java.util.Set.of(),
-                enabled ? pack.terrainGeometry() : null, replaced);
+                enabled ? pack.terrainGeometry() : null);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
@@ -186,13 +174,7 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     }
 
     @Override public void close() {
-        if (pending!=null) pending.close();
-        pending=null;
         meshes.close();
-        retire();
-    }
-
-    private void retire() {
         state = State.IDLE;
         contract = HostSpec.VANILLA;
         tickLevel = null;

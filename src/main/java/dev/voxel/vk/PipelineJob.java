@@ -50,7 +50,7 @@ public final class PipelineJob implements AutoCloseable, Compilation {
         BatchPipelines batch = null;
         try {
             batch = BatchPipelines.prepare(spec,profile,this::advance);
-            kernels = new GraphPipelines(spec,profile, null, null, batch != null, this::advance);
+            kernels = new GraphPipelines(spec,profile, batch != null, this::advance);
             progress = new Progress(total, total, "");
             LOG.info("Prepared {} Vulkan pipelines in {} ms", total, (System.nanoTime()-started)/1_000_000);
             return new Ready(kernels,batch);

@@ -1,0 +1,13 @@
+[
+  {"match":["soul_sand_valley"],"value":9},
+  {"match":["crimson_forest"],"value":10},
+  {"match":["warped_forest"],"value":11},
+  {"match":["basalt_deltas"],"value":12},
+  {"match":["#minecraft:is_nether"],"value":8},
+  {"match":[],"precipitation":false,"value":1},
+  {"match":["swamp","mangrove_swamp"],"value":2},
+  {"match":["#minecraft:is_jungle","lush_caves"],"value":3},
+  {"match":["#minecraft:is_river"],"value":4},
+  {"match":["#minecraft:is_forest","#minecraft:is_taiga"],"value":5},
+  {"match":["#minecraft:is_ocean"],"value":6}
+]

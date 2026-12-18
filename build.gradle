@@ -31,13 +31,14 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 
-// Compile the same pure shader code into the mod and the offline tool.
-// The loader has no dependency on a particular shader pack.
+// Share the renderer layout between the compiler and the Vulkan device code.
 sourceSets {
+    main.resources.exclude 'voxel/api/**'
     main.java.srcDir 'src/shaderShared/java'
     shaderTool {
         resources.srcDir 'src/main/resources'
         resources.include 'voxel/api/**'
+        java.srcDir 'renderer/tools'
         java.srcDir 'src/shaderShared/java'
         compileClasspath += configurations.compileClasspath
         runtimeClasspath += configurations.runtimeClasspath
@@ -62,7 +63,6 @@ loom {
             inherit client
             source sourceSets.testmod
             vmArgs "-Dvoxel.scenes=${project.findProperty('scenes') ?: 'smoke'}", '-Dvoxel.profile=true'
-            if (Boolean.getBoolean("voxel.live")) vmArgs "-Dvoxel.shaderRoot=${file('packs/kavora-voxel/programs')}"
             System.properties.findAll { k,v -> k.startsWith('voxel.') }.each { k,v -> vmArgs "-D$k=$v" }
         }
     }
@@ -89,20 +89,32 @@ soundCategory_master:0.0
     }
 }
 
-// Accept an installed archive or an unpacked pack. No client or Vulkan device.
-tasks.register('checkPack', JavaExec) {
-    group = 'verification'
-    description = 'Validate a Kavora pack with shaderc and SPIRV-Cross (-Ppack=path).'
+// Compile the fixed frame graph at build time. Only RenderPearl's scene
+// programs still need the game's runtime includes and vertex layouts.
+def generated = layout.buildDirectory.dir('generated/renderer')
+def compileShaders = tasks.register('compileShaders', JavaExec) {
     classpath = sourceSets.shaderTool.runtimeClasspath
-    mainClass = 'dev.voxel.vk.CheckPack'
+    mainClass = 'dev.voxel.vk.BuildAssets'
     jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
-    def root = project.findProperty('pack')
-    if (root) {
-        args project.file(root).absolutePath
-        if (project.hasProperty('pass')) args project.property('pass')
+    inputs.dir('renderer').withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generated)
+    args file('renderer').absolutePath, generated.get().asFile.absolutePath
+}
+processResources {
+    into('voxel/renderer') {
+        from('renderer') {
+            include 'graph/**', 'lang/**', 'sky/**'
+            exclude 'sky/clouds/revelation_maps.bin', 'sky/clouds/revelation_body.bin',
+                    'sky/clouds/revelation_curl.bin', 'sky/clouds/transport.bin'
+        }
+        from(compileShaders)
     }
 }
-
-// Optional companion project, never evaluated from installed shaderpacks.
-def companion = file('packs/kavora-voxel/pack.gradle')
-if (companion.isFile()) apply from: companion
+tasks.named('sourcesJar') {
+    from('renderer') {
+        into 'renderer'
+        exclude 'sky/**'
+    }
+    from('src/shaderTool/java')
+    from('src/main/resources') { include 'voxel/api/**' }
+}

@@ -21,16 +21,11 @@ final class ShaderSources {
     private final PackSpec spec;
     private final String bindings;
 
-    ShaderSources(PackSpec spec, Path override) throws IOException {
-        this(spec,override,true);
-    }
-
-    ShaderSources(PackSpec spec,Path override,boolean indexed) throws IOException {
+    ShaderSources(PackSpec spec,boolean indexed) throws IOException {
         this.spec=spec;
         var header=new StringBuilder();
         if (indexed && spec.modelTextures.length>0)
             header.append("#extension GL_EXT_nonuniform_qualifier : require\n#define KV_MODEL_INDEXING 1\n");
-        header.append("#define KV_API ").append(spec.api).append('\n');
         header.append("#define KV_MODEL_CHANNELS ").append(spec.modelTextures.length).append("u\n");
         for (int i=0;i<spec.modelTextures.length;i++)
             header.append("#define KV_TEXTURE_").append(spec.modelTextures[i]).append(' ').append(i).append("u\n");
@@ -83,7 +78,7 @@ final class ShaderSources {
             define(header,"KV_TERRAIN_","pageWords",TerrainLayout.PAGE_WORDS);
         }
         bindings=header.toString();
-        directory = override!=null ? override : spec.file("programs");
+        directory = spec.file("programs");
     }
 
     private static void define(StringBuilder header,String prefix,String name,int binding) {
@@ -102,7 +97,7 @@ final class ShaderSources {
             for (String extension:pass.extensions) out.append("#extension ").append(extension).append(" : require\n");
             for (String define:pass.defines) out.append("#define ").append(define).append('\n');
             out.append(bindings);
-            if (stage.getKey()==Program.Stage.compute && spec.prelude!=null) append(out,spec.prelude);
+            if (stage.getKey()==Program.Stage.compute) append(out,"frame.glsl");
             append(out,stage.getValue());
             sources[i++]=new Source(stage.getKey(),stage.getValue(),out.toString());
         }
@@ -148,7 +143,7 @@ final class ShaderSources {
                 source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             }
         } else {
-            source = Files.readString(PackSpec.resolve(directory,file));
+            source = Files.readString(directory.resolve(file));
         }
         // Resource names are compile-time literals, never runtime strings in GLSL.
         source=ID.matcher(source).replaceAll(m->Integer.toUnsignedString(m.group(1).hashCode())+"u");

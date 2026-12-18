@@ -124,8 +124,8 @@ public final class SceneSpec {
     }
 
     static SceneSpec open(PackSpec spec) throws IOException {
-        var json=PackSpec.read(spec.root,spec.scene,com.google.gson.JsonObject.class);
-        PackSpec.keys(json,spec.scene,"shadow","attachments","surfaces","programs");
+        var json=PackSpec.read(spec.root,"graph/scene.json",com.google.gson.JsonObject.class);
+        PackSpec.keys(json,"graph/scene.json","shadow","attachments","surfaces","programs");
         if (json.has("programs")) for (var e:json.getAsJsonObject("programs").entrySet()) {
             var program=e.getValue().getAsJsonObject();
             PackSpec.keys(program,e.getKey(),"vertex","fragment","attributes","samplers","targets");
@@ -143,7 +143,6 @@ public final class SceneSpec {
             if (image.previous>=0) scene.volumes.add(image.previous);
         }
         scene.tags.validate();
-        var reader=new ShaderSources(spec,null);
         for (var entry:scene.programs.entrySet()) {
             Stage stage=Stage.valueOf(entry.getKey());
             var p=entry.getValue();
@@ -162,7 +161,8 @@ public final class SceneSpec {
                 if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]*") || name.equals("SceneParameters") || samplers.get(name).binding==null)
                     throw new IOException("Invalid sampler in "+stage+": "+name);
             }
-            scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),
+            scene.sources.put(stage,new Program(java.nio.file.Files.readString(spec.file("programs/"+p.vertex)),
+                    java.nio.file.Files.readString(spec.file("programs/"+p.fragment)),
                     java.util.List.copyOf(attributes),samplers,p.targets==null?NONE:p.targets));
         }
         scene.validateTargets();

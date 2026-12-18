@@ -14,7 +14,6 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.backend.vulkan.*;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Map;
 import dev.voxel.vk.SceneSpec.Stage;
@@ -51,7 +50,7 @@ public final class GraphExecutor implements AutoCloseable {
     private final int worldBytes, localBytes, surfaceOffset;
     private final SceneBindings scene;
     private final ArrayList<Upload> uploads=new ArrayList<>();
-    private GraphPipelines kernels;
+    private final GraphPipelines kernels;
     private final DynamicScene dynamic;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private long heldBuffer, heldAllocation, heldCapacity;
@@ -113,14 +112,6 @@ public final class GraphExecutor implements AutoCloseable {
         vkCmdFillBuffer(cmd,worldBuffer,0,worldBytes,0);
         check(vkEndCommandBuffer(cmd),"initial world clear");
         encoder.execute(cmd);
-    }
-
-    public void reload(Path directory) throws IOException {
-        var replacement=new GraphPipelines(spec,capabilities,directory,kernels,batch!=null,ignored -> {});
-        encoder.queueForDestroy(kernels::destroy);
-        kernels=replacement;
-        dynamic.textureLimit(kernels.textureLimit());
-        fresh=true;
     }
 
     public IntFunction<TextureViewAndSampler> beginScene(boolean reset) {

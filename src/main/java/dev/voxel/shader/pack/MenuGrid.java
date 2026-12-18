@@ -19,9 +19,9 @@ final class MenuGrid extends ContainerObjectSelectionList<MenuGrid.Row> {
     private int cell;
     private Row last;
 
-    MenuGrid(Minecraft client,int width,int top,int bottom,int columns,boolean packs) {
-        super(client,width,Math.max(1,bottom-top),top,packs?20:24);
-        span=packs ? Math.min(308,width-50) : Math.min(404,width-32);
+    MenuGrid(Minecraft client,int width,int top,int bottom,int columns) {
+        super(client,width,Math.max(1,bottom-top),top,24);
+        span=Math.min(404,width-32);
         this.columns=Math.min(columns,Math.max(1,span/100));
     }
 

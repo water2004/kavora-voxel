@@ -8,11 +8,11 @@ import static java.lang.Math.*;
 
 /**
  * Offline only. Run "java tools/PackSky.java <NASA EXR directory>" at the project root.
- * See packs/kavora-voxel/sky/NOTICE.txt for exact inputs. No network or build-time dependency.
+ * See renderer/sky/NOTICE.txt for exact inputs. No network or build-time dependency.
  */
 class PackSky {
     static final int W = 8192, H = W / 2, ROWS = 1024, FACE = 160;
-    static final Path OUT = Path.of("packs/kavora-voxel/sky");
+    static final Path OUT = Path.of("renderer/sky");
 
     public static void main(String[] args) throws Exception {
         Path source = Path.of(args[0]);
