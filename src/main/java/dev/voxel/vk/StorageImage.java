@@ -21,6 +21,8 @@ public record StorageImage(long image, long view, long allocation, long allocate
         int usage=copyOut?VK_IMAGE_USAGE_TRANSFER_SRC_BIT:0;
         if (def.previous>=0) usage|=VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         for (var role:def.usage) usage|=switch(role) {
+            case transferSrc -> VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            case transferDst -> VK_IMAGE_USAGE_TRANSFER_DST_BIT;
             case storage -> VK_IMAGE_USAGE_STORAGE_BIT;
             case sampled -> VK_IMAGE_USAGE_SAMPLED_BIT;
             case color -> VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;

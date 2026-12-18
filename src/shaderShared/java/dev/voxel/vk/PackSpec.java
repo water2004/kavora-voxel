@@ -94,7 +94,7 @@ public final class PackSpec {
         public Map<String,String> dispatch = Map.of();
         public Map<String,String> state = Map.of();
     }
-    enum Usage { storage, sampled, color, depth }
+    enum Usage { storage, sampled, color, depth, transferSrc, transferDst }
     enum Format {
         r8(1), rg8(2), rgba8(4), rg16(4), rgba16(8), r16f(2), rg16f(4), rgba16f(8), r32f(4), rgba32f(16),
         r32ui(4,false,true), rg32ui(8,false,true), rgba16ui(8,false,true), rgba32ui(16,false,true),
@@ -127,6 +127,8 @@ public final class PackSpec {
                     (samplePrevious && (!sampledView || previous<0)))
                 throw new IOException("View bindings do not match declared usage for image "+binding);
             boolean color=usage.contains(Usage.color), depth=usage.contains(Usage.depth);
+            if (!storage && !sampledView && !depth && !color)
+                throw new IOException("Image "+binding+" needs a view usage");
             if (format.depth && (storage || color) || depth && !format.depth || (color || depth) && size.length!=2)
                 throw new IOException("Incompatible attachment, storage or dimension for image "+binding);
         }

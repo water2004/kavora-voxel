@@ -40,6 +40,7 @@ final class GraphicsState {
         boolean write=true;
     }
 
+    String[] viewport={};
     Topology topology=Topology.triangles;
     Cull cull=Cull.none;
     Front front=Front.counterclockwise;
@@ -48,6 +49,8 @@ final class GraphicsState {
     Stream[] streams={};
 
     void validate(String name,PackSpec.Resources resources) throws IOException {
+        if (viewport==null || viewport.length!=0 && viewport.length!=4)
+            throw new IOException("Expected viewport [x,y,width,height] in "+name);
         if (topology==null || cull==null || front==null || colors==null || streams==null ||
                 colors.length==0 && depth==null)
             throw new IOException("Incomplete graphics state in "+name);

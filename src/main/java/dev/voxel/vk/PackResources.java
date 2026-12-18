@@ -84,6 +84,21 @@ final class PackResources implements AutoCloseable {
         throw new IllegalArgumentException("Missing image "+id);
     }
 
+    void copy(VkCommandBuffer cmd,MemoryStack s,Pass.Copy copy) {
+        var src=target(copy.source);
+        var dst=target(copy.target);
+        var size=src.plan;
+        if (size.w<=0 || size.w!=dst.plan.w || size.h!=dst.plan.h || size.d!=dst.plan.d)
+            throw new IllegalArgumentException("Missing or mismatched copy targets "+copy.source+" -> "+copy.target);
+        int aspect=size.image.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;
+        var region=VkImageCopy.calloc(1,s);
+        region.srcSubresource().set(aspect,0,0,1);
+        region.dstSubresource().set(aspect,0,0,1);
+        region.extent().set(size.w,size.h,size.d);
+        vkCmdCopyImage(cmd,src.frames[src.current].image(),VK_IMAGE_LAYOUT_GENERAL,
+                dst.frames[dst.current].image(),VK_IMAGE_LAYOUT_GENERAL,region);
+    }
+
     static int format(PackSpec.Format value) {
         return switch (value) {
             case r8 -> VK_FORMAT_R8_UNORM;

@@ -184,6 +184,13 @@ final class GraphicsCommand implements PipelineCommand {
                 }
             }
         }
+        if (op.viewport.length!=0) {
+            int x=op.coordinate(0),y=op.coordinate(1),w=op.coordinate(2),h=op.coordinate(3);
+            if (x>rect.extent().width()-w || y>rect.extent().height()-h)
+                throw new IllegalArgumentException("Viewport outside attachment in "+op.pass);
+            rect.offset().set(x,y);
+            rect.extent().set(w,h);
+        }
         if (colors.hasRemaining()) info.pColorAttachments(colors);
         boolean hasVertices=op.count(0)>0 && op.count(1)>0;
         if (hasVertices && streamSlots.length>0) {
@@ -199,7 +206,8 @@ final class GraphicsCommand implements PipelineCommand {
             vkCmdBindVertexBuffers(cmd,0,buffers,offsets);
         }
         vkCmdBeginRenderingKHR(cmd,info.renderArea(rect.get(0)));
-        vkCmdSetViewport(cmd,0,VkViewport.calloc(1,s).width(rect.extent().width()).height(rect.extent().height()).maxDepth(1));
+        vkCmdSetViewport(cmd,0,VkViewport.calloc(1,s).x(rect.offset().x()).y(rect.offset().y())
+                .width(rect.extent().width()).height(rect.extent().height()).maxDepth(1));
         vkCmdSetScissor(cmd,0,rect);
         if (hasVertices) vkCmdDraw(cmd,op.count(0),op.count(1),0,0);
         vkCmdEndRenderingKHR(cmd);

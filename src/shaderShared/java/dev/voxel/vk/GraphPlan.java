@@ -117,7 +117,7 @@ public final class GraphPlan {
     final class Operation {
         final Pass pass;
         final Value when, checkpoint;
-        final Value[] work,keys,constants;
+        final Value[] work,keys,constants,viewport;
         private final int[] counts = {1,1,1};
         final double[] previous;
         private final Assignment[] store;
@@ -128,6 +128,8 @@ public final class GraphPlan {
             when=vars.compile(pass.when);
             checkpoint=vars.compile(pass.checkpoint);
             work=vars.compile(pass.work);
+            viewport=pass.program!=null && pass.program.graphics!=null ?
+                    vars.compile(pass.program.graphics.viewport) : new Value[0];
             constants=vars.compile(java.util.Arrays.stream(pass.push).map(Pass.Constant::value).toArray(String[]::new));
             keys=pass.changes==null ? new Value[0] : vars.compile(pass.changes);
             previous=new double[keys.length];
@@ -165,6 +167,12 @@ public final class GraphPlan {
                 counts[i]=(int)Math.ceil(count);
             }
             return true;
+        }
+        int coordinate(int index) {
+            double x=viewport[index].get();
+            if (x!=(int)x || x<0 || (index>=2 && x==0))
+                throw new IllegalArgumentException("Invalid viewport coordinate "+x+" in "+pass);
+            return (int)x;
         }
         int count(int axis) { return counts[axis]; }
         void push(ByteBuffer out) {

@@ -329,6 +329,7 @@ public final class GraphExecutor implements AutoCloseable {
                     active=next;
                 }
                 switch(pass.kind) {
+                    case copy -> resources.copy(cmd,stack,pass.copy);
                     case batch -> active.workspace.run(cmd,stack,sets);
                     case reconstruct -> {
                         if (reconstruct) frame.reconstruct(cmd,stack);
