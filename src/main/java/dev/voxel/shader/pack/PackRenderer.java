@@ -278,7 +278,8 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("rain",rain);
         sampleFrame(renderer,output);
         var reset=!history || output.resetHistory();
-        uniforms.scene(plan,reset);
+        // Camera cuts invalidate image histories, not simulation state such as wetness.
+        uniforms.scene(plan,!history);
         if (capture) {
             scene.begin(level,camera.pos,plan.shadowEnabled.test(),(float)plan.shadowAngle.get(),spec);
             SceneShaders.sampleFrom(compute.beginScene(reset));

@@ -59,7 +59,7 @@ final class GraphicsState {
             if (color==null) throw new IOException("Missing color attachment in "+name);
             var target=resources.image(color.target);
             if (color.load==null || color.blend==null || color.clear==null || color.clear.length!=4 || color.mask==null ||
-                    !color.mask.matches("r?g?b?a?") || !seen.add(color.target) || !target.usage.contains(Usage.color)
+                    !color.mask.matches("r?g?b?a?") || resources.presentation.resolved(color.target) || !seen.add(color.target) || !target.usage.contains(Usage.color)
                     || target.format.integer && color.blend!=Blend.replace)
                 throw new IOException("Invalid color attachment "+color.target+" in "+name);
             for (double x:color.clear) {

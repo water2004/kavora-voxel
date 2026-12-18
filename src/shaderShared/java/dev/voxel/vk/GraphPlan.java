@@ -236,6 +236,8 @@ public final class GraphPlan {
                     continue;
                 }
                 if (count==0) {
+                    if (spec.data.presentation.boundary(pass))
+                        throw new IllegalArgumentException("Empty resolve workload in "+pass.name);
                     valid=false;
                     return false;
                 }

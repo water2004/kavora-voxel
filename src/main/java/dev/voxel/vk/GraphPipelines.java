@@ -166,7 +166,9 @@ final class GraphPipelines {
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
                 stageMasks[i]|=flag;
             }
-            SceneAccess.checkWrites(spec,pass,binding -> used.containsKey(binding) && used.get(binding).writable);
+            java.util.function.IntPredicate writes=binding -> used.containsKey(binding) && used.get(binding).writable;
+            SceneAccess.checkWrites(spec,pass,writes);
+            spec.data.presentation.checkProgram(spec,pass,used::containsKey,writes);
             resources[i]=used.values().toArray(Binding[]::new);
             boolean push = resources[i].length <= maxPush;
             if (!push) {

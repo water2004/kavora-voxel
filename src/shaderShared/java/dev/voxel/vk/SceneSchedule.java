@@ -18,13 +18,14 @@ final class SceneSchedule {
         this.positions=new EnumMap<>(Stage.class);
         this.positions.putAll(positions);
         int last=0;
+        var declared=positions.keySet().iterator();
         for (var stage:Stage.values()) {
             boolean needed=stage.scheduled && spec.capture!=null && (stage!=Stage.hand || spec.capturesHand());
             if (needed!=positions.containsKey(stage))
                 throw new IOException((needed?"Missing":"Unexpected")+" scene draw "+stage);
             if (!needed) continue;
             int at=positions.get(stage);
-            if (at<last || at>=spec.steps.length) throw new IOException("Invalid scene order at "+stage);
+            if (declared.next()!=stage || at<last || at>=spec.steps.length) throw new IOException("Invalid scene order at "+stage);
             draws.computeIfAbsent(at,k->new ArrayList<>()).add(stage);
             last=at;
         }

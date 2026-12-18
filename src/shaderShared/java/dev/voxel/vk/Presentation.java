@@ -1,6 +1,7 @@
 package dev.voxel.vk;
 
 import java.io.IOException;
+import java.util.function.IntPredicate;
 
 /** Named output roles. Temporal inputs opt into services, independently of how
  * a pack shades geometry, stores histories or composites the foreground. */
@@ -36,6 +37,24 @@ record Presentation(Integer color, Integer foreground, Resolve resolve) {
             throw new IOException("Resolve must be a replaceable, unconditional program");
         if (!pack.schedule.available(SceneSpec.Stage.translucent,pass.index))
             throw new IOException("Cannot reconstruct before terrain is drawn");
+    }
+
+    // A service may replace the entire resolve pass. Only the sampled view
+    // of its result survives that substitution, never the pack's private history.
+    void checkProgram(PackSpec pack,Pass pass,IntPredicate used,IntPredicate writable) {
+        if (resolve==null) return;
+        var hdr=pack.data.image(resolve.target);
+        boolean boundary=boundary(pass);
+        if (boundary && !writable.test(hdr.binding))
+            throw new IllegalArgumentException(pass+" does not write its resolve target");
+        if (!boundary && (used.test(hdr.binding) || (hdr.previous>=0 && used.test(hdr.previous))))
+            throw new IllegalArgumentException(pass+" accesses private resolve storage");
+        if (used.test(hdr.sampled)) {
+            for (var step:pack.steps) {
+                if (step==pass) throw new IllegalArgumentException(pass+" samples the result before resolve");
+                if (boundary(step)) break;
+            }
+        }
     }
 
     private static void checkOutput(PackSpec.Image image) throws IOException {

@@ -292,7 +292,7 @@ public final class PackSpec {
         spec.materials.validate();
         var graph=read(root,spec.graph,com.google.gson.JsonArray.class);
         var passes=new ArrayList<Pass>();
-        var draws=new EnumMap<SceneSpec.Stage,Integer>(SceneSpec.Stage.class);
+        var draws=new LinkedHashMap<SceneSpec.Stage,Integer>();
         for (var node:graph) {
             var step=node.getAsJsonObject();
             if (step.has("scene")) {
