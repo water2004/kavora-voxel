@@ -36,7 +36,7 @@ final class GpuProfile extends VulkanQueryPool {
     private boolean rendered, closed;
     private int nextLate;
     private long worldStart, localTime, distantTime;
-    private int pending,executed,barriers,full;
+    private int pending;
     int distantBytes;
 
     static GpuProfile open(VulkanDevice device, PackSpec spec) {
@@ -96,7 +96,7 @@ final class GpuProfile extends VulkanQueryPool {
         else for (Pass pass : spec.steps) csv.print(pass.name + "_ms,");
         csv.println("copy_ms,late_world_ms,frame_generation_ms,hud_ms,defer_present_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
             + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
-            + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks,graph_passes,graph_barriers,graph_full_barriers");
+            + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");
     }
 
     void begin() {
@@ -152,10 +152,7 @@ final class GpuProfile extends VulkanQueryPool {
         }
     }
 
-    void record(int w, int h, int uploaded, long persistent,GraphSync sync) {
-        executed=sync.executed;
-        barriers=sync.barriers;
-        full=sync.full;
+    void record(int w, int h, int uploaded, long persistent) {
         this.width = w;
         this.height = h;
         this.uploaded = uploaded;
@@ -186,7 +183,7 @@ final class GpuProfile extends VulkanQueryPool {
         }
         var row = new Row(sequence, System.currentTimeMillis(), System.getProperty("voxel.scene", "game"),
             width, height, interval, System.nanoTime() - cpuBegin, uploaded, persistent,
-            localTime, distantTime, distantBytes, pending,executed,barriers,full);
+            localTime, distantTime, distantBytes, pending);
         encoder.queueForDestroy(() -> {
             inFlight[slot] = false;
             if (!closed) write(offset, row);
@@ -194,7 +191,7 @@ final class GpuProfile extends VulkanQueryPool {
     }
 
     private record Row(int id, long ms, String scene, int width, int height, long interval, long record,
-                       int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending, int executed, int barriers, int full) {}
+                       int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending) {}
 
     private void write(int offset, Row row) {
         var ticks = getValues(offset, marks);
@@ -238,8 +235,7 @@ final class GpuProfile extends VulkanQueryPool {
             .append(',').append(heapUsage).append(',').append(heapBudget).append(',').append(isolated);
         millis(row.localTime * 1e-6);
         millis(row.distantTime * 1e-6);
-        csv.println(line.append(',').append(row.distantBytes).append(',').append(row.pending)
-                .append(',').append(row.executed).append(',').append(row.barriers).append(',').append(row.full));
+        csv.println(line.append(',').append(row.distantBytes).append(',').append(row.pending));
         if (row.id % 32 == 0) csv.flush();
     }
 

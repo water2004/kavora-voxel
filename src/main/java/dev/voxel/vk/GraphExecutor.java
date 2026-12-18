@@ -47,7 +47,6 @@ public final class GraphExecutor implements AutoCloseable {
     private final SceneBindings scene;
     private final ArrayList<Upload> uploads=new ArrayList<>();
     private GraphPipelines kernels;
-    private GraphSync sync;
     private final DynamicScene dynamic;
     private long worldBuffer, worldAllocation, allocatedBytes;
     private long heldBuffer, heldAllocation, heldCapacity;
@@ -72,7 +71,6 @@ public final class GraphExecutor implements AutoCloseable {
         worldBytes=layout.worldBytes();
         var ready=preparation.take();
         kernels=ready.kernels();
-        sync=new GraphSync(kernels.access.size());
         batch=ready.batch();
         var streams=new java.util.HashMap<>(worldInputs.streams());
         if (geometry.changes!=null) streams.put(Input.meshChanges,geometry.changes);
@@ -116,7 +114,6 @@ public final class GraphExecutor implements AutoCloseable {
         var replacement=new GraphPipelines(spec,capabilities,directory,kernels,batch!=null,ignored -> {});
         encoder.queueForDestroy(kernels::destroy);
         kernels=replacement;
-        sync=new GraphSync(kernels.access.size());
         dynamic.textureLimit(kernels.textureLimit());
         fresh=true;
     }
@@ -297,28 +294,25 @@ public final class GraphExecutor implements AutoCloseable {
                 uploadHeld(cmd,stack,sets.get(spec.slot(Input.lights)),mobile);
             }
             if (matrix) for (var space:spaces.values()) if (space.clear.test()) space.workspace.clearHeader(cmd);
-            // Publish host uploads, initial clears and workspace headers.
+            // Uploads and graph programs can feed vertex, attachment, sampled,
+            // storage and indirect consumers. The graph has no declared read/write
+            // sets yet, so order consecutive producers with RenderPearl's sync2
+            // dependency. A skipped operation contributes no new writes.
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
-            sync.begin();
             if (profile!=null) profile.mark(cmd,2);
             Space active=null;
             for(var op:plan.operations) {
                 var pass=op.pass;
                 if (pass.index>0 && profile!=null) profile.mark(cmd,2+pass.index);
-                var nextCmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
-                if (cmd!=nextCmd) sync.boundary();
-                cmd=nextCmd;
+                cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
                 boolean scheduled=op.scheduled(available);
                 // An unchanged acceleration structure must still be bound in
                 // this frame's descriptor set, even when its build is cached.
                 if (pass.kind==Pass.Kind.acceleration) {
                     if (available && op.when.test() && rayScene!=null && trace()) {
-                        sync.flush(cmd,stack);
                         plan.vars.set("rays",rayScene.bind(cmd,stack,sets,spec,scheduled));
                         VulkanCommandEncoder.memoryBarrier(cmd,stack);
-                        sync.full++;
-                        sync.executed++;
                         if (scheduled) op.completed();
                     }
                     continue;
@@ -330,18 +324,15 @@ public final class GraphExecutor implements AutoCloseable {
                     if (next!=active) next.workspace.bind(stack,sets);
                     active=next;
                 }
-                if (pass.kind==Pass.Kind.reconstruct && reconstruct) {
-                    // The SDK boundary synchronizes both input and output.
-                    frame.reconstruct(cmd,stack);
-                    sync.boundary();
-                    sync.executed++;
-                } else {
-                    var step=kernels.access.step(pass.index);
-                    sync.before(cmd,step);
-                    if (pass.kind==Pass.Kind.batch) active.workspace.run(cmd,stack,sets);
-                    else kernels.run(encoder,cmd,op,sets,resources);
-                    sync.after(cmd,step);
+                switch(pass.kind) {
+                    case batch -> active.workspace.run(cmd,stack,sets);
+                    case reconstruct -> {
+                        if (reconstruct) frame.reconstruct(cmd,stack);
+                        else kernels.run(encoder,cmd,op,sets,resources);
+                    }
+                    case program -> kernels.run(encoder,cmd,op,sets,resources);
                 }
+                VulkanCommandEncoder.memoryBarrier(cmd,stack);
                 op.completed();
             }
             if (profile!=null) profile.mark(cmd,plan.operations.length+2);
@@ -350,7 +341,7 @@ public final class GraphExecutor implements AutoCloseable {
                 profile.mark(cmd,plan.operations.length+3);
                 long total=allocatedBytes+resources.bytes()+frame.allocatedBytes()+(rayScene==null?0:rayScene.bytes());
                 for(var space:spaces.values()) total+=space.workspace.allocatedBytes;
-                profile.record(target.width,target.height,bytes,total,sync);
+                profile.record(target.width,target.height,bytes,total);
             }
             check(vkEndCommandBuffer(cmd),"shader pack commands");
             encoder.execute(cmd);

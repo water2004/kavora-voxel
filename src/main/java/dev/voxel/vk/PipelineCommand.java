@@ -16,7 +16,6 @@ interface PipelineCommand {
     int point();
     long create(VkDevice device,MemoryStack stack,long layout,VkPipelineShaderStageCreateInfo.Buffer stages);
     void record(VkCommandBuffer cmd,MemoryStack stack,GraphPlan.Operation op,PackResources resources);
-    default void accesses(GraphAccess.Builder access) {}
     default boolean conflicts(int binding) { return false; }
 
     PipelineCommand DISPATCH=new PipelineCommand() {

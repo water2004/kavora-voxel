@@ -40,7 +40,6 @@ final class GraphPipelines {
     private final PipelineCommand[] commands;
     private final int[] stageMasks;
     private final PackSpec spec;
-    final GraphAccess access;
     private final TextureDescriptors textures;
     private final boolean[] indexed;
     private boolean usesTextures;
@@ -48,7 +47,6 @@ final class GraphPipelines {
     GraphPipelines(PackSpec spec,DeviceProfile profile, Path directory, GraphPipelines previous,
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
-        access=new GraphAccess(spec,previous==null?null:previous.access);
         this.device=profile.backend.vkDevice();
         int count=spec.steps.length;
         sets=new long[count];
@@ -98,7 +96,6 @@ final class GraphPipelines {
                 layouts[i] = previous.layouts[i];
                 sets[i] = previous.sets[i];
                 resources[i] = previous.resources[i];
-                access.reuse(i,previous.access);
                 stageMasks[i]=previous.stageMasks[i];
                 indexed[i]=previous.indexed[i];
                 usesTextures|=indexed[i];
@@ -126,10 +123,10 @@ final class GraphPipelines {
         };
     }
 
-    private long module(Pass pass,byte[] data,int stage,Map<Integer,Binding> used,GraphAccess.Builder links) {
+    private long module(Pass pass,byte[] data,int stage,Map<Integer,Binding> used) {
         var code=MemoryUtil.memAlloc(data.length).put(data).flip();
         try (var s=MemoryStack.stackPush()) {
-            for(var b:reflect(s,code,pass.index,stage,links)) {
+            for(var b:reflect(s,code,pass.index,stage)) {
                 if (commands[pass.index].conflicts(b.index))
                     throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index);
                 used.merge(b.index,b,(a,next)->{
@@ -152,8 +149,6 @@ final class GraphPipelines {
         try (MemoryStack s=MemoryStack.stackPush()) {
             var result=s.mallocLong(1);
             var used=new java.util.LinkedHashMap<Integer,Binding>();
-            var links=access.new Builder(pass);
-            commands[i].accesses(links);
             var stages=VkPipelineShaderStageCreateInfo.calloc(modules.length,s);
             var entry=s.UTF8("main");
             for (int n=0;n<modules.length;n++) {
@@ -163,11 +158,10 @@ final class GraphPipelines {
                     case vertex -> VK_SHADER_STAGE_VERTEX_BIT;
                     case fragment -> VK_SHADER_STAGE_FRAGMENT_BIT;
                 };
-                modules[n]=module(pass,cache.compile(pass,source),flag,used,links);
+                modules[n]=module(pass,cache.compile(pass,source),flag,used);
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
                 stageMasks[i]|=flag;
             }
-            links.finish();
             resources[i]=used.values().toArray(Binding[]::new);
             boolean push = resources[i].length <= maxPush;
             if (!push) {
@@ -199,7 +193,7 @@ final class GraphPipelines {
         }
     }
 
-    private Binding[] reflect(MemoryStack s,ByteBuffer code,int pass,int stage,GraphAccess.Builder links) {
+    private Binding[] reflect(MemoryStack s,ByteBuffer code,int pass,int stage) {
         var ptr = s.mallocPointer(1);
         var count = s.mallocPointer(1);
         reflectCheck(spvc_context_create(ptr));
@@ -209,10 +203,6 @@ final class GraphPipelines {
             reflectCheck(spvc_context_parse_spirv(context, words, words.remaining(), ptr));
             reflectCheck(spvc_context_create_compiler(context, SPVC_BACKEND_NONE, ptr.get(0), SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, ptr));
             long compiler = ptr.get(0);
-            reflectCheck(spvc_compiler_get_declared_capabilities(compiler,ptr,count));
-            for (int n=0;n<count.get(0);n++)
-                if (MemoryUtil.memGetInt(ptr.get(0)+4L*n)==org.lwjgl.util.spvc.Spv.SpvCapabilityPhysicalStorageBufferAddresses)
-                    links.indirect=true;
             reflectCheck(spvc_compiler_create_shader_resources(compiler, ptr));
             long list = ptr.get(0);
             var out = new ArrayList<Binding>();
@@ -230,10 +220,7 @@ final class GraphPipelines {
                 for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
                     int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
                     int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
-                    if (set==0) {
-                        out.add(new Binding(binding,vkType,stage));
-                        links.shader(binding,vkType,stage,compiler,item);
-                    }
+                    if (set==0) out.add(new Binding(binding,vkType,stage));
                     else if (set==1 && binding==0 && textureLimit()>0 && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         indexed[pass]=usesTextures=true;
                     else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);

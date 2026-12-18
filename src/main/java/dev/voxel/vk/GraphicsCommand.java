@@ -5,7 +5,7 @@ import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.vulkan.KHRDynamicRendering.*;
-import static org.lwjgl.vulkan.VK13.*;
+import static org.lwjgl.vulkan.VK12.*;
 
 /** A linked raster state with no pack-specific attachment or geometry assumptions. */
 final class GraphicsCommand implements PipelineCommand {
@@ -37,22 +37,6 @@ final class GraphicsCommand implements PipelineCommand {
     }
 
     public int point() { return VK_PIPELINE_BIND_POINT_GRAPHICS; }
-
-    public void accesses(GraphAccess.Builder access) {
-        for (var stream:state.streams)
-            access.add(stream.buffer(),VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                    VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,0);
-        for (var color:state.colors) {
-            boolean reads=color.load==GraphicsState.Load.load || color.blend!=GraphicsState.Blend.replace;
-            access.add(color.target,VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    reads?VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT:0,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-        }
-        // The rendering instance stores depth even when fragment depth writes are disabled.
-        if (state.depth!=null)
-            access.add(state.depth.target,VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
-                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-    }
 
     public boolean conflicts(int binding) {
         for(var image:targets) if (image.binding==binding || image.sampled==binding) return true;
