@@ -4,25 +4,19 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import dev.voxel.vk.ProgramBindings.Binding;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.spvc.SpvcReflectedResource;
 import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.VulkanChecks.check;
-import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
-import static org.lwjgl.util.spvc.Spv.SpvDecorationNonWritable;
-import static org.lwjgl.util.spvc.Spv.SpvDecorationDescriptorSet;
-import static org.lwjgl.util.spvc.Spvc.*;
 import static org.lwjgl.vulkan.KHRPushDescriptor.*;
-import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
@@ -31,7 +25,6 @@ import static org.lwjgl.vulkan.VK12.*;
  * descriptor set even when the complete frame has many more resources.
  */
 final class GraphPipelines {
-    private record Binding(int index,int type,int stages,boolean writable) {}
 
     private final VkDevice device;
     private final long[] sets, layouts, pipelines;
@@ -116,28 +109,10 @@ final class GraphPipelines {
         if (usesTextures) textures.update(encoder,views,fallback,nearest);
     }
 
-    private static int descriptor(PackSpec.Port port) {
-        return switch(port) {
-            case sampler -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            case storage -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            case uniform -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            case buffer -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            case acceleration -> VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-        };
-    }
-
-    private long module(Pass pass,byte[] data,int stage,Map<Integer,Binding> used) {
+    private long module(Pass pass,byte[] data,int stage,ProgramBindings used) {
         var code=MemoryUtil.memAlloc(data.length).put(data).flip();
         try (var s=MemoryStack.stackPush()) {
-            for(var b:reflect(s,code,pass.index,stage)) {
-                SceneAccess.checkRead(spec,pass,b.index);
-                if (commands[pass.index].conflicts(b.index))
-                    throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index);
-                used.merge(b.index,b,(a,next)->{
-                    if (a.type!=next.type) throw new IllegalArgumentException(pass+" conflicting binding "+a.index);
-                    return new Binding(a.index,a.type,a.stages|next.stages,a.writable || next.writable);
-                });
-            }
+            used.read(code,stage);
             var result=s.mallocLong(1);
             var shader=VkShaderModuleCreateInfo.calloc(s).sType$Default().pCode(code);
             check(vkCreateShaderModule(device,shader,null,result),pass+" module");
@@ -152,7 +127,7 @@ final class GraphPipelines {
         var modules=new long[sources[i].length];
         try (MemoryStack s=MemoryStack.stackPush()) {
             var result=s.mallocLong(1);
-            var used=new java.util.LinkedHashMap<Integer,Binding>();
+            var used=new ProgramBindings(spec,pass,textureLimit()>0);
             var stages=VkPipelineShaderStageCreateInfo.calloc(modules.length,s);
             var entry=s.UTF8("main");
             for (int n=0;n<modules.length;n++) {
@@ -166,10 +141,9 @@ final class GraphPipelines {
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
                 stageMasks[i]|=flag;
             }
-            java.util.function.IntPredicate writes=binding -> used.containsKey(binding) && used.get(binding).writable;
-            SceneAccess.checkWrites(spec,pass,writes);
-            spec.data.presentation.checkProgram(spec,pass,used::containsKey,writes);
-            resources[i]=used.values().toArray(Binding[]::new);
+            indexed[i]=used.indexed;
+            usesTextures|=indexed[i];
+            resources[i]=used.finish();
             boolean push = resources[i].length <= maxPush;
             if (!push) {
                 allocated[i] = new DescriptorSets(resources[i]);
@@ -179,10 +153,7 @@ final class GraphPipelines {
             var bindings = VkDescriptorSetLayoutBinding.calloc(resources[i].length, s);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
-                var expected=spec.port(b.index);
-                if (expected==null || descriptor(expected)!=b.type)
-                    throw new IllegalArgumentException(pass+" has incompatible binding "+b.index+", declared "+expected);
-                bindings.get(j).binding(b.index).descriptorCount(1).descriptorType(b.type).stageFlags(b.stages);
+                bindings.get(j).binding(b.index()).descriptorCount(1).descriptorType(b.type()).stageFlags(b.stages());
             }
             var set = VkDescriptorSetLayoutCreateInfo.calloc(s).sType$Default()
                     .flags(push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0).pBindings(bindings);
@@ -200,50 +171,6 @@ final class GraphPipelines {
         }
     }
 
-    private Binding[] reflect(MemoryStack s,ByteBuffer code,int pass,int stage) {
-        var ptr = s.mallocPointer(1);
-        var count = s.mallocPointer(1);
-        reflectCheck(spvc_context_create(ptr));
-        long context = ptr.get(0);
-        try {
-            var words = code.asIntBuffer();
-            reflectCheck(spvc_context_parse_spirv(context, words, words.remaining(), ptr));
-            reflectCheck(spvc_context_create_compiler(context, SPVC_BACKEND_NONE, ptr.get(0), SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, ptr));
-            long compiler = ptr.get(0);
-            reflectCheck(spvc_compiler_create_shader_resources(compiler, ptr));
-            long list = ptr.get(0);
-            var out = new ArrayList<Binding>();
-            for (int type : new int[]{SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, SPVC_RESOURCE_TYPE_STORAGE_BUFFER,
-                    SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, SPVC_RESOURCE_TYPE_STORAGE_IMAGE, SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE}) {
-                int vkType = switch (type) {
-                    case SPVC_RESOURCE_TYPE_UNIFORM_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-                    case SPVC_RESOURCE_TYPE_STORAGE_BUFFER -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                    case SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE -> VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-                    case SPVC_RESOURCE_TYPE_SAMPLED_IMAGE -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    default -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-                };
-                reflectCheck(spvc_resources_get_resource_list_for_type(list, type, ptr, count));
-                if (count.get(0) == 0) continue;
-                for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
-                    int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
-                    int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
-                    if (set==0) out.add(new Binding(binding,vkType,stage,type==SPVC_RESOURCE_TYPE_STORAGE_IMAGE &&
-                            !spvc_compiler_has_decoration(compiler,item.id(),SpvDecorationNonWritable)));
-                    else if (set==1 && binding==0 && textureLimit()>0 && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                        indexed[pass]=usesTextures=true;
-                    else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);
-                }
-            }
-            return out.toArray(Binding[]::new);
-        } finally {
-            spvc_context_destroy(context);
-        }
-    }
-
-    private static void reflectCheck(int result) {
-        if (result != SPVC_SUCCESS) throw new IllegalStateException("SPIRV-Cross reflection failed " + result);
-    }
-
     VkWriteDescriptorSet.Buffer descriptors(MemoryStack stack) {
         var sets = VkWriteDescriptorSet.calloc(spec.bindings, stack);
         spec.eachBinding((binding,i) -> sets.get(i).sType$Default().dstBinding(binding).descriptorCount(1));
@@ -259,7 +186,7 @@ final class GraphPipelines {
         private final Queue<Long> free = new ConcurrentLinkedQueue<>();
 
         DescriptorSets(Binding[] bindings) {
-            for (var b:bindings) sizes.merge(b.type,1,Integer::sum);
+            for (var b:bindings) sizes.merge(b.type(),1,Integer::sum);
         }
 
         long acquire(MemoryStack stack, long layout) {
@@ -295,9 +222,9 @@ final class GraphPipelines {
             var writes = VkWriteDescriptorSet.malloc(resources[i].length, stack);
             for (int j = 0; j < resources[i].length; ++j) {
                 Binding b = resources[i][j];
-                var src = frame.get(spec.slot(b.index));
-                if (src.descriptorType() != b.type)
-                    throw new IllegalStateException(pass+" requires unavailable binding "+b.index+" "+spec.source(b.index));
+                var src = frame.get(spec.slot(b.index()));
+                if (src.descriptorType() != b.type())
+                    throw new IllegalStateException(pass+" requires unavailable binding "+b.index()+" "+spec.source(b.index()));
                 writes.get(j).set(src);
             }
             int point=commands[i].point();

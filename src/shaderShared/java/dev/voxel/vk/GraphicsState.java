@@ -48,6 +48,12 @@ final class GraphicsState {
     Depth depth;
     Stream[] streams={};
 
+    boolean conflicts(PackSpec.Resources resources,int binding) {
+        if (depth!=null && (depth.target==binding || resources.image(depth.target).sampled==binding)) return true;
+        for (var c:colors) if (c.target==binding || resources.image(c.target).sampled==binding) return true;
+        return false;
+    }
+
     void validate(String name,PackSpec.Resources resources) throws IOException {
         if (viewport==null || viewport.length!=0 && viewport.length!=4)
             throw new IOException("Expected viewport [x,y,width,height] in "+name);

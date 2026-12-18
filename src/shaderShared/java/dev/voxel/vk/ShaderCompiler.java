@@ -10,11 +10,14 @@ final class ShaderCompiler implements AutoCloseable {
     private final long compiler = shaderc_compiler_initialize();
     private final long options = shaderc_compile_options_initialize();
 
-    ShaderCompiler() {
+    ShaderCompiler() { this(false); }
+
+    ShaderCompiler(boolean bindByName) {
         if (compiler == 0 || options == 0) {
             close();
             throw new IllegalStateException("Failed to start shaderc");
         }
+        if (bindByName) shaderc_compile_options_set_auto_bind_uniforms(options,true);
         shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
         shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
     }

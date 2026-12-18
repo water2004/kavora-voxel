@@ -89,6 +89,20 @@ soundCategory_master:0.0
     }
 }
 
+// Accept an installed archive or an unpacked pack. No client or Vulkan device.
+tasks.register('checkPack', JavaExec) {
+    group = 'verification'
+    description = 'Validate a Kavora pack with shaderc and SPIRV-Cross (-Ppack=path).'
+    classpath = sourceSets.shaderTool.runtimeClasspath
+    mainClass = 'dev.voxel.vk.CheckPack'
+    jvmArgs '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow'
+    def root = project.findProperty('pack')
+    if (root) {
+        args project.file(root).absolutePath
+        if (project.hasProperty('pass')) args project.property('pass')
+    }
+}
+
 // Optional companion project, never evaluated from installed shaderpacks.
 def companion = file('packs/kavora-voxel/pack.gradle')
 if (companion.isFile()) apply from: companion

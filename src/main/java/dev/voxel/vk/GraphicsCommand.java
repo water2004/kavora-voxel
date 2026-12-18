@@ -38,11 +38,6 @@ final class GraphicsCommand implements PipelineCommand {
 
     public int point() { return VK_PIPELINE_BIND_POINT_GRAPHICS; }
 
-    public boolean conflicts(int binding) {
-        for(var image:targets) if (image.binding==binding || image.sampled==binding) return true;
-        return false;
-    }
-
     private VkPipelineVertexInputStateCreateInfo vertexState(MemoryStack s) {
         var input=VkPipelineVertexInputStateCreateInfo.calloc(s).sType$Default();
         if (streamSlots.length==0) return input;
