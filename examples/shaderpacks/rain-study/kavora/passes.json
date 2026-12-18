@@ -1,0 +1,26 @@
+[
+  {
+    "name": "composite",
+    "program": {
+      "stages": {
+        "compute": "composite.comp"
+      }
+    },
+    "work": [
+      "w/8",
+      "h/8"
+    ]
+  },
+  {
+    "name": "final",
+    "program": {
+      "stages": {
+        "compute": "final.comp"
+      }
+    },
+    "work": [
+      "outW/8",
+      "outH/8"
+    ]
+  }
+]

@@ -1,4 +1,11 @@
 {
-  "queries": {"medium": "camera.medium"},
-  "parameters": ["strength/100", "medium", "rain", "daylight"]
+  "queries": {
+    "medium": "camera.medium"
+  },
+  "parameters": [
+    "strength/100",
+    "medium",
+    "rain",
+    "daylight"
+  ]
 }

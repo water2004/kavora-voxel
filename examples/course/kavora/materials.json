@@ -1,0 +1,30 @@
+{
+  "defaults": {
+    "leaf": 0
+  },
+  "rules": [
+    {
+      "blocks": [
+        "#minecraft:leaves"
+      ],
+      "id": 2,
+      "attributes": {
+        "leaf": 1
+      }
+    },
+    {
+      "blocks": [
+        "torch"
+      ],
+      "id": 3,
+      "emissionColor": "#ff9b45"
+    },
+    {
+      "blocks": [
+        "soul_torch"
+      ],
+      "id": 4,
+      "emissionColor": "#57ceff"
+    }
+  ]
+}

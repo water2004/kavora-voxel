@@ -1,0 +1,38 @@
+[
+  {
+    "name": "aerial",
+    "program": {
+      "stages": {
+        "compute": "aerial.comp"
+      }
+    },
+    "work": [
+      "w/8",
+      "h/8"
+    ]
+  },
+  {
+    "name": "scatter",
+    "program": {
+      "stages": {
+        "compute": "scatter.comp"
+      }
+    },
+    "work": [
+      "w/32",
+      "h/32"
+    ]
+  },
+  {
+    "name": "finish",
+    "program": {
+      "stages": {
+        "compute": "finish.comp"
+      }
+    },
+    "work": [
+      "outW/8",
+      "outH/8"
+    ]
+  }
+]

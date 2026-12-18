@@ -1,5 +1,10 @@
 {
-  "api": 8, "id": "layers", "name": "Layer Study",
-  "scene": "scene.json", "resources": "resources.json",
-  "frame": "frame.json", "graph": "passes.json", "prelude": "common.glsl"
+  "api": 8,
+  "id": "layers",
+  "name": "Layer Study",
+  "scene": "scene.json",
+  "resources": "resources.json",
+  "frame": "frame.json",
+  "graph": "passes.json",
+  "prelude": "common.glsl"
 }

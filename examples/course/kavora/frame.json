@@ -1,0 +1,29 @@
+{
+  "queries": {
+    "medium": "camera.medium"
+  },
+  "parameters": [
+    "-sin(sunAngle)",
+    "cos(sunAngle)",
+    "rain",
+    "daylight && !medium",
+    "mist/100",
+    "shafts/100",
+    "bloom/100",
+    "pow(2,exposure/10)",
+    "grade/100",
+    "4",
+    "0",
+    "0",
+    "hasOpaque",
+    "mobile",
+    "published && !fresh && hasPrevious && !mediumChanged && travel<1 && changedSections==0",
+    "0"
+  ],
+  "sceneParameters": [
+    "wallSeconds",
+    "rain",
+    "daylight?max(.03,cos(sunAngle)*.76+.24):.33",
+    "0"
+  ]
+}

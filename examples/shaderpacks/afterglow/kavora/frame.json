@@ -1,0 +1,19 @@
+{
+  "queries": {
+    "medium": "camera.medium"
+  },
+  "parameters": [
+    "-sin(sunAngle)",
+    "cos(sunAngle)",
+    "rain",
+    "daylight && !medium",
+    "mist/100",
+    "shafts/100",
+    "bloom/100",
+    "pow(2,exposure/10)",
+    "grade/100",
+    "lesson",
+    "0",
+    "0"
+  ]
+}

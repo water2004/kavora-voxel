@@ -1,0 +1,65 @@
+{
+  "options": [
+    {
+      "key": "lesson",
+      "choices": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "initial": 4,
+      "labels": [
+        "ag.original",
+        "ag.air",
+        "ag.rays",
+        "ag.final"
+      ]
+    },
+    {
+      "key": "mist",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 75,
+      "enabled": "lesson>=2"
+    },
+    {
+      "key": "shafts",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 90,
+      "enabled": "lesson>=3"
+    },
+    {
+      "key": "bloom",
+      "unit": "PCT",
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "initial": 55,
+      "enabled": "lesson>=4"
+    },
+    {
+      "key": "exposure",
+      "unit": "EV",
+      "min": -20,
+      "max": 20,
+      "step": 1,
+      "initial": 1,
+      "enabled": "lesson>=4"
+    },
+    {
+      "key": "grade",
+      "unit": "PCT",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "initial": 80,
+      "enabled": "lesson>=4"
+    }
+  ]
+}

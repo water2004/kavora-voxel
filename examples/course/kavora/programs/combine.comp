@@ -1,0 +1,14 @@
+layout(binding=5) uniform sampler2D air;
+layout(binding=7) uniform sampler2D scattered;
+layout(binding=15,rgba16f) uniform writeonly image2D hdr;
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,viewSize))) return;
+    vec2 uv=(vec2(p)+.5)/vec2(viewSize);
+    vec3 c=texelFetch(air,p,0).rgb;
+    float z=texelFetch(depthTex,p,0).r;
+    float fade=z==0. ? .22 : smoothstep(1.,18.,length(kvViewPosition(uv,z)));
+    vec3 beam=mix(vec3(.96,.9,.78),vec3(1.,.49,.18),evening());
+    c+=beam*textureLod(scattered,uv,0.).a*shafts*.32*fade;
+    imageStore(hdr,p,vec4(c,1.));
+}

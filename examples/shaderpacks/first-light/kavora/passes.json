@@ -1,3 +1,14 @@
 [
-  {"name":"grade", "program":{"stages":{"compute":"grade.comp"}}, "work":["outW/8","outH/8"]}
+  {
+    "name": "grade",
+    "program": {
+      "stages": {
+        "compute": "grade.comp"
+      }
+    },
+    "work": [
+      "outW/8",
+      "outH/8"
+    ]
+  }
 ]

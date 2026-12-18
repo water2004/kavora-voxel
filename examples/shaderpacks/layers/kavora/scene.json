@@ -1,12 +1,26 @@
 {
-  "attachments": {"skyLight": {"format": "r32f"}},
+  "attachments": {
+    "skyLight": {
+      "format": "r32f"
+    }
+  },
   "programs": {
     "opaque": {
-      "vertex": "terrain.vsh", "fragment": "terrain.fsh", "targets": ["skyLight"]
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "targets": [
+        "skyLight"
+      ]
     },
     "translucent": {
-      "vertex": "terrain.vsh", "fragment": "terrain.fsh",
-      "samplers": {"litBase": {"binding": 5, "after": "light"}}
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "samplers": {
+        "litBase": {
+          "binding": 5,
+          "after": "light"
+        }
+      }
     }
   }
 }

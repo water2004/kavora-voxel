@@ -1,0 +1,19 @@
+// shaders/composite.fsh writes the next version of colortex0.
+#include "lib/grade.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=KV_BIND_BASE) uniform sampler2D base;
+layout(binding=KV_BIND_DEPTH) uniform sampler2D depth;
+layout(std140,binding=KV_BIND_CONTROLS) uniform Controls {
+    float intensity, rain, pad0, pad1;
+};
+layout(binding=3,rgba8) uniform writeonly image2D dst;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(dst);
+    if (any(greaterThanEqual(p,size))) return;
+    vec2 uv=(vec2(p)+.5)/vec2(size);
+    vec3 c=textureLod(base,uv,0.).rgb;
+    bool sky=textureLod(depth,uv,0.).r<=0.;
+    imageStore(dst,p,vec4(softLight(c,sky,rain,intensity),1.));
+}

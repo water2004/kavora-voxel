@@ -1,0 +1,15 @@
+{
+  "options": [
+    {
+      "key": "intensity",
+      "initial": 60,
+      "choices": [
+        0,
+        30,
+        60,
+        100
+      ],
+      "unit": "PCT"
+    }
+  ]
+}

@@ -1,5 +1,17 @@
 {
-  "queries": {"medium": "camera.medium"},
-  "sceneParameters": ["wallSeconds", "rain", "daylight", "medium"],
-  "parameters": ["hasPrevious && historyReady && !mediumChanged", "wallDelta", "0", "0"]
+  "queries": {
+    "medium": "camera.medium"
+  },
+  "sceneParameters": [
+    "wallSeconds",
+    "rain",
+    "daylight",
+    "medium"
+  ],
+  "parameters": [
+    "hasPrevious && historyReady && !mediumChanged",
+    "wallDelta",
+    "0",
+    "0"
+  ]
 }

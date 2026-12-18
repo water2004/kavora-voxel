@@ -1,9 +1,63 @@
 [
-  {"name":"light","program":{"stages":{"compute":"light.comp"}},
-   "work":["w/8","h/8"], "push":[{"type":"i32","value":"hasLight"}]},
-  {"scene":"translucent"},
-  {"name":"exportInputs","when":"exports","requires":["present.inputs"],
-   "program":{"stages":{"compute":"export.comp"}},"work":["w/8","h/8"]},
-  {"name":"resolve","program":{"stages":{"compute":"resolve.comp"}},"work":["w/8","h/8"]},
-  {"name":"display","program":{"stages":{"compute":"display.comp"}},"work":["outW/8","outH/8"]}
+  {
+    "name": "light",
+    "program": {
+      "stages": {
+        "compute": "light.comp"
+      }
+    },
+    "work": [
+      "w/8",
+      "h/8"
+    ],
+    "push": [
+      {
+        "type": "i32",
+        "value": "hasLight"
+      }
+    ]
+  },
+  {
+    "scene": "translucent"
+  },
+  {
+    "name": "exportInputs",
+    "when": "exports",
+    "requires": [
+      "present.inputs"
+    ],
+    "program": {
+      "stages": {
+        "compute": "export.comp"
+      }
+    },
+    "work": [
+      "w/8",
+      "h/8"
+    ]
+  },
+  {
+    "name": "resolve",
+    "program": {
+      "stages": {
+        "compute": "resolve.comp"
+      }
+    },
+    "work": [
+      "w/8",
+      "h/8"
+    ]
+  },
+  {
+    "name": "display",
+    "program": {
+      "stages": {
+        "compute": "display.comp"
+      }
+    },
+    "work": [
+      "outW/8",
+      "outH/8"
+    ]
+  }
 ]

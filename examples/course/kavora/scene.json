@@ -1,0 +1,27 @@
+{
+  "surfaces": "surfaces.json",
+  "attachments": {
+    "surface": {
+      "format": "rgba8"
+    }
+  },
+  "programs": {
+    "opaque": {
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "targets": [
+        "surface"
+      ]
+    },
+    "translucent": {
+      "vertex": "terrain.vsh",
+      "fragment": "terrain.fsh",
+      "samplers": {
+        "litGround": {
+          "binding": 10,
+          "after": "light"
+        }
+      }
+    }
+  }
+}

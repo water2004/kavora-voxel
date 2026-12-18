@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "select": [
+        "water"
+      ],
+      "value": 1
+    },
+    {
+      "select": [
+        "@leaves"
+      ],
+      "value": 2
+    }
+  ]
+}

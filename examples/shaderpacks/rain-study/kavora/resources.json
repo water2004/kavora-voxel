@@ -1,0 +1,41 @@
+{
+  "imports": {
+    "base": {
+      "source": "view.color",
+      "binding": 0
+    },
+    "depth": {
+      "source": "view.depth",
+      "binding": 1
+    },
+    "controls": {
+      "source": "pack.parameters",
+      "binding": 2
+    }
+  },
+  "images": [
+    {
+      "binding": 3,
+      "format": "rgba8",
+      "usage": [
+        "storage",
+        "sampled"
+      ],
+      "sampled": 4
+    },
+    {
+      "binding": 5,
+      "format": "rgba8",
+      "usage": [
+        "storage"
+      ],
+      "size": [
+        "outW",
+        "outH"
+      ]
+    }
+  ],
+  "presentation": {
+    "color": 5
+  }
+}
