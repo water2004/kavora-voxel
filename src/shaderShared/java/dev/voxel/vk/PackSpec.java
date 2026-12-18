@@ -1,6 +1,10 @@
 package dev.voxel.vk;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import dev.voxel.shader.spi.HostSpec;
+import dev.voxel.shader.spi.HostSpec.Effect;
+import dev.voxel.shader.spi.HostSpec.Terrain;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,6 +12,7 @@ import java.util.*;
 
 /** Shared format reader for the client and offline compiler. All paths are pack-relative. */
 public final class PackSpec {
+    public static final int API = 7;
     public static final String DIRECTORY = "kavora";
     public static final String MANIFEST = "pack.json";
     private static final Gson JSON = new Gson();
@@ -82,7 +87,7 @@ public final class PackSpec {
         }
     }
     public static final class Frame {
-        public String sun = "sunAngle", trace = "1", particles = "0", wetness = "rain";
+        public String sun = "sunAngle", trace = "1", wetness = "rain";
         public Map<String,String> queries = Map.of(), device = Map.of();
         public String[] parameters = {};
         public Map<String,String> variables = Map.of();
@@ -146,7 +151,7 @@ public final class PackSpec {
 
     public int api;
     public String id, name, exports = "COLOR";
-    public boolean replaceSky, replaceWater, replaceWeather;
+    public transient HostSpec host;
     public String scene;
     public String[] modelTextures={};
     public WorldGrid sections,region;
@@ -200,10 +205,57 @@ public final class PackSpec {
         if (spec.hasBatch()) spec.program=read(root,spec.data.batch.program,BatchProgram.class);
         return spec;
     }
+    static <T> T readObject(Path root,String file,Class<T> type,String... allowed) throws IOException {
+        var object=read(root,file,JsonObject.class);
+        keys(object,file,allowed);
+        return JSON.fromJson(object,type);
+    }
+
+    private static void keys(JsonObject object,String path,String... allowed) throws IOException {
+        var known=Set.of(allowed);
+        for (var key:object.keySet()) if (!known.contains(key))
+            throw new IOException("Unknown "+path+" field: "+key);
+    }
+
+    private static HostSpec host(JsonObject manifest) throws IOException {
+        if (!manifest.has("host")) return HostSpec.VANILLA;
+        if (!manifest.get("host").isJsonObject()) throw new IOException("host must be an object");
+        var host=manifest.getAsJsonObject("host");
+        keys(host,"host","owns","visibility");
+        var owns=EnumSet.noneOf(Effect.class);
+        if (host.has("owns") && !host.get("owns").isJsonArray()) throw new IOException("host.owns must be an array");
+        if (host.has("owns")) for (var entry:host.getAsJsonArray("owns")) {
+            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString())
+                throw new IOException("host.owns expects effect identifiers");
+            String id=entry.getAsString();
+            var effect=Arrays.stream(Effect.values()).filter(e -> e.id.equals(id)).findFirst()
+                    .orElseThrow(() -> new IOException("Unknown host effect: "+id));
+            if (!owns.add(effect)) throw new IOException("Repeated host effect: "+id);
+        }
+        var terrain=Terrain.VANILLA;
+        if (host.has("visibility")) {
+            if (!host.get("visibility").isJsonObject()) throw new IOException("host.visibility must be an object");
+            var visibility=host.getAsJsonObject("visibility");
+            keys(visibility,"host.visibility","terrain");
+            if (visibility.has("terrain") && !visibility.get("terrain").isJsonPrimitive())
+                throw new IOException("host.visibility.terrain must be a policy name");
+            if (visibility.has("terrain")) terrain=switch (visibility.get("terrain").getAsString()) {
+                case "vanilla" -> Terrain.VANILLA;
+                case "render_distance" -> Terrain.RENDER_DISTANCE;
+                default -> throw new IOException("Unknown host.visibility.terrain: "+visibility.get("terrain"));
+            };
+        }
+        return new HostSpec(owns,terrain);
+    }
     public static PackSpec header(Path root) throws IOException {
-        var spec=read(root,MANIFEST,PackSpec.class);
+        var manifest=read(root,MANIFEST,JsonObject.class);
+        var spec=JSON.fromJson(manifest,PackSpec.class);
         spec.root=root;
-        if (spec.api!=6 || spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
+        if (spec.api!=API) throw new IOException("Expected shader pack API "+API+", got "+spec.api);
+        keys(manifest,MANIFEST,"api","id","name","exports","host","scene","modelTextures","sections","region",
+                "actorRadius","biomes","jitter","graph","resources","options","frame","prelude","blockMaterials");
+        spec.host=host(manifest);
+        if (spec.id==null || !spec.id.matches("[a-z0-9_-]+") || spec.name==null || spec.name.isBlank())
             throw new IOException("Unsupported shader pack manifest");
         return spec;
     }
@@ -214,7 +266,8 @@ public final class PackSpec {
         spec.controls=spec.options==null ? new Controls() : read(root,spec.options,Controls.class);
         spec.controls.validate();
         if (spec.scene!=null) spec.capture=SceneSpec.open(spec);
-        spec.params=spec.frame==null ? new Frame() : read(root,spec.frame,Frame.class);
+        spec.params=spec.frame==null ? new Frame() : readObject(root,spec.frame,Frame.class,
+                "sun","trace","wetness","queries","device","parameters","variables","dispatch","state");
         if (spec.blockMaterials!=null) spec.materials=read(root,spec.blockMaterials,MaterialSpec.class);
         spec.materials.validate();
         spec.validate();

@@ -4,6 +4,7 @@ import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.DynamicScene;
 
+import dev.voxel.shader.spi.HostSpec;
 import dev.voxel.shader.spi.ShaderFrame;
 import dev.voxel.shader.spi.PackAdapter;
 import net.minecraft.client.gui.screens.Screen;
@@ -92,12 +93,7 @@ public final class PackRenderer implements PackAdapter {
     private boolean capturingMeshes;
 
     @Override public boolean installed() { return spec!=null; }
-    @Override public boolean replacesFog() {
-        return capture && compute!=null && !disabled && !spec.capture.fogOcclusion;
-    }
-    @Override public boolean replacesVignette() {
-        return capture && compute!=null && !disabled && !spec.capture.vignette;
-    }
+    @Override public HostSpec host() { return spec==null ? HostSpec.VANILLA : spec.host; }
     @Override public boolean terrainMaterials() { return capture && spec.capture.tagged() && !disabled; }
     @Override public dev.voxel.terrain.TerrainGeometry terrainGeometry() {
         return !disabled && (geometry.changes!=null || geometry.resident!=null || capturingMeshes) ? geometry : null;
@@ -184,10 +180,7 @@ public final class PackRenderer implements PackAdapter {
             skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
-        if (!enabled) {
-            scene.begin(null,Vec3.ZERO,false,0,false);
-            history = false;
-        }
+        if (!enabled) skipWorld();
         if (disabled) return;
         if (catalog.controls.bind(plan.vars)) history=false;
         if (!spec.params.device.isEmpty()) {
@@ -236,17 +229,22 @@ public final class PackRenderer implements PackAdapter {
         if (compute != null) compute.mark(boundary);
     }
 
-    @Override public boolean beginWorld(GameRenderer renderer) {
+    @Override public boolean canRender(GameRenderer renderer) {
+        var state=renderer.gameRenderState().levelRenderState;
+        return compute!=null && !disabled && level!=null && !state.cameraRenderState.isPanoramicMode
+                && !state.renderWireframeTerrain
+                && (!renderer.useImprovedTransparency() || (!capture && !spec.host.needsWorldPass()))
+                && GraphExecutor.supports(renderer.mainRenderTarget());
+    }
+
+    @Override public void skipWorld() {
+        scene.begin(null,Vec3.ZERO,false,0,false);
+        history=false;
+    }
+
+    @Override public void beginWorld(GameRenderer renderer) {
         var state = renderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
-        var target = renderer.mainRenderTarget();
-        boolean active=compute!=null && level!=null && !camera.isPanoramicMode && target.hasDepth()
-                && !state.renderWireframeTerrain && (!capture || !renderer.useImprovedTransparency());
-        if (!active) {
-            scene.begin(null,camera.pos,false,0,false);
-            history = false;
-            return false;
-        }
         // Sodium suppresses the sky pass underwater. When the player
         // joins submerged, no SkyRenderer may have been created yet.
         var sky = state.skyRenderState;
@@ -266,18 +264,16 @@ public final class PackRenderer implements PackAdapter {
         plan.vars.set("sunAngle",sunAngle);
         plan.vars.set("rain",rain);
         sunAngle=(float)plan.sun.get();
-        if (spec.replaceSky) state.cloudColor=0;
         if (capture) scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
         else if (spec.reads(Input.lights)) scene.held.begin(level);
         dynamic.beginFrame(renderer);
-        return true;
     }
 
     private double sunTravel(float angle) {
         return Math.abs(Math.IEEEremainder(angle - prevSun, 2 * Math.PI));
     }
 
-    @Override public void shade(GameRenderer renderer, ShaderFrame output) {
+    @Override public boolean shade(GameRenderer renderer, ShaderFrame output) {
         dynamic.finish(plan);
         if(capture) scene.end();
         var world = scene.localWorld();
@@ -359,18 +355,7 @@ public final class PackRenderer implements PackAdapter {
         var light=Daylight.at(a);
         double seconds = fixedTime >= 0 ? (double)fixedTime + captureOffset : gameTime;
         float advance = (float)(seconds - prevTime);
-        var precip = state.weatherRenderState;
-        dynamic.precipitation(plan,precip);
-        // Only the compact coverage mask has a fixed extent. Column streams preserve every instance.
-        boolean fullCoverage=!spec.reads(Input.weather) || precip.radius<=10;
-        boolean replace=capture && spec.replaceWeather && terrain.captured() && fullCoverage;
-        int radius = replace && (!precip.rainColumns.isEmpty() || !precip.snowColumns.isEmpty()) ? precip.radius : 0;
-        int splashes = switch (Minecraft.getInstance().options.particles().get()) {
-            case MINIMAL -> 0;
-            case DECREASED -> 1;
-            default -> 2;
-        };
-        if (!plan.particles.test()) { radius=0; splashes=0; }
+        dynamic.precipitation(plan,state.weatherRenderState);
         vars.set("w",width); vars.set("h",height);
         vars.set("outW",output.displaySize().width()); vars.set("outH",output.displaySize().height());
         vars.set("sunY",light.y()); vars.set("lightAngle",(float)Math.atan2(light.lightX(),light.lightY()));
@@ -378,7 +363,7 @@ public final class PackRenderer implements PackAdapter {
         vars.set("continuous",continuous); vars.set("travel",eye.distanceTo(prevEye));
         vars.set("advance",advance); vars.set("sunTravel",sunTravel(a)); vars.set("rainChange",Math.abs(prevRain-rain));
         vars.set("seconds",seconds); vars.set("lastTime",prevTime);
-        vars.set("radius",radius); vars.set("splashes",splashes); vars.set("immersed",immersed);
+        vars.set("immersed",immersed);
         vars.set("captured",capture && terrain.captured()); vars.set("surface",surfaceInstances>0);
         vars.set("surfaceInstances",surfaceInstances);
         vars.set("lab",capture && terrain.labIndex()!=null); vars.set("mobile",mobile!=null && mobile.hasRemaining());
@@ -402,20 +387,18 @@ public final class PackRenderer implements PackAdapter {
                 valid && advance>0 && advance<.125f ? advance : 0,rain,(float)moisture,continuous,
                 world!=null && world.edited());
         if (capture) uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
-        uniforms.update(plan,state,radius>0);
+        uniforms.update(plan);
         var hands=ActorPass.INSTANCE.hands;
         if (capture) hands.prepare(mobile==null?null:held.viewLighting());
         if (spec.handLayer()) dynamic.renderHands(output.displaySize().width(),output.displaySize().height());
         history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers());
         if (history && spec.handLayer()) hands.composed();
-        if (history && immersed && spec.replaceWater) state.playerRenderState.waterOverlay=null;
-        if (capture) scene.replaceEffects(history && replace, history && !spec.capture.rainSplashes,
-                history && !spec.capture.underwaterParticles);
         if (!history) scene.observe(null);
         previous.set(current);
         prevEye = eye;
         prevSun = a;
         prevRain = rain;
+        return history;
     }
 
     private void closeDistant() {

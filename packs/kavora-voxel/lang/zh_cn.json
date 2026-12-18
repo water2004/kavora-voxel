@@ -49,6 +49,7 @@
   "kv.stage.galaxy": "银河与星点",
   "kv.stage.islands": "末地岛屿",
   "kv.stage.weather_clear": "天气缓存",
+  "kv.stage.weather_index": "雨雪列索引",
   "kv.stage.precipitation": "雨雪粒子",
   "kv.stage.lighting": "表面光照",
   "kv.stage.gloss": "反射追踪",

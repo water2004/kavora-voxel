@@ -27,8 +27,9 @@ public interface PackAdapter extends AutoCloseable {
 
     default boolean installed() { return true; }
     default Exports exports() { return Exports.COLOR; }
-    default boolean replacesFog() { return false; }
-    default boolean replacesVignette() { return false; }
+    HostSpec host();
+    /** Pure preflight, also used during extraction before beginWorld. */
+    boolean canRender(GameRenderer renderer);
     /** Inputs requested by the current graph, independent of camera visibility. */
     default boolean terrainMaterials() { return false; }
     default dev.voxel.terrain.TerrainGeometry terrainGeometry() { return null; }
@@ -48,10 +49,10 @@ public interface PackAdapter extends AutoCloseable {
 
     /** Called even when disabled so the adapter can release scene overrides. */
     default void beginFrame(boolean enabled) {}
-    /** Return false to leave this world render entirely to Minecraft. */
-    boolean beginWorld(GameRenderer renderer);
-    /** Called after translucent geometry and before the hand and HUD. */
-    void shade(GameRenderer renderer, ShaderFrame frame);
+    void beginWorld(GameRenderer renderer);
+    void skipWorld();
+    /** True only if this render actually produced the scene. */
+    boolean shade(GameRenderer renderer, ShaderFrame frame);
     default void endFrame() {}
     @Override void close();
 

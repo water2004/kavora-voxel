@@ -35,7 +35,7 @@
     "motion": {"source":"present.motion","binding":111},
     "reactive": {"source":"present.reactive","binding":112},
     "environment": {"source":"frame.environment","binding":123},
-    "weather": {"source":"frame.precipitation","binding":124},
+    "weather": {"source":"scene.precipitation","binding":124},
     "parameters": {"source":"pack.parameters","binding":125},
     "actorMotion": {"source":"attachment.motion","binding":122}
   },
@@ -91,6 +91,7 @@
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
+    {"binding": 141, "bytes": "4*weatherWidth*weatherWidth"},
     {"binding": 134, "bytes": "16+64*max(1,ceil(actorTriangles/8))"},
     {"binding": 135, "bytes": "48*max(1,actorTriangles)"},
     {"binding": 132, "bytes": "regionPages*(64*8+16)"},

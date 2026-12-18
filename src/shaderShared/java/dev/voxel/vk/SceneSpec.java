@@ -47,12 +47,6 @@ public final class SceneSpec {
         }
     }
     public Shadow shadow;
-    /** False when the pack replaces the game's ambient vignette. */
-    public boolean vignette=true;
-    /** Use the game's fog for terrain occlusion only if it also obscures the pack scene. */
-    public boolean fogOcclusion=true;
-    /** Particle spawning is independent of precipitation and camera overlays. */
-    public boolean rainSplashes=true, underwaterParticles=true;
     public record Attachment(String format,boolean lab) {}
     public Map<String,Attachment> attachments=Map.of();
     public String[] opaque={}, translucent={}, actor={}, hand={};
@@ -94,7 +88,8 @@ public final class SceneSpec {
     }
 
     static SceneSpec open(PackSpec spec) throws IOException {
-        var scene=PackSpec.read(spec.root,spec.scene,SceneSpec.class);
+        var scene=PackSpec.readObject(spec.root,spec.scene,SceneSpec.class,
+                "shadow","attachments","opaque","translucent","actor","hand","surfaces","programs");
         if (scene.surfaces!=null) scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
         scene.tags.validate();
         scene.validateTargets();

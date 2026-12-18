@@ -55,6 +55,12 @@ final class GameValues {
 
     private static ToDoubleBiFunction<GameRenderer,ClientLevel> provider(String name,BiomeCatalog biomes) {
         return switch(name) {
+            case "weather.radius" -> (r,l) -> r.gameRenderState().levelRenderState.weatherRenderState.radius;
+            case "options.particles" -> (r,l) -> switch (Minecraft.getInstance().options.particles().get()) {
+                case MINIMAL -> 0;
+                case DECREASED -> 1;
+                case ALL -> 2;
+            };
             case "camera.biome" -> (r,l) -> biomes.sample(l,r.gameRenderState().levelRenderState.cameraRenderState.blockPos);
             case "player.biome" -> (r,l) -> {
                 var p=Minecraft.getInstance().player;

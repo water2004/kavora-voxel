@@ -1,7 +1,8 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import dev.voxel.terrain.SceneCapture;
+import dev.voxel.shader.spi.HostSpec.Effect;
+import static dev.voxel.KavoraVoxel.SHADERS;
 import dev.voxel.world.VoxelWorld;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -37,7 +38,7 @@ abstract class ClientLevelMixin implements VoxelWorld.Tracked {
             target = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
     private boolean voxel$rainSprite(ClientLevel level, ParticleOptions particle, double x, double y, double z,
                                      double vx, double vy, double vz) {
-        return particle != ParticleTypes.RAIN || !SceneCapture.INSTANCE.replacesSplashes();
+        return particle != ParticleTypes.RAIN || !SHADERS.owns(Effect.RAIN_SPLASH,level);
     }
 
     @Inject(method = "unload", at = @At("HEAD"))

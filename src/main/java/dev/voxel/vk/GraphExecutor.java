@@ -261,10 +261,14 @@ public final class GraphExecutor implements AutoCloseable {
         return true;
     }
 
+    public static boolean supports(RenderTarget target) {
+        return target.hasDepth() && target.getColorTexture().getFormat()==GpuFormat.RGBA8_UNORM;
+    }
+
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
                           Layers layers) {
-        if (closed || target.getColorTexture().getFormat()!=GpuFormat.RGBA8_UNORM || !target.hasDepth()) {
+        if (closed || !supports(target)) {
             uploads.clear();
             return false;
         }

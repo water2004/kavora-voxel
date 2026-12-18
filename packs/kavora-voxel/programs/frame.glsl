@@ -7,11 +7,9 @@ layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
 layout(std140,binding=KV_BIND_ENVIRONMENT) uniform Environment {
 #include "api/environment.glsl"
 };
-layout(std140,binding=KV_BIND_WEATHER) uniform PrecipitationMask {
-#include "api/precipitation.glsl"
-};
 layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
-    vec4 cloudPhase;  // wind-relative position in the low weather map
+    vec3 cloudPhase;  // wind-relative position in the low weather map
+    float precipitationRadius;
     vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
     vec4 lightingScale; // sun, diffuse sky, lamps, indirect
     vec4 materialScale; // shadows, occlusion, emission, glass absorption
@@ -63,7 +61,7 @@ layout(binding=35) uniform sampler2D resolvedTex;
 vec2 resolvedUv(vec2 uv) { return externalResolve ? vec2(uv.x,1.-uv.y) : uv; }
 #define hasMovingLights ((packFlags & 32768) != 0)
 #define hasMaterials ((packFlags & 1) != 0)
-#define weatherRadius ((packFlags >> 4)&15)
+#define rainRadius int(precipitationRadius)
 #define splashLevel ((packFlags >> 8)&3)
 #define immersed ((packFlags & 1024) != 0)
 #define inNether ((packFlags & 2048) != 0)

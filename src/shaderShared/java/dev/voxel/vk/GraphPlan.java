@@ -9,7 +9,7 @@ import dev.voxel.vk.Expressions.Value;
 public final class GraphPlan {
     public final PackSpec spec;
     public final Expressions vars = new Expressions();
-    public final Value sun, trace, particles, wetness;
+    public final Value sun, trace, wetness;
     final Operation[] operations;
     final Value enableBatch,primitiveCount;
     final Map<Integer,Value> bufferSizes=new java.util.LinkedHashMap<>();
@@ -29,7 +29,7 @@ public final class GraphPlan {
     public GraphPlan(PackSpec spec) {
         this.spec=spec;
         for (var name:("w h outW outH debugView daylight end nether sunAngle rain sunY lightAngle eyeX eyeY eyeZ gameDelta wallDelta wallSeconds moisture " +
-                "continuous travel advance sunTravel rainChange seconds lastTime radius weatherColumns splashes immersed captured surface lab " +
+                "continuous travel advance sunTravel rainChange seconds lastTime weatherColumns immersed captured surface lab " +
                 "mobile temporal reconstruct trace exports fresh horizon distantDirty regionPages regionChanges regionMoved voxelEpoch worldGeneration worldPages " +
                 "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
                 "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads surfaceInstances terrainSlots terrainEpoch matrix rays").split(" "))
@@ -45,7 +45,6 @@ public final class GraphPlan {
         p.device.keySet().forEach(vars::declare);
         sun=vars.compile(p.sun);
         trace=vars.compile(p.trace);
-        particles=vars.compile(p.particles);
         wetness=vars.compile(p.wetness);
         p.state.keySet().forEach(vars::declare);
         reset=assignments(p.state);

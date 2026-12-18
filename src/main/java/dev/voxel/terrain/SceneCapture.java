@@ -10,10 +10,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Optional material capture shared by the Minecraft hooks. Until a pack asks
- * for capture, terrain, vanilla lighting and weather keep their normal paths.
- */
+/** Optional material and geometry capture shared by the Minecraft hooks. */
 public final class SceneCapture implements AutoCloseable {
     public static final SceneCapture INSTANCE = new SceneCapture();
     public final Terrain terrain = new Terrain();
@@ -28,7 +25,7 @@ public final class SceneCapture implements AutoCloseable {
     private TextureTarget opaque, forward;
     private boolean separateForward;
     private VoxelWorld world;
-    private boolean active, copied, keyLight, weather, splashes, sediment;
+    private boolean active, copied, keyLight;
     private float sunAngle;
 
     private SceneCapture() {}
@@ -36,17 +33,13 @@ public final class SceneCapture implements AutoCloseable {
     public VoxelWorld localWorld() { return world; }
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
-    public boolean replacedWeather() { return weather; }
-    public boolean replacesSplashes() { return splashes; }
-    public boolean replacesSediment() { return sediment; }
 
     public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, boolean separateForward) {
         active = level != null;
         this.separateForward = separateForward;
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
-        copied = weather = false;
-        if (!active) splashes = sediment = false;
+        copied = false;
         terrain.reset();
         if (SceneShaders.targets!=null) SceneShaders.targets.reset();
         held.begin(level);
@@ -55,12 +48,6 @@ public final class SceneCapture implements AutoCloseable {
     }
 
     public void end() { active = false; }
-
-    public void replaceEffects(boolean weather, boolean splashes, boolean sediment) {
-        this.weather = weather;
-        this.splashes = splashes;
-        this.sediment = sediment;
-    }
 
     /** Both the actor depth test and the scene copy require the solid pass to be closed. */
     public RenderTarget finishOpaque(GameRenderer renderer) {
@@ -111,6 +98,6 @@ public final class SceneCapture implements AutoCloseable {
         if (forward != null) forward.destroyBuffers();
         opaque = forward = null;
         world = null;
-        weather = splashes = sediment = active = copied = false;
+        active = copied = false;
     }
 }

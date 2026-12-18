@@ -12,11 +12,14 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.caffeinemc.mods.sodium.client.util.SodiumChunkSection;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import static dev.voxel.KavoraVoxel.SHADERS;
+import dev.voxel.shader.spi.HostSpec.Effect;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.ActorPass;
 import org.joml.Vector4f;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.WeatherEffectRenderer;
@@ -55,13 +58,14 @@ abstract class LevelRendererMixin {
     private void voxel$features(LevelRenderer renderer, ChunkSectionsToRender chunks, PreparedFrame features,
                                 RenderPass pass, Operation<Void> original, @Local LocalRef<RenderPass> main) {
         var scene = SceneCapture.INSTANCE;
-        if (!scene.active() || !(chunks instanceof SodiumChunkSection) || voxel$main != null) {
+        // Material capture requires a Sodium draw. A world effect on its own only needs the boundary.
+        if (voxel$main != null || (scene.active() ? !(chunks instanceof SodiumChunkSection) : !SHADERS.needsWorldPass())) {
             original.call(renderer, chunks, features, pass);
             return;
         }
         voxel$main = main;
         try {
-            if (scene.terrain.captured()) {
+            if (scene.active() && scene.terrain.captured()) {
                 pass.close();
                 var target = scene.finishOpaque(gameRenderer);
                 pass = voxel$resume("Translucent features", target, target != gameRenderer.mainRenderTarget());
@@ -86,7 +90,7 @@ abstract class LevelRendererMixin {
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private void voxel$solidFeatures(PreparedFrame features, RenderPass pass, Operation<Void> original) {
         var renderer = SceneCapture.INSTANCE;
-        if (voxel$main != null && voxel$main.get() == pass && renderer.terrain.captured())
+        if (voxel$main != null && voxel$main.get() == pass && renderer.active() && renderer.terrain.captured())
             ActorPass.INSTANCE.record(pass, () -> original.call(features, pass));
         else original.call(features, pass);
     }
@@ -100,17 +104,31 @@ abstract class LevelRendererMixin {
             original.call(chunks, group, pass, sampler, atlas, wireframe);
             return;
         }
-        pass.close();
-        SceneCapture.INSTANCE.terrain.draw(gameRenderer.mainRenderTarget(), group,
-                mrt -> original.call(chunks, group, mrt, sampler, atlas, wireframe));
         boolean late = group == ChunkSectionLayerGroup.TRANSLUCENT;
+        var scene = SceneCapture.INSTANCE;
+        if (scene.active()) {
+            pass.close();
+            scene.terrain.draw(gameRenderer.mainRenderTarget(), group,
+                    mrt -> original.call(chunks, group, mrt, sampler, atlas, wireframe));
+        } else {
+            // A pack can own late world draws without requesting any material capture.
+            original.call(chunks, group, pass, sampler, atlas, wireframe);
+            if (!late) return;
+            pass.close();
+        }
         if (late) SHADERS.shade(gameRenderer);
         current.set(voxel$resume(late ? "Late features" : "Solid features", gameRenderer.mainRenderTarget(), false));
     }
 
     @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/CloudRenderer;render(Lnet/minecraft/client/CloudStatus;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private boolean voxel$originalClouds(CloudRenderer renderer, CloudStatus status, RenderPass pass) {
+        return !SHADERS.owns(Effect.CLOUDS);
+    }
+
+    @WrapWithCondition(method = "executeClassicTransparency", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private boolean voxel$originalWeather(WeatherEffectRenderer renderer, WeatherRenderState state, RenderPass pass) {
-        return !SceneCapture.INSTANCE.replacedWeather();
+        return !SHADERS.owns(Effect.PRECIPITATION);
     }
 }

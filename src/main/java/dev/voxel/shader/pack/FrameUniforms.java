@@ -10,22 +10,19 @@ import java.nio.ByteOrder;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.WeatherEffectRenderer.ColumnInstance;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 
 /** One independently bound std140 block per requested service. */
 final class FrameUniforms {
     final Map<Input,ByteBuffer> blocks=new LinkedHashMap<>();
-    private final ByteBuffer camera,environment,weather,parameters,shadow;
+    private final ByteBuffer camera,environment,parameters,shadow;
 
     FrameUniforms(GraphPlan plan) {
         camera=block(plan,Input.camera,5*64+5*16);
         environment=block(plan,Input.environment,6*16);
         shadow=block(plan,Input.shadowView,64+16);
-        weather=block(plan,Input.weather,11*16);
         parameters=block(plan,Input.parameters,plan.parameterBytes());
     }
 
@@ -91,23 +88,8 @@ final class FrameUniforms {
               .putFloat(settings.width()/settings.resolution()).putInt(projection!=null?1:0).flip();
     }
 
-    void update(GraphPlan plan,LevelRenderState state,boolean precipitation) {
+    void update(GraphPlan plan) {
         plan.update(parameters==null ? null : parameters.clear());
         if (parameters!=null) parameters.flip();
-        if (weather==null) return;
-        weather.clear();
-        while (weather.hasRemaining()) weather.putLong(0);
-        weather.flip();
-        if (precipitation) {
-            for (var c:state.weatherRenderState.rainColumns) mark(state.cameraRenderState.blockPos,c,0);
-            for (var c:state.weatherRenderState.snowColumns) mark(state.cameraRenderState.blockPos,c,4);
-        }
-    }
-
-    private void mark(BlockPos eye,ColumnInstance c,int offset) {
-        int x=c.x()-eye.getX()+10,z=c.z()-eye.getZ()+10;
-        if (x<0 || z<0 || x>20 || z>20) return;
-        int row=offset+8*z;
-        weather.putInt(row,weather.getInt(row)|(1<<x));
     }
 }

@@ -1,0 +1,9 @@
+#include "api/weather.glsl"
+#include "volume/weather_grid.glsl"
+
+void main() {
+    uint i = gl_WorkGroupID.x*gl_WorkGroupSize.x*gl_WorkGroupSize.y+gl_LocalInvocationIndex;
+    if (i>=rainCount+snowCount) return;
+    int index = weatherIndex(columns[i].xz-viewOrigin.xz);
+    if (index>=0) precipitationType[index] = i<rainCount ? 1u : 2u;
+}

@@ -1,7 +1,10 @@
+#include "volume/weather_grid.glsl"
 layout(binding=76,r32ui) uniform writeonly uimage2D rippleImage;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int width = 2*rainRadius+1;
+    if (all(lessThan(p,ivec2(width)))) precipitationType[p.y*width+p.x] = 0u;
     if (all(lessThan(p,screen))) imageStore(displayImage,p,uvec4(0));
     if (all(lessThan(p,imageSize(rippleImage)))) imageStore(rippleImage,p,uvec4(0));
 }

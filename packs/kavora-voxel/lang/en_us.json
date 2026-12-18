@@ -49,6 +49,7 @@
   "kv.stage.galaxy": "Milky Way and stars",
   "kv.stage.islands": "End islands",
   "kv.stage.weather_clear": "Weather buffers",
+  "kv.stage.weather_index": "Precipitation index",
   "kv.stage.precipitation": "Precipitation",
   "kv.stage.lighting": "Surface lighting",
   "kv.stage.gloss": "Reflection tracing",

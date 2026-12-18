@@ -1,5 +1,6 @@
 #include "atmosphere.glsl"
 #include "trace.glsl"
+#include "volume/weather_grid.glsl"
 
 // A sparse, wind-advected lattice. Each lane owns one real world segment.
 // Opacity is the high byte, so competing streaks keep the strongest
@@ -94,7 +95,7 @@ vec3 dropLight(ivec3 q,bool snow) {
 }
 
 void splash(vec3 p,float age,ivec3 ground,vec4 seed) {
-    float radius = float(weatherRadius);
+    float radius = float(rainRadius);
     float d = length(p-eye);
     float fade = (1.-smoothstep(.67*radius,radius,d))*weather;
     if (fade<=.001) return;
@@ -187,14 +188,14 @@ void sediment() {
 
 void main() {
     if (immersed && splashLevel>0) sediment();
-    if (weatherRadius==0 || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(2*weatherRadius+5)))) return;
+    if (rainRadius==0 || any(greaterThanEqual(gl_WorkGroupID.xy,uvec2(2*rainRadius+5)))) return;
     const vec2 wind = RAIN_WIND;
     // All speeds are half-integers and wrap after 64 s in a 32 m slab.
     // Preserve fractional travel late in a game and at large world x/z.
     int cycle = windCycle*4+int(floor(windTime/64.));
     float clock = mod(windTime,64.);
     vec2 frame = eye.xz-wind*clock;
-    ivec2 offset = ivec2(gl_WorkGroupID.xy)-weatherRadius-2;
+    ivec2 offset = ivec2(gl_WorkGroupID.xy)-rainRadius-2;
     ivec2 patchBase = ivec2(floor(frame))+offset;
     ivec2 site = (viewOrigin.xz+patchBase-cycle*ivec2(80,32))&65535;
     uint lane = gl_LocalInvocationIndex;
@@ -202,13 +203,11 @@ void main() {
     vec2 launch = vec2(patchBase)+seed.xy;
     vec2 xz = launch+wind*clock-eye.xz;
     ivec2 cell = ivec2(floor(eye.xz+xz));
-    ivec2 local = cell-ivec2(floor(eye.xz))+10;
-    if (any(greaterThan(uvec2(local),uvec2(20)))) return;
-    uvec4 rows = weatherMask[local.y>>1];
-    uvec2 mask = (local.y&1)==0 ? rows.xy : rows.zw;
-    uint column = 1u<<uint(local.x);
-    bool snow = (mask.y&column)!=0u;
-    if (!snow && (mask.x&column)==0u) return;
+    int index = weatherIndex(cell);
+    if (index<0) return;
+    uint kind = precipitationType[index];
+    if (kind==0u) return;
+    bool snow = kind==2u;
     if (snow && lane>=32u) return;
     float speed = (snow ? 1.+floor(seed.w*3.) : 19.+floor(seed.w*11.))*.5;
     float first = 32.*seed.z-float(viewOrigin.y&31);
@@ -219,7 +218,7 @@ void main() {
     if (!snow) impact(cell,vec3(launch.x,base,launch.y),clock,speed,seed,lane);
     if (eye.y+y<top) return;
     float dist = length(start);
-    float radius = float(weatherRadius);
+    float radius = float(rainRadius);
     if (dist>=radius || dist<.42) return;
     vec4 clip = vp*vec4(start,1.);
     if (clip.w<.20 || any(greaterThan(abs(clip.xy),vec2(1.18*clip.w)))) return;

@@ -1,6 +1,7 @@
 package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.voxel.shader.spi.HostSpec.Effect;
 import net.minecraft.client.gui.Hud;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,6 +14,6 @@ abstract class VignetteMixin {
     @ModifyExpressionValue(method = "extractVignette", at = @At(value = "FIELD",
             target = "Lnet/minecraft/client/gui/Hud;vignetteBrightness:F"))
     private float voxel$ambientVignette(float brightness) {
-        return SHADERS.replacesVignette() ? 0.0f : brightness;
+        return SHADERS.owns(Effect.VIGNETTE) ? 0.0f : brightness;
     }
 }

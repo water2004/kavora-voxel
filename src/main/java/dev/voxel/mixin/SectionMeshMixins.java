@@ -2,6 +2,7 @@ package dev.voxel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.voxel.KavoraVoxel;
+import dev.voxel.shader.spi.HostSpec;
 import dev.voxel.terrain.SceneCapture;
 import dev.voxel.terrain.MeshCapture;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -50,7 +51,7 @@ abstract class SectionMeshMixin {
     @ModifyExpressionValue(method = "getSearchDistance", at = @At(value = "FIELD",
             target = "Lnet/caffeinemc/mods/sodium/client/gui/SodiumOptions$PerformanceSettings;useFogOcclusion:Z"))
     private boolean voxel$terrainFog(boolean enabled) {
-        return enabled && !KavoraVoxel.SHADERS.replacesFog();
+        return enabled && KavoraVoxel.SHADERS.terrainVisibility()==HostSpec.Terrain.VANILLA;
     }
 
     // A culled section need not get a rebuild at all. Only pair a voxel

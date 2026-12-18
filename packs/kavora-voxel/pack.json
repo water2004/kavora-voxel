@@ -1,8 +1,19 @@
 {
-  "api": 6,
+  "api": 7,
   "id": "kavora-voxel",
   "name": "Kavora Voxel",
   "exports": "TEMPORAL_HDR",
+  "host": {
+    "owns": [
+      "sky.clouds",
+      "weather.precipitation",
+      "particles.rain_splash",
+      "particles.underwater",
+      "overlay.water",
+      "overlay.vignette"
+    ],
+    "visibility": {"terrain": "render_distance"}
+  },
   "jitter": [
     [0.0625, -0.1875], [-0.3125, 0.3125], [0.3125, 0.0625], [-0.1875, -0.3125],
     [0.1875, 0.4375], [-0.4375, -0.0625], [0.4375, -0.4375], [-0.0625, 0.1875]
@@ -26,9 +37,6 @@
   "modelTextures": ["Sampler0"],
   "scene": "graph/scene.json",
   "blockMaterials": "graph/materials.json",
-  "replaceWeather": true,
-  "replaceSky": true,
-  "replaceWater": true,
   "prelude": "frame.glsl",
   "graph": "graph/passes.json",
   "resources": "graph/resources.json",

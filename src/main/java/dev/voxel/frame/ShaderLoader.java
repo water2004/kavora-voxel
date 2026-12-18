@@ -3,6 +3,8 @@ package dev.voxel.frame;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.voxel.shader.spi.HostSpec;
+import dev.voxel.shader.spi.HostSpec.Effect;
 import dev.voxel.shader.spi.PackAdapter;
 import dev.voxel.shader.spi.PackAdapter.Boundary;
 import dev.voxel.shader.spi.PackAdapter.Compilation;
@@ -13,6 +15,7 @@ import dev.voxel.terrain.MeshCapture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 
 /** One pack adapter and one presentation pipeline per game renderer. */
@@ -20,13 +23,42 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     private final MeshCapture meshes = new MeshCapture();
     private P pack, pending;
     private FramePipeline frames;
-    private boolean enabled, rendering;
+    private enum State { IDLE, EXTRACTING, RENDERING, COMPOSED }
+    private State state = State.IDLE;
+    private HostSpec contract = HostSpec.VANILLA;
+    private Level tickLevel;
 
     public ShaderLoader(P pack) { this.pack = pack; }
 
     public P active() { return pack; }
-    public boolean replacesFog() { return enabled && pack.replacesFog(); }
-    public boolean replacesVignette() { return enabled && pack.replacesVignette(); }
+
+    private boolean eligible(GameRenderer renderer) {
+        return switch (state) {
+            case IDLE -> false;
+            case EXTRACTING -> renderer.gameRenderState().shouldRenderLevel && pack.canRender(renderer);
+            case RENDERING, COMPOSED -> true;
+        };
+    }
+
+    public HostSpec.Terrain terrainVisibility() {
+        return eligible(Minecraft.getInstance().gameRenderer) ? contract.terrain() : HostSpec.Terrain.VANILLA;
+    }
+
+    /** Extraction precedes drawing. Draw hooks wait for an actual output. Ticks may run between frames. */
+    public boolean owns(Effect effect) {
+        return owns(effect,Minecraft.getInstance().level);
+    }
+
+    public boolean owns(Effect effect, Level level) {
+        if (!contract.owns().contains(effect)) return false;
+        return switch (effect.phase) {
+            case EXTRACTION -> eligible(Minecraft.getInstance().gameRenderer);
+            case WORLD, OVERLAY -> state==State.COMPOSED;
+            case TICK -> level!=null && level==tickLevel && level==Minecraft.getInstance().level;
+        };
+    }
+
+    public boolean needsWorldPass() { return state==State.RENDERING && contract.needsWorldPass(); }
 
     /** Never change the frame contract between beginWorld and presentation. */
     public void replace(P ready) {
@@ -73,19 +105,26 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
             pack=pending;
             pending=null;
         }
-        rendering = false;
         if (frames != null) frames.startFrame();
-        enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
+        boolean enabled = pack.installed() && VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
         pack.beginFrame(enabled);
+        contract = enabled ? pack.host() : HostSpec.VANILLA;
+        state = enabled ? State.EXTRACTING : State.IDLE;
+        if (!enabled || tickLevel!=Minecraft.getInstance().level) tickLevel=null;
         meshes.update(Minecraft.getInstance().level, enabled && pack.terrainMaterials(), enabled ? pack.terrainGeometry() : null, replaced);
     }
 
     public Matrix4f beginWorld(GameRenderer renderer, Matrix4f projection) {
-        rendering = enabled && pack.beginWorld(renderer);
-        if (rendering) {
+        if (eligible(renderer)) {
+            state = State.RENDERING;
+            pack.beginWorld(renderer);
             var camera = renderer.gameRenderState().levelRenderState.cameraRenderState;
             pipeline().begin(renderer.mainRenderTarget(),camera,projection);
-        } else if (frames != null) frames.skipWorld();
+        } else {
+            if (state!=State.IDLE) pack.skipWorld();
+            state = State.IDLE;
+            if (frames != null) frames.skipWorld();
+        }
         return projection;
     }
 
@@ -98,9 +137,8 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     }
 
     public void shade(GameRenderer renderer) {
-        if (!rendering) return;
-        rendering = false;
-        pack.shade(renderer,frames);
+        if (state!=State.RENDERING) return;
+        state = pack.shade(renderer,frames) ? State.COMPOSED : State.IDLE;
     }
 
     // Some packs finish at the translucent boundary. Late world geometry
@@ -137,7 +175,11 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         return result;
     }
 
-    public void endFrame() { pack.endFrame(); }
+    public void endFrame() {
+        tickLevel = state==State.COMPOSED ? Minecraft.getInstance().level : null;
+        state = State.IDLE;
+        pack.endFrame();
+    }
 
     @Override public void close() {
         if (pending!=null) pending.close();
@@ -147,6 +189,9 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
     }
 
     private void retire() {
+        state = State.IDLE;
+        contract = HostSpec.VANILLA;
+        tickLevel = null;
         try {
             pack.close();
         } finally {

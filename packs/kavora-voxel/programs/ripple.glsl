@@ -22,7 +22,7 @@ vec2 bilinearSlope(ivec2 q,vec2 f,out vec2 dx,out vec2 dz) {
 // Same differential layout as the continuous wind-wave bands. Never
 // mix two stacked surfaces that share a column but have different roofs.
 mat3 rainPatch(vec3 p,float footprint,bool motion) {
-    if (weatherRadius==0 || splashLevel==0 || footprint>=.12) return mat3(0.);
+    if (rainRadius==0 || splashLevel==0 || footprint>=.12) return mat3(0.);
     vec2 xz = p.xz-floor(eye.xz);
     float d = length(xz);
     if (d>=7.8) return mat3(0.);
