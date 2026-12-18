@@ -347,7 +347,7 @@ public final class Capture {
             mc.gui.screen() != null || mc.gui.overlay() != null || readyTicks < (index == 0 && !reviewed ? 60 : 24)) return;
         Scene scene = scenes[index];
         if (CHART && stop < GRID_X*GRID_Z) return;
-        if (WAIT_HORIZON && stableFrames==0 &&
+        if (WAIT_HORIZON && (stableFrames==0 || scene==Scene.LOD_RETURN && (motion==480 || motion==960)) &&
                 !dev.voxel.KavoraVoxel.SHADERS.active().horizonReady()) return;
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.
@@ -389,9 +389,10 @@ public final class Capture {
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
-            case HAND_SWAP -> 120;
+            case HAND_SWAP, HAND_WALK -> 120;
             case DAWN_SCAN, DUSK_SCAN -> 240;
             case STARCLOCK -> 120;
+            case LOD_RETURN -> 961;
             case TRANSIT -> 480;
             case STROLL, CROSSING, PAN_METAL -> 120;
             default -> scene.sweep == null ? BURST : 180;
@@ -412,7 +413,7 @@ public final class Capture {
                 breakFrame = -1;
             }
         }
-        if (!sequence || !PROFILE_MOTION) {
+        if ((!sequence || !PROFILE_MOTION) && (scene!=Scene.LOD_RETURN || motion%60==0) && (scene!=Scene.HAND_WALK || motion%6==0)) {
             PENDING.incrementAndGet();
             String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
             if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = file;
@@ -440,7 +441,15 @@ public final class Capture {
             if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
-            if (scene.sweep != null) {
+            if (scene==Scene.HAND_WALK) {
+                if (motion%30==0) LOG.info("Walk sample {} at {}, bob {}",motion,mc.player.position(),
+                        mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.entityRenderState.bob);
+                mc.options.keyUp.setDown(true);
+            } else if (scene==Scene.LOD_RETURN) {
+                // Traverse a whole archive region and return to the same view.
+                double blocks=Math.min(384,Math.min(motion,900-motion));
+                mc.player.snapTo(scene.x + Math.max(0,blocks),scene.y,scene.z,scene.yaw,scene.pitch);
+            } else if (scene.sweep != null) {
                 var move = scene.sweep;
                 mc.player.snapTo(scene.x + move.dx()*t, scene.y + move.dy()*t, scene.z + move.dz()*t,
                         scene.yaw + move.yaw()*t, scene.pitch + move.pitch()*t);
@@ -498,6 +507,11 @@ public final class Capture {
         breakFrame = -1;
         if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
+        if (scene==Scene.HAND_WALK) {
+            mc.options.keyUp.setDown(false);
+            LOG.info("Walk ended at {}, bob {}",mc.player.position(),
+                    mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.entityRenderState.bob);
+        }
         stableFrames = readyTicks = motion = 0;
         built = false;
         preparing = null;

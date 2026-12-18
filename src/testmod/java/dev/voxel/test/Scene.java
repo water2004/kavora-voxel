@@ -89,6 +89,9 @@ enum Scene {
     ACTORS_PAN(-332,74,-464,0,14,18000,new Sweep(0,0,0,92,13)),
     ACTORS_REVERSE(-332,74,-464,180,14,18000),
     ACTORS_CLEAR(-332,74,-464,0,14,18000),
+    HAND_WALK(-398, 104, -454, 180, 17, 3200),
+    HAND_SPYGLASS(-398, 104, -454, 158, 14, 3200),
+    HAND_DISTANT(1000000, 195, -1000000, 158, 14, 3200),
     HAND_EMPTY(-332,74,-464,0,14,18000),
     HAND_TORCH(-332,74,-464,0,14,18000),
     HAND_SOUL(-332,74,-464,0,14,18000),
@@ -104,6 +107,8 @@ enum Scene {
     UNDERWATER(6, 56, -76, -78, -9, 6000),
     NETHER(0, 65, 0, 30, 5, 6000),
     END(52, 87, 22, 111, 6, 6000),
+    LOD_LOOKBACK(-14, 157, -454, 90, 25, 3200),
+    LOD_RETURN(-398, 157, -454, 90, 25, 3200),
     FLIGHT(-418, 96, -478, -56, 17, 3000),
     OCEAN(6, 64, -76, -78, 3, 23500),
 
@@ -412,7 +417,7 @@ enum Scene {
         server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
         server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
-        player.setGameMode(this == TORCH_BREAK || held() ? GameType.CREATIVE : GameType.SPECTATOR);
+        player.setGameMode(this==HAND_WALK ? GameType.SURVIVAL : this == TORCH_BREAK || held() ? GameType.CREATIVE : GameType.SPECTATOR);
         if (this == TORCH_BREAK || held()) {
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
@@ -570,6 +575,18 @@ enum Scene {
 
     // The room remains identical between DARK, TORCH and REMOVED.
     private void setupHands(ServerLevel level, net.minecraft.server.level.ServerPlayer player) {
+        if (this == HAND_SPYGLASS || this == HAND_DISTANT || this == HAND_WALK) {
+            if (this == HAND_WALK) {
+                var at=BlockPos.containing(x,y-1,z);
+                for (int n=0;n<24;n++) {
+                    for (int side=-4;side<=4;side++) set(level,at.offset(side,0,-n),STONE_BRICKS);
+                    if (n%4==0) for (int h=1;h<=4;h++) set(level,at.offset(2,h,-n),STONE_BRICKS);
+                }
+            }
+            set(level, BlockPos.containing(x,y-1,z), STONE_BRICKS);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(net.minecraft.world.item.Items.SPYGLASS));
+            return;
+        }
         lodge(level, false);
         if (this != HAND_EMPTY && this != HAND_BACK && this != HAND_SOUL && this != HAND_PLACED)
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Blocks.TORCH));
