@@ -14,7 +14,19 @@ public final class SceneSpec {
         /** Atlas-space centroid of the original four UVs, before Sodium's inset. */
         QuadMidUV
     }
-    public record Program(String vertex,String fragment,java.util.List<Attribute> attributes) {}
+    /** Static textures and published histories are available at the start of a
+     * frame. A current image also names the pass that makes it ready. */
+    public record Sampler(Integer binding,String after) {}
+    public record Program(String vertex,String fragment,java.util.List<Attribute> attributes,Map<String,Sampler> samplers) {}
+
+    public Map<String,Sampler> samplers(Stage stage) {
+        var p=program(stage);
+        return p==null ? Map.of() : p.samplers;
+    }
+
+    private final transient java.util.Set<Integer> volumes=new java.util.HashSet<>();
+    public boolean volume(int binding) { return volumes.contains(binding); }
+
     public record Rule(String[] select,int value,int group) {}
     public static final class Surfaces {
         public Rule[] blocks={}, materials={}, sprites={};
@@ -93,6 +105,11 @@ public final class SceneSpec {
         var scene=PackSpec.readObject(spec.root,spec.scene,SceneSpec.class,
                 "shadow","attachments","opaque","translucent","actor","hand","surfaces","programs");
         if (scene.surfaces!=null) scene.tags=PackSpec.read(spec.root,scene.surfaces,Surfaces.class);
+        for (var t:spec.data.textures) if (t.size().length==3) scene.volumes.add(t.binding());
+        for (var image:spec.data.images) if (image.size.length==3) {
+            scene.volumes.add(image.sampled>=0?image.sampled:image.binding);
+            if (image.previous>=0) scene.volumes.add(image.previous);
+        }
         scene.tags.validate();
         scene.validateTargets();
         var reader=new ShaderSources(spec,null);
@@ -109,7 +126,13 @@ public final class SceneSpec {
                 };
                 if (!supported) throw new IOException(a+" is not available in "+stage);
             }
-            scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),java.util.List.copyOf(attributes)));
+            var samplers=p.samplers==null ? Map.<String,Sampler>of() : Map.copyOf(p.samplers);
+            for (var name:samplers.keySet()) {
+                if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]*") || name.equals("SceneParameters") || samplers.get(name).binding==null)
+                    throw new IOException("Invalid sampler in "+stage+": "+name);
+            }
+            scene.sources.put(stage,new Program(reader.scene(p.vertex),reader.scene(p.fragment),
+                    java.util.List.copyOf(attributes),samplers));
         }
         for (var stage:java.util.List.of(Stage.opaque,Stage.translucent,Stage.actor,Stage.hand)) {
             var targets=switch(stage) {

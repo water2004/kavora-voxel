@@ -356,6 +356,11 @@ public final class PackSpec {
             var p=steps[i];
             if (!p.name.matches("[a-zA-Z0-9_]+") || !names.add(p.name) || p.kind==null || p.requires==null)
                 throw new IOException("Invalid pass " + p.name);
+            if (p.phase==null || (i>0 && p.phase.compareTo(steps[i-1].phase)<0))
+                throw new IOException("Pass phases must follow scene order at "+p);
+            if (p.phase!=Pass.Phase.composite && (capture==null || p.kind==Pass.Kind.reconstruct ||
+                    p.phase==Pass.Phase.beforeHand && !handLayer()))
+                throw new IOException("Invalid scene boundary for "+p);
             p.index=i;
             p.validate(data);
             if ((p.workspace!=null || p.kind==Pass.Kind.batch) &&
@@ -411,12 +416,14 @@ public final class PackSpec {
         }
         if (data.foreground!=-1 && (!foreground || data.foreground==data.output))
             throw new IOException("Foreground must reference a separate display image");
+        if (capture!=null) SceneAccess.validate(this);
         boolean hdr="TEMPORAL_HDR".equals(exports);
         if (!hdr && !"MOTION_DEPTH".equals(exports) && !"COLOR".equals(exports)) throw new IOException("Unknown export contract");
         if (!"COLOR".equals(exports)) { binding(Input.frameDepth); binding(Input.motion); }
         if (hdr) { binding(Input.hdr); binding(Input.reactive); }
         long boundaries=Arrays.stream(steps).filter(p->p.kind==Pass.Kind.reconstruct).count();
         if (resolved!=(hdr?1:0) || boundaries!=resolved) throw new IOException("Invalid reconstruction boundary");
-        if (!output || steps.length==0) throw new IOException("Missing output or graph");
+        if (!output || steps.length==0 || steps[steps.length-1].phase!=Pass.Phase.composite)
+            throw new IOException("Missing output or final composite phase");
     }
 }

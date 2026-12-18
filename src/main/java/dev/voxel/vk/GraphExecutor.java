@@ -16,6 +16,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.function.Supplier;
+import java.util.function.IntFunction;
+import com.mojang.renderpearl.util.TextureViewAndSampler;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
@@ -85,7 +88,7 @@ public final class GraphExecutor implements AutoCloseable {
                             plan.vars.compile(def.size()),plan.vars.compile(def.clear()))));
             resources.initialize(batch!=null);
             if (worldBytes!=0) initializeWorld(s);
-            profile=GpuProfile.open(device,spec);
+            profile=GpuProfile.open(device,plan);
         } catch (IOException | RuntimeException | Error e) {
             close();
             throw e;
@@ -116,6 +119,12 @@ public final class GraphExecutor implements AutoCloseable {
         kernels=replacement;
         dynamic.textureLimit(kernels.textureLimit());
         fresh=true;
+    }
+
+    public IntFunction<TextureViewAndSampler> beginScene(boolean reset) {
+        if (plan.sceneAccess.empty()) return null;
+        resources.beginScene(reset);
+        return resources::sceneView;
     }
 
     public void mark(PackAdapter.Boundary boundary) {
@@ -267,8 +276,9 @@ public final class GraphExecutor implements AutoCloseable {
 
     public boolean render(ShaderFrame frame,boolean historyValid,float deltaSeconds,
                           RenderTarget target,java.util.Map<Input,ByteBuffer> uniforms,ByteBuffer mobile,
-                          Layers layers) {
+                          Supplier<Layers> layers,Runnable translucent,Runnable hand) {
         if (closed || !supports(target)) {
+            if (translucent!=null) translucent.run();
             uploads.clear();
             return false;
         }
@@ -279,7 +289,7 @@ public final class GraphExecutor implements AutoCloseable {
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
             boolean reconstruct=frame.temporal()==ShaderFrame.Temporal.LOADER;
-            fresh |= resources.resize(cmd,stack,reconstruct);
+            fresh |= resources.resize(cmd,reconstruct);
             boolean matrix=prepareBatch(cmd,stack);
             plan.prepare(fresh,distantDirty,matrix);
             geometry.prepare();
@@ -291,7 +301,7 @@ public final class GraphExecutor implements AutoCloseable {
                 rayScene.collect();
             }
             int bytes=copyWorld(cmd,stack)+resources.buffers.prepare(cmd,stack);
-            var sets=bindings(stack,inputs,target,layers,uniforms);
+            var sets=bindings(stack,inputs,target,layers.get(),uniforms);
             kernels.textures(encoder,dynamic.textures(),target.getColorTextureView(),resources.sampler("nearest"));
             if (spec.reads(Input.lights)) {
                 bytes+=mobile.remaining();
@@ -303,11 +313,24 @@ public final class GraphExecutor implements AutoCloseable {
             // sets yet, so order consecutive producers with RenderPearl's sync2
             // dependency. A skipped operation contributes no new writes.
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
-            if (profile!=null) profile.mark(cmd,2);
+            int mark=2;
+            if (profile!=null) profile.mark(cmd,mark);
             Space active=null;
             for(var op:plan.operations) {
                 var pass=op.pass;
-                if (pass.index>0 && profile!=null) profile.mark(cmd,2+pass.index);
+                // The scene and the graph share one submission timeline and history.
+                // Rebind the newly captured layers after each draw boundary.
+                for (var stage:op.draws) {
+                    if (profile!=null) profile.mark(cmd,++mark);
+                    var draw=switch(stage) {
+                        case translucent -> translucent;
+                        case hand -> hand;
+                        default -> throw new AssertionError(stage);
+                    };
+                    if (draw!=null) cmd=draw(cmd,stack,draw);
+                }
+                if (op.draws.length!=0) scene.bind(stack,sets,inputs,target,layers.get(),worldBuffer);
+                if (pass.index>0 && profile!=null) profile.mark(cmd,++mark);
                 cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
                 boolean available=capabilities.allows(pass.requires,matrix);
                 boolean scheduled=op.scheduled(available);
@@ -340,10 +363,10 @@ public final class GraphExecutor implements AutoCloseable {
                 VulkanCommandEncoder.memoryBarrier(cmd,stack);
                 op.completed();
             }
-            if (profile!=null) profile.mark(cmd,plan.operations.length+2);
+            if (profile!=null) profile.mark(cmd,++mark);
             frame.finish(cmd,stack,resources.output(),resources.foreground());
             if (profile!=null) {
-                profile.mark(cmd,plan.operations.length+3);
+                profile.mark(cmd,++mark);
                 long total=allocatedBytes+resources.bytes()+frame.allocatedBytes()+(rayScene==null?0:rayScene.bytes());
                 for(var space:spaces.values()) total+=space.workspace.allocatedBytes;
                 profile.record(target.width,target.height,bytes,total);
@@ -355,6 +378,15 @@ public final class GraphExecutor implements AutoCloseable {
             geometry.publish();
             return true;
         }
+    }
+
+    private VkCommandBuffer draw(VkCommandBuffer cmd,MemoryStack stack,Runnable sceneDraw) {
+        check(vkEndCommandBuffer(cmd),"graph before scene draw");
+        encoder.execute(cmd);
+        sceneDraw.run();
+        var next=encoder.allocateAndBeginTransientCommandBuffer();
+        VulkanCommandEncoder.memoryBarrier(next,stack);
+        return next;
     }
 
     private VkWriteDescriptorSet.Buffer bindings(MemoryStack s,ShaderFrame.Inputs inputs,RenderTarget target,

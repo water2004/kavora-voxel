@@ -108,15 +108,17 @@ abstract class LevelRendererMixin {
         var scene = SceneCapture.INSTANCE;
         if (scene.active()) {
             pass.close();
-            scene.terrain.draw(gameRenderer.mainRenderTarget(), group,
-                    mrt -> original.call(chunks, group, mrt, sampler, atlas, wireframe));
+            Runnable draw=() -> scene.terrain.draw(gameRenderer.mainRenderTarget(),group,
+                    mrt -> original.call(chunks,group,mrt,sampler,atlas,wireframe));
+            if (late) SHADERS.shade(gameRenderer,draw);
+            else draw.run();
         } else {
             // A pack can own late world draws without requesting any material capture.
             original.call(chunks, group, pass, sampler, atlas, wireframe);
             if (!late) return;
             pass.close();
+            SHADERS.shade(gameRenderer,null);
         }
-        if (late) SHADERS.shade(gameRenderer);
         current.set(voxel$resume(late ? "Late features" : "Solid features", gameRenderer.mainRenderTarget(), false));
     }
 

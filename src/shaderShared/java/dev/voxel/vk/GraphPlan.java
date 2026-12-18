@@ -2,6 +2,9 @@ package dev.voxel.vk;
 
 import java.nio.ByteBuffer;
 import java.util.Map;
+import java.util.List;
+import java.util.ArrayList;
+import dev.voxel.vk.SceneSpec.Stage;
 import dev.voxel.vk.Expressions.Value;
 
 /** A pack instance. Persistent state, cached work and dimensions belong to this
@@ -11,9 +14,13 @@ public final class GraphPlan {
     public final Expressions vars = new Expressions();
     public final Value sun, trace, wetness;
     final Operation[] operations;
+    final List<String> timeline;
+    private final java.util.EnumSet<Stage> interleaved=java.util.EnumSet.noneOf(Stage.class);
+    public boolean interleaves(Stage stage) { return interleaved.contains(stage); }
     final Value enableBatch,primitiveCount;
     final Map<Integer,Value> bufferSizes=new java.util.LinkedHashMap<>();
     final Target[] targets;
+    final SceneAccess sceneAccess;
     private final Assignment[] reset, frame, dispatch;
     private final Value[] sceneParameters,parameters;
     private int epoch;
@@ -42,6 +49,9 @@ public final class GraphPlan {
         p.queries.keySet().forEach(vars::declare);
         p.device.keySet().forEach(vars::declare);
         sceneParameters=vars.compile(p.sceneParameters);
+        sceneAccess=new SceneAccess(spec);
+        // Histories visible during solid draws must be sized before any capture exists.
+        for (var image:spec.data.images) if (sceneAccess.history(image)) vars.compile(image.size);
         for (var name:("continuous weatherColumns captured surface lab mobile exports fresh distantDirty regionChanges regionMoved voxelEpoch worldGeneration " +
                 "actorDraws actorVertices actorTriangles handDraws handVertices handTriangles "+
                 "stateCount geometryWords changedSections meshGeneration meshChanges meshQuads surfaceInstances terrainSlots terrainEpoch matrix rays").split(" "))
@@ -60,7 +70,22 @@ public final class GraphPlan {
         for (var b:spec.data.buffers) if (b.file()==null)
             bufferSizes.put(spec.slot(b.binding()),vars.compile(b.bytes()));
         primitiveCount=spec.primitives==null ? null : vars.compile(spec.primitives.count());
-        operations=java.util.Arrays.stream(spec.steps).map(Operation::new).toArray(Operation[]::new);
+        // Insert scene draws once, at compile time. Profiling and recording use
+        // the same order. A graph with no early passes keeps the original draws.
+        var order=new ArrayList<String>();
+        operations=new Operation[spec.steps.length];
+        var last=spec.steps[0].phase;
+        for (var pass:spec.steps) {
+            var draws=new ArrayList<Stage>();
+            if (last==Pass.Phase.beforeTranslucent && pass.phase!=last) draws.add(Stage.translucent);
+            if (last!=Pass.Phase.composite && pass.phase==Pass.Phase.composite && spec.handLayer()) draws.add(Stage.hand);
+            interleaved.addAll(draws);
+            for (var stage:draws) order.add("scene."+stage);
+            operations[pass.index]=new Operation(pass,draws.toArray(Stage[]::new));
+            order.add(pass.name);
+            last=pass.phase;
+        }
+        timeline=List.copyOf(order);
         targets=java.util.Arrays.stream(spec.data.images).map(Target::new).toArray(Target[]::new);
         apply(reset);
     }
@@ -116,6 +141,7 @@ public final class GraphPlan {
 
     final class Operation {
         final Pass pass;
+        final Stage[] draws;
         final Value when, checkpoint;
         final Value[] work,keys,constants,viewport;
         private final int[] counts = {1,1,1};
@@ -123,8 +149,9 @@ public final class GraphPlan {
         private final Assignment[] store;
         private boolean valid;
         boolean executed;
-        Operation(Pass pass) {
+        Operation(Pass pass,Stage[] draws) {
             this.pass=pass;
+            this.draws=draws;
             when=vars.compile(pass.when);
             checkpoint=vars.compile(pass.checkpoint);
             work=vars.compile(pass.work);
@@ -186,6 +213,7 @@ public final class GraphPlan {
             }
             out.flip();
         }
+        void invalidate() { valid=false; }
         void completed() { valid=executed=true; apply(store); }
     }
 }

@@ -39,7 +39,7 @@ final class GpuProfile extends VulkanQueryPool {
     private int pending;
     int distantBytes;
 
-    static GpuProfile open(VulkanDevice device, PackSpec spec) {
+    static GpuProfile open(VulkanDevice device, GraphPlan plan) {
         if (!Boolean.getBoolean("voxel.profile")) return null;
         try (MemoryStack s = MemoryStack.stackPush()) {
             var physical = device.vkDevice().getPhysicalDevice();
@@ -57,7 +57,7 @@ final class GpuProfile extends VulkanQueryPool {
             }
             boolean budget = hasMemoryBudget(physical);
             var out = new PrintWriter(Files.newBufferedWriter(Path.of("voxel-gpu.csv")));
-            return new GpuProfile(device,out,bits,localMask,budget,spec,Boolean.getBoolean("voxel.profile.summary"));
+            return new GpuProfile(device,out,bits,localMask,budget,plan,Boolean.getBoolean("voxel.profile.summary"));
         } catch (IOException | RuntimeException e) {
             LoggerFactory.getLogger(GpuProfile.class).warn("GPU profile disabled", e);
             return null;
@@ -80,10 +80,10 @@ final class GpuProfile extends VulkanQueryPool {
     }
 
     private GpuProfile(VulkanDevice device, PrintWriter out, int bits, int localMask, boolean budget,
-                       PackSpec spec, boolean summary) {
-        super(device, SLOT_COUNT * ((summary?1:spec.steps.length)+9));
+                       GraphPlan plan, boolean summary) {
+        super(device, SLOT_COUNT * ((summary?1:plan.timeline.size())+9));
         this.summary=summary;
-        passCount=spec.steps.length;
+        passCount=plan.timeline.size();
         marks=(summary?1:passCount)+9;
         this.device = device;
         csv = out;
@@ -93,7 +93,7 @@ final class GpuProfile extends VulkanQueryPool {
         periodMs = device.getDeviceInfo().timestampPeriod() * 1e-6;
         csv.print("frame,unix_ms,scene,width,height,cpu_interval_ms,cpu_record_ms,gpu_frame_ms,before_ms,upload_ms,");
         if (summary) csv.print("graph_ms,");
-        else for (Pass pass : spec.steps) csv.print(pass.name + "_ms,");
+        else for (String stage:plan.timeline) csv.print(stage+"_ms,");
         csv.println("copy_ms,late_world_ms,frame_generation_ms,hud_ms,defer_present_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
             + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
             + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");

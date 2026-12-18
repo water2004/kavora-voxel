@@ -2,6 +2,7 @@ package dev.voxel.shader.pack;
 
 import dev.voxel.Daylight;
 import dev.voxel.terrain.SceneCapture;
+import dev.voxel.terrain.SceneShaders;
 import dev.voxel.terrain.MeshCapture.Field;
 import dev.voxel.vk.SceneSpec;
 import dev.voxel.terrain.DynamicScene;
@@ -177,7 +178,7 @@ public final class PackRenderer implements PackAdapter {
 
     @Override public void beginFrame(boolean enabled) {
         if (spec==null) return;
-        if (!started && capture) dev.voxel.terrain.SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
+        if (!started && capture) SceneShaders.install(spec.capture,plan.sceneParameterBytes()!=0);
         started=true;
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
@@ -233,7 +234,7 @@ public final class PackRenderer implements PackAdapter {
     }
 
     @Override public void endFrame() {
-        dev.voxel.terrain.SceneShaders.endFrame();
+        SceneShaders.endFrame();
         dynamic.endFrame();
         if (compute != null) compute.endFrame();
     }
@@ -281,6 +282,7 @@ public final class PackRenderer implements PackAdapter {
         if (capture) {
             scene.begin(level,camera.pos,skybox!=Skybox.NONE,sunAngle,spec.forwardLayer());
             uniforms.scene(plan);
+            SceneShaders.sampleFrom(compute.beginScene(!history || output.resetHistory()));
         }
         else if (spec.reads(Input.lights)) scene.held.begin(level);
         dynamic.beginFrame(renderer);
@@ -327,9 +329,12 @@ public final class PackRenderer implements PackAdapter {
         return Math.abs(Math.IEEEremainder(angle - prevSun, 2 * Math.PI));
     }
 
-    @Override public boolean shade(GameRenderer renderer, ShaderFrame output) {
+    @Override public boolean shade(GameRenderer renderer,ShaderFrame output,Runnable translucent) {
+        if (translucent!=null && !plan.interleaves(SceneSpec.Stage.translucent)) {
+            translucent.run();
+            translucent=null;
+        }
         dynamic.finish(plan);
-        if(capture) scene.end();
         var world = scene.localWorld();
         var terrain = scene.terrain;
         var held = scene.held;
@@ -415,8 +420,16 @@ public final class PackRenderer implements PackAdapter {
         uniforms.update(plan);
         var hands=ActorPass.INSTANCE.hands;
         if (capture) hands.prepare(mobile==null?null:held.viewLighting());
-        if (spec.handLayer()) dynamic.renderHands(output.displaySize().width(),output.displaySize().height());
-        history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene.layers());
+        Runnable hand=spec.handLayer()?() -> dynamic.renderHands(output.displaySize().width(),output.displaySize().height()):null;
+        if (hand!=null && !plan.interleaves(SceneSpec.Stage.hand)) {
+            hand.run();
+            hand=null;
+        }
+        try {
+            history=compute.render(output,valid,elapsed,target,uniforms.blocks,mobile,scene::layers,translucent,hand);
+        } finally {
+            if (capture) scene.end();
+        }
         if (history && spec.handLayer()) hands.composed();
         if (!history) scene.observe(null);
         previous.set(current);
@@ -456,7 +469,7 @@ public final class PackRenderer implements PackAdapter {
         if (compute != null) compute.close();
         dynamic.close();
         scene.close();
-        if (capture) dev.voxel.terrain.SceneShaders.retire();
+        if (capture) SceneShaders.retire();
         compute = null;
         history = false;
         if (level != null) ((VoxelWorld.Tracked)level).voxel$watch(null);

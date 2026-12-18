@@ -18,6 +18,7 @@ import org.lwjgl.vulkan.*;
 
 import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
+import static org.lwjgl.util.spvc.Spv.SpvDecorationNonWritable;
 import static org.lwjgl.util.spvc.Spv.SpvDecorationDescriptorSet;
 import static org.lwjgl.util.spvc.Spvc.*;
 import static org.lwjgl.vulkan.KHRPushDescriptor.*;
@@ -30,7 +31,7 @@ import static org.lwjgl.vulkan.VK12.*;
  * descriptor set even when the complete frame has many more resources.
  */
 final class GraphPipelines {
-    private record Binding(int index, int type,int stages) {}
+    private record Binding(int index,int type,int stages,boolean writable) {}
 
     private final VkDevice device;
     private final long[] sets, layouts, pipelines;
@@ -129,11 +130,12 @@ final class GraphPipelines {
         var code=MemoryUtil.memAlloc(data.length).put(data).flip();
         try (var s=MemoryStack.stackPush()) {
             for(var b:reflect(s,code,pass.index,stage)) {
+                SceneAccess.checkRead(spec,pass,b.index);
                 if (commands[pass.index].conflicts(b.index))
                     throw new IllegalArgumentException(pass+" accesses an active attachment at "+b.index);
                 used.merge(b.index,b,(a,next)->{
                     if (a.type!=next.type) throw new IllegalArgumentException(pass+" conflicting binding "+a.index);
-                    return new Binding(a.index,a.type,a.stages|next.stages);
+                    return new Binding(a.index,a.type,a.stages|next.stages,a.writable || next.writable);
                 });
             }
             var result=s.mallocLong(1);
@@ -164,6 +166,7 @@ final class GraphPipelines {
                 stages.get(n).sType$Default().stage(flag).module(modules[n]).pName(entry);
                 stageMasks[i]|=flag;
             }
+            SceneAccess.checkWrites(spec,pass,binding -> used.containsKey(binding) && used.get(binding).writable);
             resources[i]=used.values().toArray(Binding[]::new);
             boolean push = resources[i].length <= maxPush;
             if (!push) {
@@ -222,7 +225,8 @@ final class GraphPipelines {
                 for (var item : SpvcReflectedResource.create(ptr.get(0), (int)count.get(0))) {
                     int set=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationDescriptorSet);
                     int binding=spvc_compiler_get_decoration(compiler,item.id(),SpvDecorationBinding);
-                    if (set==0) out.add(new Binding(binding,vkType,stage));
+                    if (set==0) out.add(new Binding(binding,vkType,stage,type==SPVC_RESOURCE_TYPE_STORAGE_IMAGE &&
+                            !spvc_compiler_has_decoration(compiler,item.id(),SpvDecorationNonWritable)));
                     else if (set==1 && binding==0 && textureLimit()>0 && vkType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         indexed[pass]=usesTextures=true;
                     else throw new IllegalArgumentException("Unexpected descriptor set "+set+" binding "+binding);

@@ -51,8 +51,9 @@ public interface PackAdapter extends AutoCloseable {
     default void beginFrame(boolean enabled) {}
     void beginWorld(GameRenderer renderer, ShaderFrame frame);
     void skipWorld();
-    /** True only if this render actually produced the scene. */
-    boolean shade(GameRenderer renderer, ShaderFrame frame);
+    /** A pack may insert a graph prefix before the last terrain draw. The
+     * draw remains inside Minecraft's original call chain and runs once. */
+    boolean shade(GameRenderer renderer, ShaderFrame frame, Runnable translucent);
     default void endFrame() {}
     @Override void close();
 

@@ -1,6 +1,7 @@
 package dev.voxel.vk;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.util.TextureViewAndSampler;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.backend.vulkan.*;
@@ -24,7 +25,11 @@ final class PackResources implements AutoCloseable {
         final StorageImage[] frames;
         int current;
 
-        Target(GraphPlan.Target plan) {
+        final boolean history,currentSampler;
+
+        Target(GraphPlan.Target plan,SceneAccess access) {
+            history=access.history(plan.image);
+            currentSampler=access.current(plan.image);
             this.plan=plan;
             frames=new StorageImage[plan.publisher==null?1:2];
         }
@@ -32,6 +37,8 @@ final class PackResources implements AutoCloseable {
     final GraphBuffers buffers;
     private final ArrayList<Texture> textures=new ArrayList<>();
     private final ArrayList<Target> targets=new ArrayList<>();
+    private final ArrayList<Target> sceneHistory=new ArrayList<>();
+    private final Map<Integer,TextureViewAndSampler> sceneViews=new HashMap<>();
     private final Map<String,VulkanGpuSampler> samplers=new HashMap<>();
     private final GraphPlan plan;
     private final PackSpec spec;
@@ -45,7 +52,11 @@ final class PackResources implements AutoCloseable {
         buffers=new GraphBuffers(plan,profile,encoder,streams);
         this.plan=plan;
         spec=plan.spec;
-        for (var t:plan.targets) targets.add(new Target(t));
+        for (var planTarget:plan.targets) {
+            var target=new Target(planTarget,plan.sceneAccess);
+            targets.add(target);
+            if (target.history) sceneHistory.add(target);
+        }
         this.profile=profile;
         device=profile.backend;
         this.encoder=encoder;
@@ -63,6 +74,10 @@ final class PackResources implements AutoCloseable {
     }
 
     long sampler(String name) {
+        return filter(name).vkSampler();
+    }
+
+    private VulkanGpuSampler filter(String name) {
         return samplers.computeIfAbsent(name, key -> {
             var clamp=AddressMode.CLAMP_TO_EDGE;
             var repeat=AddressMode.REPEAT;
@@ -76,7 +91,7 @@ final class PackResources implements AutoCloseable {
                 case "longitude" -> new VulkanGpuSampler(device,repeat,clamp,linear,linear,1,OptionalDouble.empty());
                 default -> throw new IllegalArgumentException("Unknown sampler " + key);
             };
-        }).vkSampler();
+        });
     }
 
     Target target(int id) {
@@ -142,10 +157,11 @@ final class PackResources implements AutoCloseable {
         var format=PackSpec.Format.valueOf(t.format());
         if (format.depth) throw new IOException("Expected color texture data in "+t.file());
         int stride=format.bytes;
-        if (w<1 || h<1 || d<1 || (d>1 && layers>1) || levels>32-Integer.numberOfLeadingZeros(Math.max(w,Math.max(h,d))))
+        if (w<1 || h<1 || d<1 || (dims.length==3 && layers>1) || levels>32-Integer.numberOfLeadingZeros(Math.max(w,Math.max(h,d))))
             throw new IOException("Invalid dimensions " + t.file());
         long filter=sampler(t.sampler());
-        var image=StorageImage.sampled(device,w,h,d,layers,levels,format(format));
+        var image=StorageImage.sampled(device,w,h,d,layers,levels,format(format),plan.sceneAccess.asset(t.binding()),dims.length==3);
+        if (image.shared()!=null) expose(t.binding(),image,t.sampler());
         textures.add(new Texture(spec.slot(t.binding()),image,filter));
         bytes+=image.allocatedBytes();
         image.initialize(cmd,s,false);
@@ -166,23 +182,65 @@ final class PackResources implements AutoCloseable {
         } finally { MemoryUtil.memFree(data); }
     }
 
-    boolean resize(VkCommandBuffer cmd,MemoryStack s,boolean reconstruct) {
+    private void expose(int binding,StorageImage image,String sampler) {
+        var existing=sceneViews.get(binding);
+        if (existing==null || existing.view()!=image.shared())
+            sceneViews.put(binding,new TextureViewAndSampler(image.shared(),filter(sampler)));
+    }
+
+    TextureViewAndSampler sceneView(int binding) {
+        var view=sceneViews.get(binding);
+        if (view==null || view.view().isClosed()) throw new IllegalStateException("Unavailable scene sampler "+binding);
+        return view;
+    }
+
+    private void allocate(VkCommandBuffer cmd,Target t) {
+        var size=t.plan;
+        var def=size.image;
+        release(t);
+        if (size.w==0) return;
+        boolean visible=t.history || t.currentSampler;
+        boolean copyOut=def.binding==spec.data.output || def.binding==spec.data.foreground;
+        for (int i=0;i<t.frames.length;i++) {
+            t.frames[i]=track(StorageImage.target(device,size.w,size.h,size.d,def,copyOut,visible));
+            try (var init=MemoryStack.stackPush()) {
+                t.frames[i].initialize(cmd,init,visible || t.frames.length==2,
+                        def.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT);
+            }
+        }
+    }
+
+    // Published histories are already readable by the first solid draw. At
+    // resize or world replacement allocate cleared pairs before borrowing them.
+    void beginScene(boolean reset) {
+        VkCommandBuffer cmd=null;
+        for (var t:sceneHistory) {
+            var def=t.plan.image;
+            if (t.plan.update(false) || reset) {
+                if (cmd==null) cmd=encoder.allocateAndBeginTransientCommandBuffer();
+                allocate(cmd,t);
+                t.plan.publisher.invalidate();
+            }
+            expose(def.previous,t.frames[t.current^1],def.sampler);
+        }
+        if (cmd!=null) {
+            try (var stack=MemoryStack.stackPush()) { VulkanCommandEncoder.memoryBarrier(cmd,stack); }
+            check(vkEndCommandBuffer(cmd),"initialize scene history");
+            encoder.execute(cmd);
+        }
+    }
+
+    boolean resize(VkCommandBuffer cmd,boolean reconstruct) {
         boolean reset=output==null;
         for (var t:targets) {
             var size=t.plan;
             var def=size.image;
-            if (size.update(reconstruct)) {
+            if (!t.history && size.update(reconstruct)) {
                 if (size.publisher==null) reset=true;
-                release(t);
-                if (size.w!=0) for (int i=0;i<t.frames.length;i++) {
-                    boolean copyOut=def.binding==spec.data.output || def.binding==spec.data.foreground;
-                    t.frames[i]=track(StorageImage.target(device,size.w,size.h,size.d,def,copyOut));
-                    try (var init=MemoryStack.stackPush()) {
-                        t.frames[i].initialize(cmd,init,t.frames.length==2,
-                                def.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT);
-                    }
-                }
+                allocate(cmd,t);
             }
+            if (size.w!=0 && t.currentSampler)
+                expose(def.sampled>=0?def.sampled:def.binding,t.frames[t.current],def.sampler);
             if (def.binding==spec.data.output || def.binding==spec.data.foreground) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
                         !(def.format==PackSpec.Format.r32ui || def.format==PackSpec.Format.rgba8))
@@ -228,7 +286,10 @@ final class PackResources implements AutoCloseable {
     private void retire(StorageImage image) {
         if (image==null) return;
         bytes-=image.allocatedBytes();
-        encoder.queueForDestroy(() -> image.destroy(device));
+        if (image.shared()!=null) {
+            image.shared().close();
+            image.shared().texture().close();
+        } else encoder.queueForDestroy(() -> image.destroy(device));
     }
 
     private void release(Target target) {
@@ -240,7 +301,8 @@ final class PackResources implements AutoCloseable {
     @Override public void close() {
         for (var t:targets) release(t);
         buffers.close();
-        for(var t:textures) encoder.queueForDestroy(()->t.image.destroy(device));
+        for(var t:textures) retire(t.image);
+        sceneViews.clear();
         samplers.values().forEach(VulkanGpuSampler::close);
     }
 }

@@ -51,7 +51,7 @@ public final class Terrain implements AutoCloseable {
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER).build());
         if (blended) builder.withShaderDefine("TRANSPARENT");
         else if (cutout) builder.withShaderDefine("CUTOUT");
-        return SceneShaders.build(builder);
+        return SceneShaders.build(builder,blended?Stage.translucent:Stage.opaque);
     }
 
     public boolean captured() { return captured; }
@@ -82,7 +82,7 @@ public final class Terrain implements AutoCloseable {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             drawing = SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
             withLab = drawing && targets.lab && materials.index!=null;
-            if (drawing) SceneShaders.bind(pass);
+            if (drawing) SceneShaders.bind(pass,solid?Stage.opaque:Stage.translucent);
             if (withLab) pass.setUniform("u_LabIndex",materials.index,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             render.accept(pass);

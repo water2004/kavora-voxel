@@ -137,15 +137,18 @@ public final class ShaderLoader<P extends PackAdapter> implements AutoCloseable 
         return frames == null ? current : frames.persistentTarget(current);
     }
 
-    public void shade(GameRenderer renderer) {
-        if (state!=State.RENDERING) return;
-        state = pack.shade(renderer,frames) ? State.COMPOSED : State.IDLE;
+    public void shade(GameRenderer renderer,Runnable translucent) {
+        if (state!=State.RENDERING) {
+            if (translucent!=null) translucent.run();
+            return;
+        }
+        state = pack.shade(renderer,frames,translucent) ? State.COMPOSED : State.IDLE;
     }
 
     // Some packs finish at the translucent boundary. Late world geometry
     // still belongs in the scene sent to the interpolator.
     public void endWorld(GameRenderer renderer) {
-        shade(renderer);
+        shade(renderer,null);
         if (frames == null) return;
         pack.mark(Boundary.BEFORE_INTERPOLATION);
         var client = Minecraft.getInstance();
