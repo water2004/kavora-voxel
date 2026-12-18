@@ -1,0 +1,20 @@
+{
+  "imports": {
+    "scene": {"binding":0, "source":"view.color"},
+    "depth": {"binding":1, "source":"view.depth"},
+    "skyLight": {"binding":2, "source":"attachment.skyLight", "missing":"zero", "valid":"hasLight"},
+    "camera": {"binding":3, "source":"frame.camera"},
+    "controls": {"binding":6, "source":"pack.parameters"},
+    "hdr": {"binding":7, "source":"present.hdr"},
+    "velocity": {"binding":8, "source":"present.motion"},
+    "frameDepth": {"binding":9, "source":"present.depth"},
+    "reactive": {"binding":10, "source":"present.reactive"}
+  },
+  "images": [
+    {"binding":4, "format":"rgba16f", "usage":["storage","sampled"], "sampled":5},
+    {"binding":11, "format":"rgba16f", "usage":["storage","sampled"], "sampled":12,
+     "previous":13, "samplePrevious":true, "publish":"resolve", "valid":"historyReady"},
+    {"binding":14, "format":"rgba8", "usage":["storage"], "size":["outW","outH"]}
+  ],
+  "presentation": {"color":14, "resolve":{"pass":"resolve","target":11}}
+}

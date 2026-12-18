@@ -1,0 +1,5 @@
+{
+  "options": [
+    {"key":"strength", "initial":65, "min":0, "max":100, "step":5, "unit":"PCT"}
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "kv.option.strength": "晨光强度",
+  "kv.option.strength.tip": "只调整世界中有深度的像素。设为零可以比对原画面。"
+}

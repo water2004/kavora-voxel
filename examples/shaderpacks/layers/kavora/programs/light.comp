@@ -1,0 +1,11 @@
+layout(push_constant) uniform Push { int hasLight; };
+layout(binding=KV_BIND_SKY_LIGHT) uniform sampler2D skyLight;
+layout(binding=4,rgba16f) uniform writeonly image2D base;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,viewSize))) return;
+    float sky=hasLight!=0 ? texelFetch(skyLight,p,0).r : 0.;
+    vec3 tint=mix(vec3(.54,.72,.95),vec3(.82,.96,1.),sky);
+    imageStore(base,p,vec4(texelFetch(sceneColor,p,0).rgb*tint,1.));
+}

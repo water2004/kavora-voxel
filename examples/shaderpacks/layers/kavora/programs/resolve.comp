@@ -1,0 +1,17 @@
+layout(binding=11,rgba16f) uniform writeonly image2D currentHDR;
+layout(binding=13) uniform sampler2D previousHDR;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,viewSize))) return;
+    vec3 rgb=linearScene(p);
+    float z=texelFetch(sceneDepth,p,0).r;
+    bool valid;
+    vec2 velocity=velocityAt(p,z,valid);
+    // A small static-image filter, not a production TAA. Reject moving pixels.
+    if (valid && policy.x>0. && length(velocity)<.05) {
+        vec4 old=texelFetch(previousHDR,p,0);
+        if (abs(old.a-z)<.00001) rgb=mix(rgb,clamp(old.rgb,rgb-.02,rgb+.02),.3);
+    }
+    imageStore(currentHDR,p,vec4(rgb,z));
+}
