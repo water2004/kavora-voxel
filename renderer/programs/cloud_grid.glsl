@@ -35,6 +35,10 @@ vec3 cloudUVW(int level,vec2 xz,float k) {
     return vec3(xz,clamp(k,.5,127.5)+float(level*128))/vec3(256.,256.,512.);
 }
 
+bool cloudRefresh(int level) {
+    return cloudRelight!=0 || (frameNumber&3)==level;
+}
+
 bool cloudDirty(int level) {
     return any(notEqual(cloudWindow[level].zw,ivec2(0)));
 }

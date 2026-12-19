@@ -11,8 +11,6 @@ vec2 opticalDepth(int level,vec2 p,float k) {
     return vec2(48.,192.)*depth*depth;
 }
 
-layout(binding=168) uniform sampler3D insideTex;
-
 // Schneider, Nubis Cubed (2023), notes p. 125 and VoxelCloudSampler.cg.
 // RG store curled wisps, BA billows. All channels encode erosion.
 float detailDensity(vec4 v,vec3 p,float t,float width) {
@@ -40,22 +38,6 @@ float detailDensity(vec4 v,vec3 p,float t,float width) {
     float density=pow(fine*scale,mix(.3,.6,max(.00001,scale)));
     if (t<150.) density=pow(density,mix(.5,1.,range))*mix(.666,1.,range);
     return density*mix(.25,1.,saturate((t-10.)/110.));
-}
-
-float insetAt(int level,vec2 p,float k) {
-    return textureLod(insideTex,cloudUVW(level,cloudGridXZ(level,p),k),0.).r;
-}
-
-// The negative half of a narrow-band field, normalized to [-128,0] m.
-// Distances are measured in each stamp, not recomputed for their union.
-float glowDepth(vec3 p) {
-    float k=heightCell(p.y);
-    float r=length(p.xz);
-    int level=cloudLevel(r);
-    float a=insetAt(level,p.xz,k);
-    float blend=smoothstep(CLOUD_JOIN[level],CLOUD_END[level],r);
-    if (level<3 && blend>0.) a=mix(a,insetAt(level+1,p.xz,k),blend);
-    return a;
 }
 
 vec2 columnAt(vec3 p) {
@@ -97,7 +79,7 @@ float sunDensity(vec3 q,float t,float width) {
 }
 
 vec3 sourceFunction(Incident light,vec3 p,float rho,
-                    float profile,float t,float width,bool reflection) {
+                    float profile,float inward,float t,float width,bool reflection) {
     if (cloudProbe==1 || cloudProbe==2) return vec3(1.);
     vec2 column=columnAt(p);
     float tau=column.x;
@@ -116,7 +98,6 @@ vec3 sourceFunction(Incident light,vec3 p,float rho,
 
     // Page 142. Scattering is progressively more probable inside
     // the profile. Deep, sunward paths attenuate as slowly as exp(-.05 t).
-    float inward=light.alignment>0. ? glowDepth(p) : 0.;
     float decay=mix(.25,.05,light.alignment*inward);
     float multi=profile*exp(-decay*tau);
     power+=beam*((1.76+.46*light.alignment*light.alignment)*multi);
@@ -183,7 +164,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
         float rho=cloudProbe==1 ? mass.r : reflection ? mass.g : detailDensity(mass,p,at,ds);
         if (rho<.0005) continue;
         float absorbed=tr*(1.-exp(-CLOUD_EXTINCTION*ds*rho));
-        vec3 source=sourceFunction(light,p,rho,mass.g,at,ds,reflection);
+        vec3 source=sourceFunction(light,p,rho,mass.g,mass.a,at,ds,reflection);
         energy+=absorbed*source;
         moment+=absorbed*at;
         tr-=absorbed;

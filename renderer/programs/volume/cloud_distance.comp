@@ -11,7 +11,7 @@ const int CAP=10;
 #ifdef VERTICAL
 void main() {
     ivec3 id=ivec3(gl_GlobalInvocationID);
-    if (!cloudDirty(id.z)) return;
+    if (!cloudDirty(id.z) && !cloudRefresh(id.z)) return;
     int base=id.z*32;
     uint column=0u;
     for (int k=0;k<32;k++)
@@ -35,7 +35,7 @@ float neighbour(ivec3 id,int i) {
 }
 void main() {
     ivec3 id=ivec3(gl_GlobalInvocationID);
-    if (!cloudDirty(id.z>>5)) return;
+    if (!cloudDirty(id.z>>5) && !cloudRefresh(id.z>>5)) return;
     float d=neighbour(id,0);
     for (int i=1;i<CAP;i++) {
         float offset=float(i)/255.;

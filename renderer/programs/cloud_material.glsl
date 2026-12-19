@@ -1,21 +1,9 @@
 #include "cloud_grid.glsl"
-layout(binding=146) uniform sampler3D structureTex;
-layout(binding=148) uniform sampler3D climateTex;
+layout(binding=170) uniform sampler3D materialTex;
 layout(binding=152) uniform sampler3D clearanceTex;
 
 vec4 fetchMaterial(int level,vec2 p,float k) {
-    vec2 grid=cloudGridXZ(level,p);
-    vec4 mass=textureLod(structureTex,cloudUVW(level,grid,k),0.);
-    if (mass.r<.001) return vec4(0.);
-    vec2 climate=textureLod(climateTex,vec3(grid/256.,(float(level)+.5)/4.),0.).rg;
-    vec3 parcel=mass.gba/mass.r;
-    // Saturated parcels form first at the base of the updraft. As a
-    // frontal band moves by, higher thresholds let the crown grow or decay.
-    float vertical=smoothstep(15.,78.,k);
-    float humidity=mix(climate.r,climate.g,.19+.54*vertical);
-    float maturity=smoothstep(-.17,.075,humidity-parcel.z);
-    float profile=mass.r*maturity;
-    return vec4(profile,parcel.x*profile,parcel.y*profile,maturity);
+    return textureLod(materialTex,cloudUVW(level,cloudGridXZ(level,p),k),0.);
 }
 
 vec4 materialAt(int level,vec2 p,float k,float r) {
