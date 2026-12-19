@@ -99,7 +99,7 @@
     {"binding": 83, "file": "sky/stars.rgba8", "format": "rgba8", "size": [162, 972], "levels": 1, "sampler": "nearest"},
     {"binding": 90, "file": "textures/cirrus.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 11, "sampler": "periodic", "layers": 2},
     {"binding": 91, "file": "textures/billows.rgba8", "format": "rgba8", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
-    {"binding": 144, "file": "textures/thermals.rgba8", "format": "rgba8", "size": [256, 256, 128], "levels": 4, "sampler": "periodic"},
+    {"binding": 144, "file": "textures/thermals.rgba8", "format": "rgba8", "size": [384, 256, 192], "levels": 4, "sampler": "periodic"},
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [

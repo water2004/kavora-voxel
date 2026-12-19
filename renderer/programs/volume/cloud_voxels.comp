@@ -1,4 +1,5 @@
 #include "cloud_grid.glsl"
+#include "cloud_bounds.glsl"
 layout(binding=144) uniform sampler3D thermals;
 layout(binding=145,rgba8) uniform writeonly image3D structureOut;
 layout(binding=167,r8) uniform writeonly image3D insideOut;
@@ -20,71 +21,68 @@ vec4 random4(uint key) {
     return vec4((uvec4(key)>>uvec4(0,8,16,24))&255u)/255.;
 }
 
-// One seed per global cell. The centre, deflection, and maximum extent
-// keep the support inside a three-by-three neighbourhood. Offsets use
-// integer quotient and remainder even when wind carries us across zero.
+// One globally deterministic placement per power-of-two cell, with
+// independent seed streams for each family. The full horizontal diagonal
+// plus centre jitter fits inside the explicitly visited 3 by 3 patch.
 void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float inside[8]) {
     int period=1<<shift;
     ivec2 cell=b>>shift;
-    vec2 point=vec2(b&(period-1))/float(period)-.5;
+    vec2 point=vec2(b&(period-1))-.5*float(period);
     float bottom=cloudHeight(float(first)+.5);
     float top=cloudHeight(float(first)+7.5);
-    bool low=shift==9, tower=shift>=11, storm=shift==12;
-    if (low && (bottom>480. || top<130.)) return;
-    if (shift==10 && (bottom>1140. || top<209.)) return;
-    if (shift==11 && bottom>2130.) return;
-    if (tower && top<220.) return;
+    int family=shift-9;
+    if (family==0 && bottom>560.) return;
+    if (family==1 && bottom>1500.) return;
+    if (family==2 && bottom>2200.) return;
+    // A single uniform scale in world space leaves overhangs, pockets
+    // and shear from the fluid simulation intact. XZ rotation and an
+    // optional reflection in the cross-wind direction add variation.
+    const vec4 minScale=vec4(.81,.88,.86,.80);
+    const vec4 maxScale=vec4(1.04,1.31,1.16,1.11);
+    const vec4 minBase=vec4(151.,238.,264.,232.);
+    const vec4 maxBase=vec4(238.,365.,392.,330.);
+    const vec4 minMoist=vec4(.46,.14,.25,.44);
+    const vec4 maxMoist=vec4(.84,.57,.78,.90);
     for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
         ivec2 offset=ivec2(i,j);
         uvec2 id=uvec2(cell+offset);
         uint key=randomBits(id.x*0x9e3779b9u+id.y*0xb5297a4du+uint(shift)*193357u+cloudSeed);
         vec4 a=random4(key);
-        vec2 q=point-vec2(offset)-.55*(a.xy-.5);
-        if (dot(q,q)>1.49) continue;
+        vec2 q=point-float(period)*(vec2(offset)+.73*(a.xy-.5));
+        if (dot(q,q)>1.24*float(period*period)) continue;
         vec4 m=random4(randomBits(key^0x3c6ef372u));
-        int family=low?0:tower?(storm?3:2):1;
+        float base=mix(minBase[family],maxBase[family],m.x);
         int asset=family*8+int(randomBits(key^0xb3f661d9u)>>29);
-        vec3 tile=vec3(asset&3,(asset>>2)&3,asset>>4);
-        float base=low?mix(136.,261.,m.x):tower?mix(224.,364.,m.x):mix(211.,402.,m.x);
-        float height=low?mix(84.,216.,a.w):tower?(storm?mix(1820.,2720.,a.w):mix(906.,1740.,a.w))
-                                                    :mix(250.,728.,a.w);
-        if (top<base || bottom>base+height) continue;
-        float width=low?mix(1.09,1.88,m.z):tower?(storm?mix(.68,1.06,m.z):mix(.71,1.18,m.z))
-                                                   :mix(.84,1.56,m.z);
-        float angle=storm ? mix(-.46,.95,m.y) : 6.2831853*m.y;
+        vec4 box=CLOUD_BOX[asset];
+        float scale=mix(minScale[family],maxScale[family],a.w);
+        scale=min(scale,(CLOUD_BASE+CLOUD_EXTENT-base-16.)/(box.z-box.w));
+        box*=scale;
+        float floorY=base-box.w;
+        if (top<=floorY || bottom>=floorY+box.z) continue;
+        float angle=.34906585+(m.y-.5)*(family==3 ? 1.31 : 4.73);
         vec2 axis=vec2(cos(angle),sin(angle));
-        mat2 rotation=mat2(axis.x,-axis.y,axis.y,axis.x);
-        vec2 stretch=vec2(1.,mix(.93,1.47,m.w))/width;
-        float threshold=low?mix(.45,.81,a.z):tower?(storm?mix(.41,.87,a.z):mix(.28,.81,a.z))
-                                                       :mix(.16,.60,a.z);
-        float inclination=mix(.05,.37,m.z);
-        float shear=height/float(period)*inclination;
-        // Each stamp stores the inward distance in units of half the
-        // template width (32 voxels). A lower bound on the minimum scale
-        // of the sheared stamp is adequate for the glow, never for skipping.
-        float scale=min(height,float(period)/max(stretch.x,stretch.y))/(1.+inclination);
-        // Mip filtering in template space before resampling the far rings
-        // prevents narrow plumes from snapping between adjacent grid points.
-        float lod=clamp(log2(cloudResidual[level].z*47./(width*float(period))),0.,3.);
+        vec2 uv=mat2(axis.x,-axis.y,axis.y,axis.x)*q/box.xy;
+        if (max(abs(uv.x),abs(uv.y))>=.5) continue;
+        if (m.w<.5) uv.y=-uv.y;
+        float threshold=mix(minMoist[family],maxMoist[family],a.z);
+        vec3 tile=vec3(asset&3,(asset>>2)&3,asset>>4);
+        // Account for the horizontal sample footprint before resampling
+        // distant stamps. Keep trilinear taps inside this stamp at all mips.
+        float lod=clamp(log2(.76*cloudResidual[level].z*max(96./box.x,64./box.y)),0.,3.);
+        vec3 safe=vec3(4./96.,4./64.,4./96.);
         for (int s=0;s<8;s++) {
-            float y=cloudHeight(float(first+s)+.5);
-            float h=(y-base)/height;
+            float h=(cloudHeight(float(first+s)+.5)-floorY)/box.z;
             if (h<=0. || h>=1.) continue;
-            vec2 uv=(rotation*(q-vec2(.9397,.342)*(h-.3)*shear))*stretch;
-            float radial=1.-smoothstep(.43,.54,length(uv));
-            radial*=1.-smoothstep(.418,.48,max(abs(uv.x),abs(uv.y)));
-            if (radial<=0.) continue;
-            vec3 tc=(tile+clamp(vec3(uv+.5,h),.063,.937))*vec3(.25,.25,.5);
+            vec3 st=vec3(uv+.5,h);
+            vec3 tc=(tile+clamp(st,safe,1.-safe))*vec3(.25,.25,.5);
             vec4 voxel=textureLod(thermals,tc,lod);
-            float hull=voxel.r*radial*smoothstep(0.,.09,min(h,1.-h));
-            if (hull<.004) continue;
-            float inset=min(.54-length(uv),.48-max(abs(uv.x),abs(uv.y)));
-            float depth=min(.5*voxel.a,min(inset,min(h,1.-h)))*scale;
-            inside[s]=max(inside[s],depth/128.);
-            // Premultiply material properties by the hull for interpolation
-            // against vacuum. Soft union merges overlapping plume shoulders.
-            float rh=threshold+(tower?.139:.10)*(h-.44);
-            vec4 cloud=vec4(1.,voxel.g,voxel.b,rh)*hull;
+            float hull=voxel.r;
+            if (hull<.002) continue;
+            inside[s]=max(inside[s],voxel.a*scale);
+            // Each atlas sample already stores P, P*W and P*K. Applying
+            // the profile a second time here would remove fine shoulders.
+            float rh=threshold+(family>1?.13:.08)*(h-.44);
+            vec4 cloud=vec4(voxel.rgb,hull*rh);
             vec4 old=field[s];
             float joined=max(old.r,hull)+.19*min(old.r,hull)*(1.-max(old.r,hull));
             field[s]=(old*old.r+cloud*hull)*(joined/(old.r*old.r+hull*hull));
