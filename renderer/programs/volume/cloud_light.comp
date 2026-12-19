@@ -6,10 +6,14 @@ layout(binding=153,rg8) uniform writeonly image3D opticalOut;
 void main() {
     ivec3 id=ivec3(gl_GlobalInvocationID);
     int level=id.z;
-    ivec2 local=2*id.xy;
+    // Keep the eighth of the columns due this frame in full workgroups.
+    // Each 4x2 optical tile covers 8x4 material cells. Window origins
+    // always move by multiples of eight so the phase is world-fixed.
+    int batch=(id.x>>5)+4*(id.y>>6);
+    int slice=(5*frameNumber+batch)&7;
+    ivec2 local=2*ivec2((id.x&31)*4+(slice&3),(id.y&63)*2+(slice>>2));
+    if (batch!=0 && cloudRelight==0 && !cloudNew(local,level)) return;
     ivec2 cell=cloudWindow[level].xy+local-128;
-    int phase=(cell.x/2+3*(cell.y/2)+frameNumber)&7;
-    if (phase!=0 && cloudRelight==0 && !cloudNew(local,level)) return;
     vec2 p=(vec2(local)-127.)*cloudResidual[level].z-cloudResidual[level].xy;
     vec3 light=cloudLight();
     float upper=0.;
@@ -23,7 +27,7 @@ void main() {
         if (texelFetch(clearanceTex,tile,0).r<1.75/255.) {
             // Geometric intervals retain nearby self-shadowing. The
             // fragment adds the omitted short interval at full detail.
-            float a=0.;
+            float a=CLOUD_NEAR_SUN;
             float stepLength=18.+cloudResidual[level].z*.38;
             for (int i=0;i<13;i++) {
                 float d=a+.45*stepLength;

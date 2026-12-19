@@ -46,10 +46,7 @@ float detailDensity(vec4 v,vec3 p,float t,float width) {
     return density*mix(.25,1.,saturate((t-10.)/110.));
 }
 
-vec2 columnAt(vec3 p) {
-    float k=heightCell(p.y);
-    float r=length(p.xz);
-    int level=cloudLevel(r);
+vec2 columnAt(vec3 p,int level,float r,float k) {
     vec2 depth=opticalDepth(level,p.xz,k);
     float blend=smoothstep(CLOUD_JOIN[level],CLOUD_END[level],r);
     if (level<3 && blend>0.) depth=mix(depth,opticalDepth(level+1,p.xz,k),blend);
@@ -87,18 +84,20 @@ float sunDensity(vec3 q,float t,float width) {
     return detailDensity(mass,q,t,width);
 }
 
-vec3 sourceFunction(Incident light,vec3 p,float rho,
+vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float rho,
                     float profile,float inward,float t,float width,bool reflection) {
     if (cloudProbe==1 || cloudProbe==2) return vec3(1.);
-    vec2 column=columnAt(p);
+    vec2 column=columnAt(p,level,radius,k);
     float tau=column.x;
-    if (!reflection) {
+    if (reflection) {
+        tau+=CLOUD_EXTINCTION*CLOUD_NEAR_SUN*profile;
+    } else {
         // Nubis Cubed notes p. 129. Only the first two segments use
         // upsampled material. The residual column starts after both.
         vec3 sun=cloudLight();
         float first=sunDensity(p+sun*5.,t,width);
         float second=sunDensity(p+sun*16.,t,width);
-        tau=CLOUD_EXTINCTION*(10.*first+14.*second)+columnAt(p+sun*24.).x;
+        tau+=CLOUD_EXTINCTION*(10.*first+14.*second);
     }
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
     vec3 beam=mix(light.beamLow,light.beamHigh,height);
@@ -132,12 +131,17 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     meanRange=0.;
     float y=worldPosition.y;
     if (skyScale.x<0. || reach<=0.) return vec4(0.);
-    float dy=d.y<0.?-1.:1.;
+    vec3 direction=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0.)));
+    // A clamped reciprocal is safe for conservative empty steps, but can
+    // fabricate an intersection or truncate one in a horizontal slab.
     vec3 invD=1./max(abs(d),vec3(.000001));
-    float a=(CLOUD_BASE-y)*(invD.y*dy);
-    float b=(CLOUD_BASE+CLOUD_EXTENT-y)*(invD.y*dy);
-    float t=max(0.,min(a,b));
-    float end=min(reach,max(a,b));
+    float t=0.,end=reach;
+    if (d.y!=0.) {
+        float a=(CLOUD_BASE-y)/d.y;
+        float b=(CLOUD_BASE+CLOUD_EXTENT-y)/d.y;
+        t=max(0.,min(a,b));
+        end=min(reach,max(a,b));
+    } else if (y<CLOUD_BASE || y>CLOUD_BASE+CLOUD_EXTENT) return vec4(0.);
     if (t>=end) return vec4(0.);
     float horizontal=length(d.xz);
     float invH=1./max(.000001,horizontal);
@@ -145,41 +149,67 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     vec3 energy=vec3(0.);
     float tr=1.,moment=0.;
     float scale=(cloudQuality==2?.0032:cloudQuality==1?.0061:.0089)/viewMagnification();
+    // From high altitude a projected step can span a complete thin
+    // voxel and its interpolation footprint. Bound the vertical fall
+    // per interval by two of the shortest Y cells. Keep the same ray
+    // sequence whether the background is open sky or a mountain.
+    float fall=min(CLOUD_RANGE*max(0.,-d.y),max(0.,y-CLOUD_BASE));
+    scale=min(scale,(24.-1.25*abs(d.y))/max(1.,fall));
     float phase=gradeScale.w>.5 ? jitter : .5;
     float stop=light.forward>.87?.00045:.004;
+    float slope=reflection ? .017 : scale;
+    // At smaller slopes the sqrt law can dominate. There we can still
+    // avoid sampling empty space, but retain the exact reference steps.
+    bool geometric=reflection || (cloudProbe==0 && slope>=.00128);
+    float ratio=slope/(1.+slope*phase);
+    // log2(1+b), expanded before adding 1 to avoid losing significant
+    // bits of the small slope over hundreds of consecutive steps.
+    float growth=1.44269504089*slope*(1.-slope*(.5-slope*(1./3.-.25*slope)));
+    float inverseGrowth=1./max(growth,.00001);
     for (int i=0;i<4096 && t<end;i++) {
-        float r=t*horizontal;
-        int level=cloudLevel(r);
-        float k=heightCell(y+d.y*t);
-        vec2 xz=t*d.xz;
-        float clear=emptyStep(level,xz,k,invD,dy);
-        if (level<3) {
-            if (r>=CLOUD_JOIN[level]) clear=min(clear,emptyStep(level+1,xz,k,invD,dy));
-            else clear=min(clear,(CLOUD_JOIN[level]-r)*invH);
-            clear=min(clear,(CLOUD_END[level]-r)*invH);
-        }
         // Reference (2023 notes p. 174) remains available for measurement.
         // Increase the interval when a step falls below the projected
         // sample footprint. Limit the last one at a foreground occluder.
         float width=max(1.,.08*sqrt(t));
         if (reflection) width=4.+t*.017;
         else if (cloudProbe==0) width=max(width,1.25+scale*t);
-        if (clear>width) {
-            t+=clear;
-            continue;
-        }
         float ds=min(end-t,width);
         float at=t+ds*phase;
         vec3 p=vec3(d.x*at,y+d.y*at,d.z*at);
         float radius=at*horizontal;
         int cascade=cloudLevel(radius);
-        vec4 mass=materialAt(cascade,p.xz,heightCell(p.y),radius);
+        float k=heightCell(p.y);
+        // Query the actual stratified sample. Positive clearance certifies
+        // both a zero contribution here and an unoccupied interval ahead.
+        float clear=emptyStep(cascade,p.xz,k,invD,direction);
+        if (cascade<3 && clear>0.) {
+            // Start testing the next torus slightly before the exact
+            // join to cover float roundoff at kilometre distances.
+            float join=CLOUD_JOIN[cascade]-.004;
+            if (radius>=join)
+                clear=min(clear,emptyStep(cascade+1,p.xz,k,invD,direction));
+            else clear=min(clear,(join-radius)*invH);
+            clear=min(clear,(CLOUD_END[cascade]-radius)*invH);
+        }
+        if (clear>0.) {
+            // Preserve the original jittered sequence in empty space.
+            // With ds=a+b*t the displacement of sample n relative to
+            // sample 0 is ds*(1+b*phase)*((1+b)^n-1)/b. Leave the last
+            // five centimetres uncertified to cover rounding over long rays.
+            if (clear>2.*width && geometric) {
+                float n=ceil(log2(1.+(clear-.05)*ratio/width)*inverseGrowth);
+                float skip=(exp2(n*growth)-1.)*(width/slope);
+                t+=max(ds,skip);
+            } else t+=ds;
+            continue;
+        }
         t+=ds;
+        vec4 mass=materialAt(cascade,p.xz,k,radius);
         if (mass.r<.001) continue;
         float rho=cloudProbe==1 ? mass.r : reflection ? mass.g : detailDensity(mass,p,at,ds);
         if (rho<.0005) continue;
         float absorbed=tr*(1.-exp(-CLOUD_EXTINCTION*ds*rho));
-        vec3 source=sourceFunction(light,p,rho,mass.g,mass.a,at,ds,reflection);
+        vec3 source=sourceFunction(light,p,cascade,radius,k,rho,mass.g,mass.a,at,ds,reflection);
         energy+=absorbed*source;
         moment+=absorbed*at;
         tr-=absorbed;

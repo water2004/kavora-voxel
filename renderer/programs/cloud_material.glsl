@@ -32,16 +32,20 @@ float macroWater(vec3 p) {
 // transform gives a cube containing no occupied brick centres. Subtract
 // half a brick and the trilinear footprint, then intersect this smaller
 // box with the actual ray. Convert Y bounds through the inverse stretch.
-float emptyStep(int level,vec2 p,float k,vec3 invD,float dy) {
+float emptyStep(int level,vec2 p,float k,vec3 invD,vec3 direction) {
     vec3 g=vec3(cloudGridXZ(level,p),k)*.25;
     ivec3 brick=ivec3(floor(g));
     ivec3 id=ivec3(brick.xy&63,clamp(brick.z,0,31)+level*32);
     float distance=round(255.*texelFetch(clearanceTex,id,0).r);
     if (distance<1.) return 0.;
-    vec3 delta=abs(fract(g)-.5);
-    vec2 d=(distance-.626-delta.xy)*(4.*cloudResidual[level].z)*invD.xz;
-    float cells=max(0.,4.*(distance-.626-delta.z));
-    float bound=clamp(k+dy*cells,0.,128.);
+    // At distance one a point can already lie within a neighbour's
+    // interpolation footprint, even if the ray is heading away from it.
+    vec3 delta=fract(g)-.5;
+    float halfSize=distance-.626;
+    if (any(greaterThanEqual(abs(delta),vec3(halfSize)))) return 0.;
+    vec3 face=4.*(halfSize-delta*direction.xzy);
+    vec2 d=face.xy*cloudResidual[level].z*invD.xz;
+    float bound=clamp(k+direction.y*face.z,0.,128.);
     float y=abs(cloudHeight(bound)-cloudHeight(k))*invD.y;
     if (bound<=0. || bound>=128.) y=1e8;
     return max(0.,min(min(d.x,d.y),y));

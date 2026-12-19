@@ -3,6 +3,9 @@
 // half cells keep trilinear filtering away from the other cascades.
 const float CLOUD_RANGE = 24000.;
 const float CLOUD_EXTINCTION = .178;
+// The first pair of fine samples covers [0,10] and [10,24] metres.
+// Store the remaining sun integral at the shading position itself.
+const float CLOUD_NEAR_SUN = 24.;
 
 // Above terrain the upper deck remains sunlit for longer. The beam
 // lookup in skyview.comp uses this same solar to lunar transition.
