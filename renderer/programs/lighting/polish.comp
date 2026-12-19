@@ -1,6 +1,7 @@
 #include "ripple.glsl"
 #include "finish.glsl"
 #include "rain_film.glsl"
+#include "lighting/reflection_demand.glsl"
 
 // Gather radiance, not reflected colour. Neighbouring floor tiles may have
 // very different tints. Restrict the footprint to the same receiver plane.
@@ -43,7 +44,7 @@ void main() {
     vec4 centre = samplePlane(p/2,n,plane);
     float width = centre.a<=0. ? .35 : centre.a;
     float focal = float(screen.y)*.5/length(inverseVP[1].xyz);
-    float radius = clamp(.118*focal*r*r*width,1.8,14.);
+    float radius = clamp(.118*focal*r*r*width,1.8,MAX_GLOSS_RADIUS);
     vec4 sum = vec4(0.);
     // Stagger two rings so a wide filter keeps support near the centre.
     for (int i=0;i<16;i++) {

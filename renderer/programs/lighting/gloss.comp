@@ -4,16 +4,19 @@
 #include "surface.glsl"
 #include "distant.glsl"
 #include "reflection.glsl"
+#include "lighting/reflection_demand.glsl"
 
 // The sky image is dead after HORIZON. Reuse it to trace a half-rate
 // incident field before applying the receiver's material at full resolution.
 // No camera highlights or secondary reflected images appear in screen hits.
 void main() {
+    // No gather can reach this tile. POLISH won't read its scratch.
+    if (!needsReflection()) return;
     ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(tile,(screen+1)/2))) return;
     ivec2 p = tile*2;
     float z = texelFetch(solidDepth,p,0).r;
-    float r = texelFetch(lightTex,p,0).a;
+    float r = abs(texelFetch(lightTex,p,0).a);
     if (z<=0. || r<=0.) {
         imageStore(volumeImage,tile,vec4(0.));
         return;

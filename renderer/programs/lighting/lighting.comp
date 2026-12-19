@@ -11,8 +11,8 @@
 // Only outgoing radiance from opaque surfaces. Mist and aerial perspective
 // depend on the query path and must be applied after tracing the reflection.
 #include "forward.glsl"
-void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+#include "lighting/reflection_demand.glsl"
+void lightPixel(ivec2 p) {
     if (any(greaterThanEqual(p,screen))) return;
     float z = texelFetch(solidDepth,p,0).r;
     if (z<=0.) return; // Filled by HORIZON.
@@ -37,7 +37,7 @@ void main() {
     float film;
     SurfaceHit hit = SurfaceHit(q,n,base.rgb,lab,actor ? uvec2(0) : atPoint(q-n*.025),
                                 id,actor || id==0 ? 1. : vertexOcclusion(data),fallback);
-    vec3 hdr = shadeSurface(hit,normalize(eye-q),false,appearance,film);
+    vec3 hdr = shadeSurface(hit,normalize(eye-q),false,coveredByWater(p,z),appearance,film);
     if (actor && !hasSpec(lab)) {
         uint ref=texelFetch(actorRefs,p,0).x;
         if (ref>0u && ref<=actorCounts.x) {
@@ -56,4 +56,14 @@ void main() {
     }
     imageStore(lightImage,p,appearance);
     imageStore(opaqueLightImage,p,vec4(hdr,actor ? .5 : 1.+film));
+    if (appearance.a>0.) atomicOr(requested,1u);
+}
+
+void main() {
+    if (gl_LocalInvocationIndex==0u) requested=0u;
+    barrier();
+    lightPixel(ivec2(gl_GlobalInvocationID.xy));
+    barrier();
+    if (gl_LocalInvocationIndex==0u)
+        imageStore(reflectionDemand,ivec2(gl_WorkGroupID.xy),uvec4(requested));
 }

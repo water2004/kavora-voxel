@@ -161,7 +161,7 @@ struct SurfaceHit {
 
 // Return the same non-recursive radiance that a screen ray reads from
 // opaqueLightTex. Only the camera needs a separate glossy output.
-vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, out vec4 appearance, out float film) {
+vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out vec4 appearance, out float film) {
     vec3 p=hit.point, n=hit.normal, base=hit.base;
     uvec2 block=hit.block;
     Lab lab=hit.lab;
@@ -229,6 +229,15 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, out vec4 appearance
         appearance = vec4(radiance,0.);
         return radiance;
     }
+    vec3 sharp = pavingSharp(integral,mat.f0,length(p-eye),r,film);
+    if (id==0 || ((id==16 || leaves) && !hasSpec(lab))) sharp = vec3(0.);
+    float width = any(greaterThan(sharp,vec3(0.))) ? max(r,1e-4) : 0.;
+    // A refracted bed still supplies screen rays. Keep the roughness
+    // magnitude for the filter apron but don't shade an invisible eye lobe.
+    if (covered) {
+        appearance = vec4(radiance,-width);
+        return radiance;
+    }
     vec3 localSpec = vec3(0.);
     vec3 lamps = fallback.rgb;
     if (proximity>0.) {
@@ -238,8 +247,6 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, out vec4 appearance
         lamps = mix(fallback.rgb,fine,proximity);
         localSpec *= proximity;
     }
-    vec3 sharp = pavingSharp(integral,mat.f0,length(p-eye),r,film);
-    if (id==0 || ((id==16 || leaves) && !hasSpec(lab))) sharp = vec3(0.);
     // Unlike the separate Sun and Moon, the accretion disk is already
     // in the traced environment. Only supply its broad residual here.
     vec3 beam = field.beamSpec;
@@ -255,6 +262,6 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, out vec4 appearance
         broad=mix(broad,environment(reflected).rgb*ao,skyWeight*gloss*gloss);
     }
     vec3 lit = shaded+lampResponse*lamps+(beam+localSpec)+(energy-sharp)*broad;
-    appearance = vec4(lit,any(greaterThan(sharp,vec3(0.))) ? max(r,1e-4) : 0.);
+    appearance = vec4(lit,width);
     return radiance;
 }

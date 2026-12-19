@@ -17,7 +17,7 @@ vec3 hitRadiance(Hit hit, vec3 p, vec3 dir) {
     SurfaceHit receiver = SurfaceHit(point,hit.normal,albedo,lab,hit.data,id,1.,fallback);
     vec4 appearance;
     float film;
-    return shadeSurface(receiver,-dir,true,appearance,film);
+    return shadeSurface(receiver,-dir,true,false,appearance,film);
 }
 
 // Continue a local traversal into observed surface intervals. The eye

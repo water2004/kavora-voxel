@@ -50,6 +50,7 @@
     {"binding": 10, "format": "rgba16f", "usage":["storage", "sampled"], "sampled": 11, "sampler": "linear"},
     {"binding": 16, "format": "rgba16f", "usage":["storage", "sampled"], "sampled": 17, "sampler": "linear"},
     {"binding": 18, "format": "r32f", "usage":["storage", "sampled"], "size": ["(ceil(w/16))*8", "(ceil(h/16))*12"], "sampled": 19, "sampler": "nearest"},
+    {"binding": 143, "format": "r32ui", "usage":["storage"], "size": ["ceil(w/8)", "ceil(h/8)"]},
     {"binding": 20, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["512", "160"], "sampled": 21, "sampler": "linear"},
     {"binding": 22, "format": "rgba16f", "usage":["storage"], "size": ["128", "256"]},
     {"binding": 23, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["128", "128"], "sampled": 24, "sampler": "periodic"},
