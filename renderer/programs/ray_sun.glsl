@@ -29,7 +29,7 @@ vec3 outsideBeam(vec3 p,vec3 L) {
 vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
     vec3 origin=p+vec3(viewOrigin.xyz-rays.anchor.xyz);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query,rayScene,gl_RayFlagsNoneEXT,255u,
+    rayQueryInitializeEXT(query,rayScene,gl_RayFlagsCullBackFacingTrianglesEXT,255u,
                           origin,0.,L,distanceLimit);
     vec3 tr=vec3(1.);
     float layer=1e30;
@@ -38,13 +38,12 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
         // primitive index is relative to its geometry, two per Sodium quad.
         uint triangle=rayQueryGetIntersectionPrimitiveIndexEXT(query,false);
         uint index=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false);
-        RayFace face=rayFace(index,rayQueryGetIntersectionGeometryIndexEXT(query,false),triangle);
-        uint material=rayTag(face);
-        // A closed leaf block or tinted pane has two exterior faces.
-        // Count transmission once. Crossed plants remain two sided.
-        if ((material==2u || (material>=4u && material<=6u)) &&
-                !rayQueryGetIntersectionFrontFaceEXT(query,false)) continue;
-        if (material>=4u && material<=6u) {
+        RaySlot slot=rays.slots[index];
+        // Only transmitting instances enable facing cull. Within them the
+        // foliage/glass boundary is constant for the entire instance.
+        int boundary=slot.section.w;
+        bool glass=boundary>0 && int(triangle>>1u)>=boundary-1;
+        if (glass) {
             float t=rayQueryGetIntersectionTEXT(query,false);
             vec3 pos=p+(t+.002)*L;
             uvec2 v=atPoint(pos);
@@ -58,13 +57,13 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
                 continue;
             }
         }
-        vec2 uv=rayUv(face,rayQueryGetIntersectionBarycentricsEXT(query,false));
+        vec2 uv=rayUv(slot.faces,triangle,rayQueryGetIntersectionBarycentricsEXT(query,false));
         vec4 texel=textureLod(blockAtlas,uv,0.);
-        if (material>=4u && material<=6u) {
+        if (glass) {
             layer=min(layer,rayQueryGetIntersectionTEXT(query,false));
             tr*=pow(mix(vec3(.08),vec3(.98),texel.rgb),vec3(materialScale.w));
         } else if (texel.a>.1) {
-            if (material==2u) {
+            if (boundary>0) {
                 layer=min(layer,rayQueryGetIntersectionTEXT(query,false));
                 tr*=mix(vec3(1.),vec3(.26,.43,.16),texel.a);
             }

@@ -3,23 +3,25 @@ package dev.voxel.vk;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import dev.voxel.terrain.TerrainGeometry;
 import dev.voxel.terrain.TerrainGeometry.Section;
+import dev.voxel.vk.TerrainTriangles.Part;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.util.LinkedHashMap;
+
 import static dev.voxel.KavoraVoxel.LOG;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** Immutable BLAS per accepted Sodium section, shared by successive camera frames. */
+/** Immutable terrain trees, shared by successive camera frames. */
 final class TerrainScene extends RayScene {
     private static final int SLOT_BYTES = 32, HEADER_BYTES = 32;
-    private record Resident(RayMemory.Tree tree,int opaque,int candidates) {}
-    private final LinkedHashMap<Section, Resident> sections = new LinkedHashMap<>();
-    private final LinkedHashMap<Section, TerrainTriangles> pending = new LinkedHashMap<>();
+    private record Key(Section section,boolean frontOnly) {}
+    private record Resident(RayMemory.Tree tree,int leaves) {}
+    private final LinkedHashMap<Key, Resident> sections = new LinkedHashMap<>();
+    private final LinkedHashMap<Key, Part> pending = new LinkedHashMap<>();
     private final TerrainGeometry geometry;
-    private final TrianglePlan policy;
     private final TrianglePlan.Intersection[][] groups;
     private int generation;
     private long tableBytes;
@@ -30,7 +32,6 @@ final class TerrainScene extends RayScene {
         super(profile,encoder);
         this.geometry=geometry;
         generation=geometry.generation();
-        this.policy=policy;
         groups=policy.compile();
     }
 
@@ -42,8 +43,12 @@ final class TerrainScene extends RayScene {
         if (expired()) close();
         for (var entry:geometry.pending().entrySet()) {
             var mesh=entry.getValue();
-            var triangles=mesh==null ? null : new TerrainTriangles(mesh,policy,groups);
-            pending.put(entry.getKey(),triangles==null || triangles.count()==0 ? null : triangles);
+            var section=entry.getKey();
+            // A replacement can lose either half, or the whole section.
+            pending.put(new Key(section,false),null);
+            pending.put(new Key(section,true),null);
+            if (mesh!=null) new TerrainTriangles(mesh,groups).forEach(part ->
+                    pending.put(new Key(section,part.frontOnly),part));
         }
     }
 
@@ -70,10 +75,10 @@ final class TerrainScene extends RayScene {
             for (var entry : pending.entrySet()) {
                 var mesh = entry.getValue();
                 if (mesh == null) continue;
-                if (mesh.count() * 2L > memory.maxPrimitives)
+                if (mesh.count * 2L > memory.maxPrimitives)
                     throw new IllegalStateException("Section exceeds maxPrimitiveCount");
                 mesh.vertices(input.view(cursor, mesh.vertexBytes()));
-                int opaque = mesh.opaque(), alpha = mesh.count() - opaque;
+                int opaque = mesh.opaque, alpha = mesh.count - opaque;
                 int n = opaque > 0 && alpha > 0 ? 2 : 1;
                 int[] counts = new int[n];
                 if (opaque > 0) {
@@ -91,7 +96,7 @@ final class TerrainScene extends RayScene {
                         .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).flags(TRACE)
                         .geometryCount(n).pGeometries(VkAccelerationStructureGeometryKHR.create(shapes.address(2*i), n));
                 var tree = memory.new Tree(job, counts, mesh.payloadBytes());
-                sections.put(entry.getKey(), new Resident(tree,opaque,alpha));
+                sections.put(entry.getKey(), new Resident(tree,mesh.leaves));
                 job.scratchData().deviceAddress(scratchBytes);
                 scratchBytes += tree.scratch;
                 if (mesh.payloadBytes()>0) {
@@ -101,7 +106,7 @@ final class TerrainScene extends RayScene {
                     cursor += mesh.payloadBytes();
                 }
                 builds++;
-                triangles += mesh.count() * 2L;
+                triangles += mesh.count * 2L;
                 i++;
             }
             input.flush();
@@ -136,21 +141,24 @@ final class TerrainScene extends RayScene {
         MemoryUtil.memSet(table, 0);
         // Integer anchor moves only on topology changes. It preserves sub-block
         // precision even near the world border and requires no per-frame refit.
-        Section anchor = sections.firstEntry().getKey();
+        Section anchor = sections.firstEntry().getKey().section;
         table.putInt(anchor.x()*16).putInt(anchor.y()*16).putInt(anchor.z()*16).putInt(capacity-1);
         var records = VkAccelerationStructureInstanceKHR.create(instances.mapped + instanceOffset, count);
         int index = 0, extent = 0;
         var used = new java.util.BitSet(capacity);
         for (var entry : sections.entrySet()) {
-            var key = entry.getKey();
+            var key = entry.getKey().section;
+            boolean frontOnly = entry.getKey().frontOnly;
             var resident = entry.getValue();
             var tree = resident.tree;
             int slot = hash(key) & (capacity-1);
             while (used.get(slot)) slot = (slot+1) & (capacity-1);
             used.set(slot);
             table.position(HEADER_BYTES + SLOT_BYTES*slot);
-            table.putInt(key.x()).putInt(key.y()).putInt(key.z()).putInt(1);
-            table.putLong(tree.storage.address + tree.tail).putInt(resident.opaque).putInt(resident.candidates);
+            // Both instances answer the same section-presence query. The signed
+            // boundary also distinguishes a glass-only tree from an empty slot.
+            table.putInt(key.x()).putInt(key.y()).putInt(key.z()).putInt(frontOnly ? resident.leaves+1 : -1);
+            table.putLong(tree.storage.address + tree.tail);
             int x = (key.x()-anchor.x())*16, y = (key.y()-anchor.y())*16, z = (key.z()-anchor.z())*16;
             extent = Math.max(extent, Math.max(Math.max(Math.abs(x), Math.abs(y)), Math.abs(z)));
             var instance = records.get(index++);
@@ -159,7 +167,7 @@ final class TerrainScene extends RayScene {
                      .matrix(4,0).matrix(5,1).matrix(6,0).matrix(7,y)
                      .matrix(8,0).matrix(9,0).matrix(10,1).matrix(11,z);
             instance.instanceCustomIndex(slot).mask(0xff).instanceShaderBindingTableRecordOffset(0)
-                    .flags(VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR)
+                    .flags(frontOnly ? 0 : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR)
                     .accelerationStructureReference(tree.address);
         }
         // Bound the ray by the actual scene plus Sodium's packed coordinate range.

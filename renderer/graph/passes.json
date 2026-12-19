@@ -27,7 +27,15 @@
   {"name": "starlight", "when": "end&&stride", "program": {"stages": {"compute": "sky/starlight.comp"}}, "work": ["1", "1"]},
   {"name": "ridge", "when": "!nether&&horizon&&(fresh||distantDirty||(lightAngle<0)!=(ridgeAngle<0)||abs(lightAngle-ridgeAngle)>=.00016)", "program": {"stages": {"compute": "shadow/ridge.comp"}}, "work": ["128", "24"]},
   {"name": "thermal", "when": "nether&&(fresh||regionChanges||regionMoved)", "program": {"stages": {"compute": "lighting/thermal.comp"}}, "work": ["5", "2", "40"]},
-  {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration", "triangles": {"ranges": [{"layer": "solid", "mode": "opaque"}, {"layer": "cutout", "mode": "candidate"}, {"layer": "translucent", "tags": [4, 5, 6], "mode": "candidate"}], "payload": "candidates", "attributes": ["uv"]}},
+  {"name": "ray_build", "when": "daylight&&trace", "kind": "acceleration", "triangles": {
+    "ranges": [
+      {"layer": "solid", "mode": "opaque"},
+      {"layer": "cutout", "tags": [2], "mode": "foliage"},
+      {"layer": "cutout", "tags": [4, 5, 6], "mode": "glass"},
+      {"layer": "cutout", "mode": "cutout"},
+      {"layer": "translucent", "tags": [4, 5, 6], "mode": "glass"}
+    ]
+  }},
   {"name": "shadow", "when": "!nether", "program": {"stages": {"compute": "shadow/shadow.comp"}}, "work": ["sw/8", "sh/8"]},
   {"name": "sun_clear", "when": "daylight&&horizon&&!rays", "changes": ["terrainEpoch", "lightAngle", "glass_tint", "absorption"], "program": {"stages": {"compute": "shadow/sun_clear.comp"}}, "work": ["sw/64", "sh/32"]},
   {"name": "sun_request", "when": "daylight&&horizon&&!rays", "program": {"stages": {"compute": "shadow/sun_request.comp"}}, "work": ["w/8", "h/8"]},
