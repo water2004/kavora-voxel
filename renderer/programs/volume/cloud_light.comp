@@ -11,7 +11,7 @@ void main() {
     int phase=(cell.x/2+3*(cell.y/2)+frameNumber)&7;
     if (phase!=0 && cloudRelight==0 && !cloudNew(local,level)) return;
     vec2 p=(vec2(local)-127.)*cloudResidual[level].z-cloudResidual[level].xy;
-    vec3 light=mainLight();
+    vec3 light=cloudLight();
     float upper=0.;
     for (int j=31;j>=0;j--) {
         ivec3 tile=ivec3((cell>>2)&63,j+level*32);
@@ -28,7 +28,7 @@ void main() {
             for (int i=0;i<13;i++) {
                 float d=a+.45*stepLength;
                 vec3 q=vec3(p.x,h,p.y)+d*light;
-                if (q.y>CLOUD_BASE+CLOUD_EXTENT || tau>32.) break;
+                if (q.y<CLOUD_BASE || q.y>CLOUD_BASE+CLOUD_EXTENT || tau>32.) break;
                 tau+=macroWater(q)*(stepLength*CLOUD_EXTINCTION);
                 a+=stepLength;
                 stepLength*=1.46;

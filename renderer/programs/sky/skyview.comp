@@ -113,8 +113,8 @@ void prepareLight(float h, float sy, float rain) {
     if (i==7u || i==8u) {
         // Sample the beam at both deck boundaries, converted to km above sea level.
         float z = .001*(CLOUD_BASE-63.+(i==8u ? CLOUD_EXTENT : 0.));
-        bool moon = sy<-.07;
-        vec3 flux = moon ? FLUX_M*smoothstep(.07,.14,-sy) : FLUX_S;
+        bool moon = sy<-.061;
+        vec3 flux = moon ? FLUX_M*smoothstep(.061,.13,-sy) : FLUX_S*smoothstep(-.061,-.051,sy);
         imageStore(skyViewOut,ivec2(i,0),vec4(beamAt(z,moon ? -sy : sy,rain)*flux,1.));
     }
     iceBeams(i,sy,rain);

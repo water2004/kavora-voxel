@@ -2,7 +2,11 @@
 // and a clamped, quadratically stretched stack in altitude. The two spare
 // half cells keep trilinear filtering away from the other cascades.
 const float CLOUD_RANGE = 24000.;
-const float CLOUD_EXTINCTION = .042;
+const float CLOUD_EXTINCTION = .178;
+
+// Above terrain the upper deck remains sunlit for longer. The beam
+// lookup in skyview.comp uses this same solar to lunar transition.
+vec3 cloudLight() { return solar.y<-.061 ? -solar : solar; }
 const vec4 CLOUD_JOIN = vec4(720.,2880.,8640.,21000.);
 const vec4 CLOUD_END = vec4(960.,3840.,11520.,24000.);
 

@@ -72,20 +72,24 @@ struct Incident {
     float single,forward,alignment;
 };
 
+// The broad sun lobe, forward peak and weak return lobe form a
+// normalized angular mixture. The weights and gains below are calibrated
+// for the sky irradiance units of this renderer.
 Incident incident(vec3 d) {
-    float mu=clamp(dot(d,mainLight()),-1.,1.);
-    vec3 sky=airLight(4);
-    vec3 upper=mix(sky,vec3(luminance(sky)),.31);
-    vec3 ground=vec3(.17,.154,.123)*(.80*airLight(6)+directLight()*mainLight().y);
-    // Keep the measured narrow droplet lobe. Repeated scattering loses
-    // angular memory much more rapidly than the first interaction.
-    float phase=phaseLookup(mu,false,true);
-    float forward=exp2(-4.8*(1.-mu));
-    float alignment=saturate(mu/.9);
-    return Incident(airLight(7),airLight(8),upper,ground,phase,forward,alignment);
+    vec3 sun=cloudLight();
+    float mu=clamp(dot(d,sun),-1.,1.);
+    float wide=.96*pow(1.04-.4*mu,-1.5);
+    float silver=.3916*pow(1.6084-1.56*mu,-1.5);
+    float backward=.84*pow(1.16+.8*mu,-1.5);
+    float phase=.07957747*(.72*wide+.19*silver+.09*backward);
+    vec3 upper=airLight(4)*lightingScale.y*vec3(.80,.96,1.14);
+    vec3 bounce=vec3(.17,.154,.123)*(.80*airDiffuse()+directLight()*max(0.,mainLight().y));
+    return Incident(airLight(7)*lightingScale.x,airLight(8)*lightingScale.x,
+                    upper,.46*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9));
 }
 
 float sunDensity(vec3 q,float t,float width) {
+    if (q.y<=CLOUD_BASE || q.y>=CLOUD_BASE+CLOUD_EXTENT) return 0.;
     float r=length(q.xz);
     vec4 mass=materialAt(cloudLevel(r),q.xz,heightCell(q.y),r);
     return detailDensity(mass,q,t,width);
@@ -93,36 +97,36 @@ float sunDensity(vec3 q,float t,float width) {
 
 vec3 sourceFunction(Incident light,vec3 p,float rho,
                     float profile,float t,float width,bool reflection) {
-    // Only the incident component is changed in probes 3 through 6.
     if (cloudProbe==1 || cloudProbe==2) return vec3(1.);
-    vec3 sun=mainLight();
-    // Two detailed samples in front of the lookup point. These distances
-    // and the conversion between extinction and water are in game units.
-    float first=reflection?rho:sunDensity(p+sun*5.,t,width);
-    float second=reflection?rho:sunDensity(p+sun*16.,t,width);
-    float nearTau=CLOUD_EXTINCTION*(10.*first+14.*second);
-    float tau=nearTau+columnAt(p+sun*24.).x;
+    vec2 column=columnAt(p);
+    float tau=column.x;
+    if (!reflection) {
+        // Nubis Cubed notes p. 129. Only the first two segments use
+        // upsampled material. The residual column starts after both.
+        vec3 sun=cloudLight();
+        float first=sunDensity(p+sun*5.,t,width);
+        float second=sunDensity(p+sun*16.,t,width);
+        tau=CLOUD_EXTINCTION*(10.*first+14.*second)+columnAt(p+sun*24.).x;
+    }
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
     vec3 beam=mix(light.beamLow,light.beamHigh,height);
-    vec3 power=beam*(light.single*exp(-tau));
+    vec3 power=beam*(1.34*light.single*exp(-tau));
     if (cloudProbe==3) return power;
 
-    // Nubis Cubed notes p. 142. sun_dot remaps [0,.9], with interior
-    // distance relaxing the far end of the attenuation from .25 to .05.
+    // Page 142. Scattering is progressively more probable inside
+    // the profile. Deep, sunward paths attenuate as slowly as exp(-.05 t).
     float inward=light.alignment>0. ? glowDepth(p) : 0.;
     float decay=mix(.25,.05,light.alignment*inward);
     float multi=profile*exp(-decay*tau);
-    power+=beam*(.37*multi);
+    power+=beam*((1.76+.46*light.alignment*light.alignment)*multi);
     if (cloudProbe==4) return power;
 
-    // Page 150. Upward and solar columns have different origins.
-    float upper=columnAt(p).y;
-    float ambient=sqrt(max(0.,1.-profile))*exp(-upper);
-    power+=light.sky*ambient;
+    // Page 150 gives the probability and overhead attenuation. A weak
+    // horizon term and diffuse ground return supplement the sky integral.
+    float sky=.95*exp(-.112*column.y)+.255*sqrt(max(0.,1.-rho));
+    power+=light.sky*(sqrt(max(0.,1.-profile))*sky);
     if (cloudProbe==5) return power;
-    // The game's integration of ground irradiance is separate from the
-    // slide equations. This coefficient and .37 above are calibrations.
-    return power+light.ground*(.29*(1.-.52*profile));
+    return power+light.ground*(1.-.63*profile);
 }
 
 // Returns premultiplied in-scatter and opacity. Distance is an extinction
