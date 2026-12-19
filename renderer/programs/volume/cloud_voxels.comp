@@ -28,34 +28,34 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
     vec2 point=vec2(b&(period-1))/float(period)-.5;
     float bottom=cloudHeight(float(first)+.5);
     float top=cloudHeight(float(first)+7.5);
-    bool low=shift==9, tower=shift==12;
-    if (low && bottom>492.) return;
-    if (!tower && bottom>1060.) return;
-    if (tower && top<216.) return;
+    bool low=shift==9, tower=shift>=11, storm=shift==12;
+    if (low && (bottom>480. || top<130.)) return;
+    if (shift==10 && (bottom>1140. || top<209.)) return;
+    if (shift==11 && bottom>2130.) return;
+    if (tower && top<220.) return;
     for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
         ivec2 offset=ivec2(i,j);
         uvec2 id=uvec2(cell+offset);
         uint key=randomBits(id.x*0x9e3779b9u+id.y*0xb5297a4du+uint(shift)*193357u+cloudSeed);
         vec4 a=random4(key);
         vec2 q=point-vec2(offset)-.55*(a.xy-.5);
-        if (dot(q,q)>1.45) continue;
+        if (dot(q,q)>1.49) continue;
         vec4 m=random4(randomBits(key^0x3c6ef372u));
-        bool storm=tower && a.z>.59;
         int family=low?0:tower?(storm?3:2):1;
-        int asset=family*8+int(key>>29);
+        int asset=family*8+int(randomBits(key^0xb3f661d9u)>>29);
         vec3 tile=vec3(asset&3,(asset>>2)&3,asset>>4);
-        float base=low?mix(139.,283.,m.x):tower?mix(224.,398.,m.x):mix(232.,427.,m.x);
-        float height=low?mix(78.,202.,a.w):tower?(storm?mix(1670.,2540.,a.w):mix(760.,1530.,a.w))
-                                                         :mix(230.,620.,a.w);
+        float base=low?mix(136.,261.,m.x):tower?mix(224.,364.,m.x):mix(211.,402.,m.x);
+        float height=low?mix(84.,216.,a.w):tower?(storm?mix(1820.,2720.,a.w):mix(906.,1740.,a.w))
+                                                    :mix(250.,728.,a.w);
         if (top<base || bottom>base+height) continue;
-        float width=low?mix(1.12,2.06,m.z):tower?(storm?mix(1.02,1.62,m.z):mix(.56,1.09,m.z))
-                                                     :mix(1.03,1.92,m.z);
+        float width=low?mix(1.09,1.88,m.z):tower?(storm?mix(.68,1.06,m.z):mix(.71,1.18,m.z))
+                                                   :mix(.84,1.56,m.z);
         float angle=storm ? mix(-.46,.95,m.y) : 6.2831853*m.y;
         vec2 axis=vec2(cos(angle),sin(angle));
         mat2 rotation=mat2(axis.x,-axis.y,axis.y,axis.x);
         vec2 stretch=vec2(1.,mix(.93,1.47,m.w))/width;
-        float threshold=low?mix(.43,.84,a.z):tower?(storm?mix(.37,.81,m.w):mix(.21,.68,m.w))
-                                                        :mix(.16,.62,a.z);
+        float threshold=low?mix(.45,.81,a.z):tower?(storm?mix(.41,.87,a.z):mix(.28,.81,a.z))
+                                                       :mix(.16,.60,a.z);
         float shear=height/float(period)*mix(.05,.37,m.z);
         // Mip filtering in template space before resampling the far rings
         // prevents narrow plumes from snapping between adjacent grid points.
@@ -65,7 +65,8 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
             float h=(y-base)/height;
             if (h<=0. || h>=1.) continue;
             vec2 uv=(rotation*(q-vec2(.9397,.342)*(h-.3)*shear))*stretch;
-            float radial=1.-smoothstep(.40,.50,length(uv));
+            float radial=1.-smoothstep(.43,.54,length(uv));
+            radial*=1.-smoothstep(.418,.48,max(abs(uv.x),abs(uv.y)));
             if (radial<=0.) continue;
             vec3 tc=(tile+clamp(vec3(uv+.5,h),.063,.937))*vec3(.25,.25,.5);
             vec3 voxel=textureLod(thermals,tc,lod).rgb;
@@ -73,7 +74,7 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
             if (hull<.004) continue;
             // Premultiply material properties by the hull for interpolation
             // against vacuum. Soft union merges overlapping plume shoulders.
-            float rh=threshold+(tower?.21:.10)*(h-.38);
+            float rh=threshold+(tower?.139:.10)*(h-.44);
             vec4 cloud=vec4(1.,voxel.g,voxel.b,rh)*hull;
             vec4 old=field[s];
             float joined=max(old.r,hull)+.19*min(old.r,hull)*(1.-max(old.r,hull));
@@ -94,6 +95,7 @@ void main() {
     vec4 field[8];
     for (int i=0;i<8;i++) field[i]=vec4(0.);
     bank(block,10,first,level,field);
+    bank(block,11,first,level,field);
     bank(block,12,first,level,field);
     bank(block,9,first,level,field);
     barrier();

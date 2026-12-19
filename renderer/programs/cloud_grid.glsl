@@ -2,7 +2,7 @@
 // and a clamped, quadratically stretched stack in altitude. The two spare
 // half cells keep trilinear filtering away from the other cascades.
 const float CLOUD_RANGE = 24000.;
-const float CLOUD_EXTINCTION = .054;
+const float CLOUD_EXTINCTION = .073;
 const vec4 CLOUD_JOIN = vec4(720.,2880.,8640.,21000.);
 const vec4 CLOUD_END = vec4(960.,3840.,11520.,24000.);
 
