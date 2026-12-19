@@ -47,6 +47,8 @@ public final class Capture {
             new int[0] : Arrays.stream(System.getProperty("voxel.cloudProbes").split(","))
                     .mapToInt(Integer::parseInt).toArray();
     private static int probe;
+    private static float windOffset;
+    private static final float CLOCK = Float.parseFloat(System.getProperty("voxel.fixedTime", "-1"));
 
     private static void selectProbe() {
         if (PROBES.length>0) System.setProperty("voxel.cloudProbe",Integer.toString(PROBES[probe]));
@@ -143,7 +145,19 @@ public final class Capture {
                         "cover", scene==Scene.CLOUD_GRAY ? 185 : Integer.getInteger("voxel.cover",100),
                         "auto_exposure", 0, "exposure", Integer.getInteger("voxel.ev",0)));
             }
-            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(0));
+            // Per-shot simulation time for reproducible weather banks. A single
+            // launch can cover several wind phases without changing time of day.
+            windOffset=0;
+            if (CLOUD_STUDY>=0 && CLOCK>=0) {
+                String key="voxel.wind."+scene.name().toLowerCase(Locale.ROOT);
+                if (System.getProperty(key)!=null) {
+                    float seconds=Float.parseFloat(System.getProperty(key));
+                    if (!Float.isFinite(seconds) || seconds<0) throw new IllegalArgumentException(key);
+                    windOffset=seconds-CLOCK;
+                }
+                LOG.info("Cloud clock {} {} s",scene.name().toLowerCase(Locale.ROOT),CLOCK+windOffset);
+            }
+            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(windOffset+scene.offset(0));
             target = new Vec3(scene.x,scene.y,scene.z);
             if (CHART && stop < GRID_X*GRID_Z) {
                 int row = stop/GRID_X, col = stop%GRID_X;
@@ -176,7 +190,7 @@ public final class Capture {
         if (mc.player.distanceToSqr(target) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
             if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
-            if (CLOUD_STUDY>=0 && Math.abs(mc.level.getThunderLevel(1)-(scene==Scene.CLOUD_THUNDER?1:0))>.02) return;
+            if (CLOUD_STUDY>=0 && Math.abs(mc.level.getThunderLevel(1)-(scene.thundering()?1:0))>.02) return;
             if (!Boolean.getBoolean("voxel.clock") && mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
@@ -332,7 +346,7 @@ public final class Capture {
             // deterministic clock, leaving the server and its daylight alone.
             // Allow the actual weather to settle before measuring each shot.
             var state=mc.gameRenderer.gameRenderState().levelRenderState;
-            int steps=stableFrames+(shot==Scene.CLOUD_FRONT?4*motion:0);
+            int steps=stableFrames+((shot==Scene.CLOUD_FRONT || shot==Scene.CLOUD_STEADY)?4*motion:0);
             state.gameTime=240000L+index*72000L+(stableFrames>0?7200L:0)+steps/3;
             state.worldPartialTicks=(steps%3)/3f;
         }
@@ -400,7 +414,7 @@ public final class Capture {
             // A paused clock eventually disables the environment update.
             // Advance it during measurement and land on the same instant
             // before the first PNG, independent of elapsed wall time.
-            if (CLOUD_STUDY>=0) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset((stableFrames-SAMPLES)/60f);
+            if (CLOUD_STUDY>=0) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(windOffset+(stableFrames-SAMPLES)/60f);
             if (!CloudComparison.MODE.isEmpty()) {
                 String file=CloudComparison.sample(name,stableFrames-1,SAMPLES/4);
                 if (file!=null) {
@@ -424,7 +438,7 @@ public final class Capture {
         }
 
         int duration = switch (scene) {
-            case CLOUD_ASCENT, CLOUD_FRONT, CLOUD_RISE, CLOUD_CLIMB -> 300;
+            case CLOUD_ASCENT, CLOUD_FRONT, CLOUD_STEADY, CLOUD_RISE, CLOUD_CLIMB -> 300;
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
@@ -476,7 +490,7 @@ public final class Capture {
             }
         }
         if (sequence && ++motion < duration) {
-            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(motion));
+            if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(windOffset+scene.offset(motion));
             if (CLOUD_STUDY<0 && ((!followPath && !ANIMATE) || SETTLE == 1)) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);

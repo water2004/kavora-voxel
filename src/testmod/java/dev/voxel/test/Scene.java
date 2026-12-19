@@ -295,6 +295,20 @@ enum Scene {
     CLOUD_CANOPY(-402, 1680, -366, 101, 22, 9100),
     // Optional camera bank for worlds with tall terrain. The terrain
     // generator is selected by the test instance, never by the renderer.
+    CLOUD_SHELF(91, 872, -4150, 35, -7, 2300),
+    CLOUD_SPIRE(-290, 1270, -4455, 109, 3, 8240),
+    CLOUD_ANVIL(-772, 865, -3206, 115, -14, 2500),
+    CLOUD_TEMPESTCLEAR(91, 872, -4150, 56, -18, 2300),
+    CLOUD_TEMPESTRAIN(91, 872, -4150, 56, -18, 2300),
+    CLOUD_SHEAR(-772, 865, -3206, -142, -19, 2500),
+    CLOUD_SHEARRAIN(-772, 865, -3206, -142, -19, 2500),
+    CLOUD_SHEARSTORM(-772, 865, -3206, -142, -19, 2500),
+    CLOUD_TEMPEST(91, 872, -4150, 56, -18, 2300),
+    CLOUD_RAINPEAK(380, 1264, -4838, 41, -8, 2200),
+    CLOUD_ALPINESIDE(380, 1264, -4838, 124, -6, 2300),
+    CLOUD_UPPER(380, 1264, -4838, 95, 0, 2300),
+    CLOUD_STRATA(380, 1900, -4838, 42, 39, 2200, new Sweep(-240, -140, 275, -15, 5)),
+    CLOUD_ISLANDS(-292, 1840, -4422, 23, 43, 2200),
     CLOUD_WALL(-292, 1265, -4422, 96, -33, 2200),
     // Clear of the large cumulus volumes for ice-layer inspection.
     CLOUD_ICE_LOOK(-292, 3380, -4422, 96, -33, 2200),
@@ -336,6 +350,9 @@ enum Scene {
     CLOUD_THUNDER(-402, 122, -366, -90, -22, 2500),
     CLOUD_ASCENT(-402, 145, -366, 105, -34, 8900, new Sweep(-200, 710, -60, 8, 61)),
     CLOUD_DRIFT(-155, 186, -849, 115, -4, 2100, new Sweep(-112, 38, -38, 0, -4)),
+    // Control clips isolate temporal jitter, then wind, then weather.
+    CLOUD_LOCK(-402, 122, -366, -90, -22, 2500),
+    CLOUD_STEADY(-402, 122, -366, -90, -22, 2500),
     CLOUD_FRONT(-402, 122, -366, -90, -22, 2500),
     CLOUD_RIM(-402, 122, -366, -90, -28, 1550),
     CLOUD_PAN(-402, 122, -366, -94, -28, 1550, new Sweep(0, 0, 0, 8, 0)),
@@ -411,6 +428,7 @@ enum Scene {
         // All offsets apply to the requested fixed simulation time. TRANSIT
         // alone advances the simulation at 30x. Other sweeps sample at 60 Hz.
         return switch (this) {
+            case CLOUD_LOCK -> 0;
             case TRANSIT -> 100 + .5f * frame;
             case CROSSPLANE -> 733.5f + frame / 60f;
             case SPORES -> 104 + frame / 60f;
@@ -446,9 +464,13 @@ enum Scene {
         };
     }
 
+    boolean thundering() {
+        return this==CLOUD_THUNDER || this==CLOUD_TEMPEST || this==CLOUD_SHEARSTORM;
+    }
+
     boolean raining() {
         return switch (this) {
-            case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS, RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, CLOUD_RAIN, CLOUD_THUNDER, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
+            case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS, RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, CLOUD_RAIN, CLOUD_THUNDER, CLOUD_TEMPEST, CLOUD_TEMPESTRAIN, CLOUD_SHEARRAIN, CLOUD_SHEARSTORM, CLOUD_RAINPEAK, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
             default -> false;
         };
     }
@@ -483,7 +505,7 @@ enum Scene {
         var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
-        server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), this==CLOUD_THUNDER);
+        server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), thundering());
         player.setGameMode(this==HAND_WALK ? GameType.SURVIVAL : this == TORCH_BREAK || held() ? GameType.CREATIVE : GameType.SPECTATOR);
         if (this == TORCH_BREAK || held()) {
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
