@@ -19,7 +19,7 @@ public final class FrameState {
     private double x,y,z,time,turn,travel,advance;
     private double sunX,sunY,lightX,lightY,fade;
     private boolean lunar,flash,wasFlashing,immersed,temporal,mediumChanged;
-    private double lastSky,lastTime;
+    private double lastSky,lastTime,lastStorm;
     private int steady,mapFrames,nextSteady,nextMapFrames;
     private int debug,medium,particles,columnRadius;
     private float vision,darkness,blindness;
@@ -108,15 +108,19 @@ public final class FrameState {
     }
 
     private int skyStride(Expressions v,boolean continuous,boolean matrix) {
-        double change=abs(skyWeather-lastSky);
+        double change=max(abs(skyWeather-lastSky),abs(storm-lastStorm));
         boolean flashEdge=flash!=wasFlashing;
         boolean still=continuous && travel==0 && advance==0 && turn==0 && change==0 && !flashEdge;
-        nextSteady=still?min(steady+1,5):0;
+        // Finish the staggered updates after pausing. The last liquid
+        // ring is current on frame 3, its last lighting slice on frame
+        // 10, then the four environment stripes complete on frame 13.
+        int settle=v.get("clouds")!=0 ? 14 : 4;
+        nextSteady=still?min(steady+1,settle):0;
         boolean fast=advance<0 || advance>.05 || abs(turn)>.0003 || change>.002 ||
                 travel+9*advance>max(0,960-y)*.001;
         int stride;
         if (v.get("daylight")!=0)
-            stride=v.get("full_sky")!=0 || !continuous || flashEdge ? 1 : nextSteady>=4 ? 0 : fast ? 1 : 4;
+            stride=v.get("full_sky")!=0 || !continuous || flashEdge ? 1 : nextSteady>=settle ? 0 : fast ? 1 : 4;
         else stride=v.get("end")!=0 && (!continuous || floor(time*16)!=floor(lastTime*16))?1:0;
         boolean update=matrix && stride!=0 && (stride==1 || mapFrames==0);
         nextMapFrames=!matrix?0:stride==0?mapFrames:update?stride-1:mapFrames-1;
@@ -179,6 +183,7 @@ public final class FrameState {
         clouds.commit();
         lastTime=time;
         lastSky=skyWeather;
+        lastStorm=storm;
         wasFlashing=flash;
         steady=nextSteady;
         mapFrames=nextMapFrames;
