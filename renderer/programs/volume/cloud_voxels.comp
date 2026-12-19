@@ -1,6 +1,7 @@
 #include "cloud_grid.glsl"
 layout(binding=144) uniform sampler3D thermals;
 layout(binding=145,rgba8) uniform writeonly image3D structureOut;
+layout(binding=167,r8) uniform writeonly image3D insideOut;
 layout(binding=149,r8) uniform writeonly image3D occupancyOut;
 
 // 8 x 8 columns, eight levels per thread. Only entering bricks evaluate
@@ -22,7 +23,7 @@ vec4 random4(uint key) {
 // One seed per global cell. The centre, deflection, and maximum extent
 // keep the support inside a three-by-three neighbourhood. Offsets use
 // integer quotient and remainder even when wind carries us across zero.
-void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
+void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float inside[8]) {
     int period=1<<shift;
     ivec2 cell=b>>shift;
     vec2 point=vec2(b&(period-1))/float(period)-.5;
@@ -56,7 +57,12 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
         vec2 stretch=vec2(1.,mix(.93,1.47,m.w))/width;
         float threshold=low?mix(.45,.81,a.z):tower?(storm?mix(.41,.87,a.z):mix(.28,.81,a.z))
                                                        :mix(.16,.60,a.z);
-        float shear=height/float(period)*mix(.05,.37,m.z);
+        float inclination=mix(.05,.37,m.z);
+        float shear=height/float(period)*inclination;
+        // Each stamp stores the inward distance in units of half the
+        // template width (32 voxels). A lower bound on the minimum scale
+        // of the sheared stamp is adequate for the glow, never for skipping.
+        float scale=min(height,float(period)/max(stretch.x,stretch.y))/(1.+inclination);
         // Mip filtering in template space before resampling the far rings
         // prevents narrow plumes from snapping between adjacent grid points.
         float lod=clamp(log2(cloudResidual[level].z*47./(width*float(period))),0.,3.);
@@ -69,9 +75,12 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8]) {
             radial*=1.-smoothstep(.418,.48,max(abs(uv.x),abs(uv.y)));
             if (radial<=0.) continue;
             vec3 tc=(tile+clamp(vec3(uv+.5,h),.063,.937))*vec3(.25,.25,.5);
-            vec3 voxel=textureLod(thermals,tc,lod).rgb;
+            vec4 voxel=textureLod(thermals,tc,lod);
             float hull=voxel.r*radial*smoothstep(0.,.09,min(h,1.-h));
             if (hull<.004) continue;
+            float inset=min(.54-length(uv),.48-max(abs(uv.x),abs(uv.y)));
+            float depth=min(.5*voxel.a,min(inset,min(h,1.-h)))*scale;
+            inside[s]=max(inside[s],depth/128.);
             // Premultiply material properties by the hull for interpolation
             // against vacuum. Soft union merges overlapping plume shoulders.
             float rh=threshold+(tower?.139:.10)*(h-.44);
@@ -93,14 +102,19 @@ void main() {
     ivec2 cell=cloudWindow[level].xy+id.xy-128;
     ivec2 block=cloudBlock(cell,level);
     vec4 field[8];
-    for (int i=0;i<8;i++) field[i]=vec4(0.);
-    bank(block,10,first,level,field);
-    bank(block,11,first,level,field);
-    bank(block,12,first,level,field);
-    bank(block,9,first,level,field);
+    float inside[8];
+    for (int i=0;i<8;i++) {
+        field[i]=vec4(0.);
+        inside[i]=0.;
+    }
+    bank(block,10,first,level,field,inside);
+    bank(block,11,first,level,field,inside);
+    bank(block,12,first,level,field,inside);
+    bank(block,9,first,level,field,inside);
     barrier();
     int quadrant=((id.x>>2)&1)+2*((id.y>>2)&1);
     for (int s=0;s<8;s++) {
+        imageStore(insideOut,ivec3(cell&255,level*64+first+s),vec4(inside[s]));
         imageStore(structureOut,ivec3(cell&255,level*64+first+s),field[s]);
         if (field[s].r>0.) atomicOr(occupied[quadrant+4*(s/2)],1u);
     }
