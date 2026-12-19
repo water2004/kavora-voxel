@@ -116,10 +116,7 @@ float noise(vec2 pixel) {
     return fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));
 }
 
-// Match Sodium's horizontal and vertical visibility limits. Only the
-// final strip can sample the registered light from the other renderer.
+#include "overlap.glsl"
 float overlapWeight(vec3 pos) {
-    if (!terrestrial) return 0.;
-    float range = max(abs(pos.y),length(pos.xz));
-    return smoothstep(0.865,1.020,range/max(48.,terrainDistance));
+    return terrestrial ? terrainOverlap(pos) : 0.;
 }

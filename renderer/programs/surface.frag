@@ -1,5 +1,11 @@
 
 #include "parameters.glsl"
+layout(std140,binding=KV_BIND_CAMERA) uniform Camera {
+#include "api/camera.glsl"
+};
+#include "api/view.glsl"
+#include "overlap.glsl"
+layout(binding=KV_BIND_OPAQUE_DEPTH) uniform sampler2D solidDepth;
 layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(location=0) in vec2 uv;
 layout(location=1) flat in uvec3 material;
@@ -15,6 +21,10 @@ void main() {
     vec2 dx = dFdx(uv)*size, dy = dFdy(uv)*size;
     vec3 px=dFdx(relative), py=dFdy(relative);
     if (dot(relative,relative)<1.) discard;
+    // HORIZON only consumes mesh pixels through gaps or in the overlap.
+    // Testing the actual opaque depth keeps cutouts and unloaded chunks open.
+    float z=texelFetch(solidDepth,ivec2(gl_FragCoord.xy),0).r;
+    if (z>0. && terrainOverlap(kvViewPosition(gl_FragCoord.xy/vec2(viewSize),z))<=0.) discard;
     vec2 coord=uv;
     uint normalAo=0u, spec=0u, meta=material.x;
     if (material.z!=0u) {
