@@ -16,17 +16,19 @@ import time
 import numpy as np
 from scipy import fft, ndimage as nd
 
+from front import Front, Thermals
+
 N = 128
 
 
 def open_solver(path):
     """Open the CPU kernels from flow.cpp. All state is managed by NumPy."""
     flow = ct.CDLL(str(path.resolve(strict=True)))
-    if flow.cloud_flow_abi() != 1:
+    if flow.cloud_flow_abi() != 5:
         raise RuntimeError("flow.cpp and wrapper have different ABIs")
     array = np.ctypeslib.ndpointer(dtype=np.float32, flags=("C_CONTIGUOUS", "ALIGNED"))
-    flow.force.argtypes = [ct.c_int, *([array] * 3), *([ct.c_float] * 5)]
-    flow.advect.argtypes = [ct.c_int, *([array] * 3), *([ct.c_float] * 4)]
+    flow.force.argtypes = [ct.c_int, *([array] * 3), *([ct.c_float] * 10), ct.c_int, ct.c_float]
+    flow.advect.argtypes = [ct.c_int, *([array] * 3), *([ct.c_float] * 7), ct.c_int, ct.c_float]
     flow.force.restype = flow.advect.restype = None
     return flow
 
@@ -48,6 +50,12 @@ class System:
     fade_steps: float = 0.0
     bed_spread: float = 1.4
     flank: float = 0.0
+    mixing: float = 0.0
+    outflow: float = 0.0
+    sustain: float = 1.0
+    parcel: float = 0.0
+    detrain: float = 0.0
+    jet_depth: float = 0.0
 
 
 def load_systems():
@@ -63,6 +71,14 @@ def load_systems():
             or system.duration < 8
             or system.pitch <= 0
             or not 0 <= system.flank <= 1
+            or not 0 <= system.mixing <= 2
+            or not 0 <= system.outflow <= 3
+            or not 0 < system.sustain <= 1.0
+            or not 0 <= system.parcel <= 2.0
+            or not 0 <= system.detrain <= 1.0
+            or (system.jet_depth != 0 and not 8 <= system.jet_depth < system.cap - 12)
+            or (system.mixing == 0 and (system.detrain or system.parcel))
+            or (system.mixing == 0) != (system.outflow == 0)
             or not 0 <= system.bed_spread <= 4.0
             or not 0 <= system.fade_steps < system.duration
         ):
@@ -110,9 +126,9 @@ def emitter(rng, groups, system, x, z, radius, birth, power):
         np.arange(s.start, s.stop, dtype=np.float32) - c for s, c in zip(box, [bed, z, x])
     )
     dy, dz, dx = dy[:, None, None], dz[None, :, None], dx[None, None, :]
-    dist = ((dx * sx + dz * sz) ** 2 * stretch + (dx * sz - dz * sx) ** 2 / stretch) / radius**2 + (
-        dy / 4.2
-    ) ** 2
+    dist = (
+        (dx * sx + dz * sz) ** 2 * stretch + (dx * sz - dz * sx) ** 2 / stretch
+    ) / radius**2 + (dy / 4.2) ** 2
     dist += 0.21 * noise(rng, (4, 6, 6), dist.shape)
     pocket = ramp(1.78, -0.03, dist).astype(np.float32)
     period = rng.uniform(7.5, 16.0)
@@ -156,7 +172,8 @@ def inject(state, groups, frame, system):
             # can still condense under the updraft as it stops being replenished.
             remaining = system.duration - frame
             life = min(
-                system.fade_steps * (0.92 + 0.34 * np.sin(phase)), 0.41 * (system.duration - start)
+                system.fade_steps * (0.92 + 0.34 * np.sin(phase)),
+                0.41 * (system.duration - start),
             )
             pulse *= np.float32(ramp(0.0, max(1.0, life), remaining))
         block = state[region]
@@ -233,7 +250,9 @@ def simulate(flow, index, trace=None):
     div = np.empty((N, N, N), np.float32)
     for i in range(3):
         state[..., i] = 0.51 * noise(rng, 17, div.shape) + 0.23 * noise(rng, 38, div.shape)
-    vents = sources(rng, config)
+    vents = Front(rng, config, N) if config.mixing else sources(rng, config)
+    bubbles = Thermals(rng, config) if config.parcel else None
+    momentum = int(config.parcel > 0 or config.detrain > 0)
     # Eigenvalues of the seven-point Neumann pressure operator. Suppress
     # the zero mode to give the potential a unique mean.
     k = 2 * (np.cos(np.arange(N, dtype=np.float32) * np.pi / N) - 1)
@@ -242,8 +261,13 @@ def simulate(flow, index, trace=None):
     np.reciprocal(inverse, out=inverse)
     inverse[0, 0, 0] = 0
     for t in range(config.duration):
-        inject(state, vents, t, config)
-        if t > 7 and t % 3 == 0:
+        if config.mixing:
+            vents.inject(state, t)
+        else:
+            inject(state, vents, t, config)
+        if bubbles:
+            bubbles.step(state, t)
+        elif t > 7 and t % 3 == 0:
             thermal_bursts(rng, state, config)
         flow.force(
             N,
@@ -255,11 +279,32 @@ def simulate(flow, index, trace=None):
             config.wind,
             config.heat,
             0.272 + 0.047 * config.flank,
+            config.mixing,
+            config.shear,
+            config.turn,
+            config.outflow,
+            config.detrain,
+            momentum,
+            config.jet_depth,
         )
         kspace = fft.dctn(div, overwrite_x=True, workers=1)
         kspace *= inverse
         p = fft.idctn(kspace, overwrite_x=True, workers=1)
-        flow.advect(N, state, p, temp, config.wind, config.cap, config.shear, config.turn)
+        flow.advect(
+            N,
+            state,
+            p,
+            temp,
+            config.wind,
+            config.cap,
+            config.shear,
+            config.turn,
+            config.mixing,
+            config.outflow,
+            config.detrain,
+            momentum,
+            config.jet_depth,
+        )
         if trace is not None and ((t + 1) % 2 == 0 or t + 1 == config.duration):
             trace.append(trajectory_point(state, t + 1))
 
@@ -276,7 +321,7 @@ def simulate(flow, index, trace=None):
     bounds = np.array([[s.start for s in box], [s.stop for s in box]], np.int32)
     extent = (bounds[1] - bounds[0])[[2, 0, 1]] * config.pitch
     if np.any(bounds[0] == 0) or np.any(bounds[1] == N):
-        raise ValueError(f"occupied bounding box touches CFD walls for {index}")
+        raise ValueError(f"cloud {index} touches CFD walls, bounds {bounds.tolist()}")
     print(
         index,
         bounds.tolist(),

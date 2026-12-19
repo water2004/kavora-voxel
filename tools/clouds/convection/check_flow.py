@@ -115,7 +115,9 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--index", nargs="+", type=int, choices=range(len(SYSTEMS)))
     parser.add_argument("--trace", action="store_true", help="require matching trajectories")
-    parser.add_argument("--compare", type=Path, help="reference directory for reporting deviations")
+    parser.add_argument(
+        "--compare", type=Path, help="reference directory for reporting deviations"
+    )
     args = parser.parse_args()
     distinct = {}
     rows = [audit(args, idx, distinct) for idx in args.index or range(len(SYSTEMS))]
