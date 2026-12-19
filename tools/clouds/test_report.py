@@ -101,6 +101,41 @@ class TimingTest(unittest.TestCase):
         result = report.summarize(self.parse()["test_motion"])
         self.assertIsNone(result["driver"][0])
 
+    def test_driver_polled_only_at_retirement_and_phase_closure(self):
+        for i, row in enumerate(self.rows):
+            row["frame"] = 92 + i
+            row["after_ms"] = .125
+            marks = {k: v for k, v in row.items() if k.endswith("_ms") and k != "gpu_frame_ms"}
+            head = {k: v for k, v in row.items() if k not in marks}
+            self.rows[i] = {**head, "before_ms": 120 - sum(marks.values()), **marks}
+        sampled = self.parse()
+        self.assertIsNone(report.summarize(sampled["test"])["driver"][0])
+        self.assertEqual(self.audit["driver_polls"]["test_motion"], [96])
+        self.assertEqual(report.summarize(sampled["test_motion"])["driver"][0], 2)
+        self.rows[4]["after_ms"] = .75
+        with self.assertRaisesRegex(ValueError, "Inconsistent"):
+            self.parse()
+
+    def test_mixed_world_study_but_matched_scenes(self):
+        sources = [{"directory": scene, "variant": "a", "scenes": [scene],
+                    "run": dict(world=world, time=t, distance=d), "cameras": {}}
+                   for scene, world, t, d in (("plain", "run", 120, 10), ("peak", "alpine", 1440, 12))]
+        info = {"output": [1, 1]}
+        report.check_sources(info, sources)
+        self.assertEqual(info["conditions"]["per_scene"]["peak"]["time"], 1440)
+        sources[1]["scenes"] = ["plain"]
+        with self.assertRaisesRegex(ValueError, "world"):
+            report.check_sources(info, sources)
+
+    def test_matching_wind_overrides(self):
+        sources = [{"directory": name, "variant": name, "scenes": ["plain"],
+                    "run": dict(time=base), "cameras": {"plain": {"wind_s": 1440}}}
+                   for name, base in (("a", 120), ("b", 300))]
+        report.check_sources({"output": [1, 1]}, sources)
+        sources[1]["cameras"]["plain"]["wind_s"] = 120
+        with self.assertRaisesRegex(ValueError, "time"):
+            report.check_sources({"output": [1, 1]}, sources)
+
     def test_mismatched_camera_rejected(self):
         sources = [{"directory": "test", "variant": var, "run": {}, "scenes": ["test"],
                     "cameras": {"test": {"yaw": yaw}}} for var, yaw in (("a", 0), ("b", 1))]

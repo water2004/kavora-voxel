@@ -6,6 +6,7 @@ Only PNG headers and end markers are read. The viewer opens the originals.
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -46,8 +47,10 @@ def quantile(values, q):
 def summarize(rows):
     result = {"n": len(rows)}
     for key in rows[0]:
-        values = [r[key] for r in rows]
-        if key in MEMORY and min(values) < 0:
+        # Driver memory is polled on retirement every 32 frame IDs.
+        # Never treat the 31 carried-forward rows as fresh observations.
+        values = [r[key] for r in rows if r[key] is not None]
+        if key in MEMORY and (not values or min(values) < 0):
             # Missing VK_EXT_memory_budget must not look like a measurement.
             result[key] = [None] * len(LABELS)
             continue
@@ -93,6 +96,7 @@ def read_run(directory, profile, root):
         if "Saved screenshot as" in text or any((directory / "png").glob("*.png")):
             raise ValueError(f"Unexpected screenshot readback in timing run {directory}")
     video = directory / "kavora-voxel.json"
+    config = None
     if video.exists():
         config = read_json(video)
         if config.get("frame_generation", 0):
@@ -102,6 +106,16 @@ def read_run(directory, profile, root):
         evidence.append("frame_generation=0, upscaler=0")
     if "Presented interpolated + real frame" in text:
         raise ValueError(f"Frame generation active in {log}")
+    args = directory / "launch.args"
+    if args.exists():
+        flags = dict(re.findall(r'^"?-Dvoxel\.([^=\r\n]+)=([^"\r\n]*)',
+                               args.read_text(encoding="utf-8-sig"), re.M))
+        if "profileMotion" in flags and flags["profileMotion"].lower() != str(profile).lower():
+            raise ValueError(f"Contradictory profileMotion in {args}")
+        if flags.get("settle", "1") != "1":
+            raise ValueError(f"Non-unit frame settling in {args}")
+    terrain = directory / "tectonic.json"
+    terrain_hash = hashlib.sha256(terrain.read_bytes()).hexdigest() if terrain.exists() else None
     devices = re.findall(r"Using graphics device: (.+)", text)
     drivers = re.findall(r"Using graphics backend Vulkan, using drivers: (.+)", text)
     cameras = {}
@@ -114,7 +128,16 @@ def read_run(directory, profile, root):
     for name, ticks, rain in re.findall(r"Sampling voxel scene (\w+) at (\d+) ticks, rain ([\d.]+)", text):
         if name in cameras:
             cameras[name].update(ticks=int(ticks), rain=round(float(rain), 1))
+    clocks = {name: float(value) for name, value in re.findall(r"Cloud clock (\w+) ([\d.+Ee-]+) s", text)}
+    for name, camera in cameras.items():
+        camera["wind_s"] = clocks.get(name, run.get("time"))
+    for name, count, box, angle, brightness, rain, thunder in re.findall(
+            r"Cloud conditions (\w+) (\d+) sky (.+?) angle (.+?) rad, brightness (.+?), rain (.+?), thunder ([^\s]+)", text):
+        if name in cameras and int(count) == run.get("samples"):
+            cameras[name]["sky"] = [box, round(float(angle), 5), round(float(brightness), 2),
+                                    round(float(rain), 2), round(float(thunder), 2)]
     return {"directory": relative(directory, root), "timing": profile, "run": run,
+            "video": config, "terrain": terrain_hash,
             "evidence": evidence, "cameras": cameras, "gpu": devices[-1] if devices else None,
             "driver": drivers[-1] if drivers else None}
 
@@ -147,7 +170,17 @@ def parse_profile(path, warm, expected, scenes, audit):
     frames = defaultdict(list)
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        fields = set(reader.fieldnames or ())
+        header = reader.fieldnames or []
+        fields = set(header)
+        if len(fields) != len(header):
+            raise ValueError(f"Duplicate columns in {path}")
+        intervals = []
+        if "before_ms" in fields or "after_ms" in fields:
+            intervals = header[header.index("before_ms"):header.index("after_ms")+1]
+            if not intervals or not all(k.endswith("_ms") for k in intervals):
+                raise ValueError(f"Invalid Vulkan timestamp range in {path}")
+            audit.update(intervals=intervals, worst_residual_ms=0.0, driver_polls={})
+        last_usage = -1
         if "environment_ms" not in fields or not {"volume_ms", "cloud_trace_ms"} & fields:
             raise ValueError(f"Expected per-pass Vulkan timestamps in {path}")
         groups = {k: [s for s in v if s + "_ms" in fields] for k, v in GROUPS.items()}
@@ -157,6 +190,9 @@ def parse_profile(path, warm, expected, scenes, audit):
             raise ValueError(f"Unaccounted cloud stages {unknown}")
         audit.update(groups=groups, ranges={})
         for row in reader:
+            frame = int(row["frame"])
+            poll = last_usage < 0 or frame % 32 == 0
+            last_usage = int(row[MEMORY["driver"]])
             name = row["scene"]
             if name.removesuffix("_motion") not in scenes:
                 continue
@@ -164,8 +200,27 @@ def parse_profile(path, warm, expected, scenes, audit):
                 raise ValueError(f"Resolution changed within {path} at frame {row['frame']}")
             if row["isolated"] != audit.setdefault("isolated", row["isolated"]):
                 raise ValueError(f"Mixed isolation settings in {path}")
-            frames[name].append(int(row["frame"]))
-            samples[name].append(read_times(row, groups, path))
+            times = read_times(row, groups, path)
+            if intervals:
+                marks = [float(row[k]) for k in intervals]
+                gap = abs(math.fsum(marks) - times["gpu"])
+                # Adjacent intervals and whole-frame duration are independently
+                # rounded to .0001 ms in GpuProfile.millis().
+                if (not all(math.isfinite(v) and v >= 0 for v in marks)
+                        or gap > (len(marks) + 1) * .00005 + 1e-9):
+                    raise ValueError(f"Inconsistent Vulkan timestamps in {path} at frame {frame}")
+                audit["worst_residual_ms"] = max(audit["worst_residual_ms"], round(gap, 7))
+                if last_usage >= 0 and not poll:
+                    times["driver"] = None
+            if "executed_passes" in fields:
+                extents = [int(row[k]) for k in ("trace_w", "trace_h", "layer_w", "layer_h")]
+                if extents != audit.setdefault("extents", extents):
+                    raise ValueError(f"Cloud dimensions changed in {path} at frame {frame}")
+                if "volume_ms" in fields and "mode" in audit["run"]:
+                    if int(row["matrix_batch"]) != audit["run"]["mode"]:
+                        raise ValueError(f"Unexpected matrix path in {path} at frame {frame}")
+            frames[name].append(frame)
+            samples[name].append(times)
 
     run = audit["run"]
     if not samples:
@@ -188,6 +243,9 @@ def parse_profile(path, warm, expected, scenes, audit):
             raise ValueError(f"No motion profile for {scene} in {path}")
         audit["ranges"][name] = dict(first=ids[0], skipped=skip, start=ids[skip], last=ids[-1],
                                      count=count - skip)
+        if intervals:
+            audit["driver_polls"][name] = [i for i, row in zip(ids[skip:], rows[skip:])
+                                           if row["driver"] is not None and row["driver"] >= 0]
         yield name, rows[skip:]
 
 
@@ -239,12 +297,11 @@ def summary_row(variant, output, key, metrics):
 def check_sources(info, sources):
     # An exposure, pose or driver mismatch can make equally named scenes
     # incomparable, even when both PNGs have the correct dimensions.
-    shared, renderers, cameras = {}, {}, {}
+    shared, renderers, cameras, conditions = {}, {}, {}, {}
     for source in sources:
         run = source["run"]
         directory = source["directory"]
-        values = {k: run.get(k) for k in ("time", "cover", "ev", "distance", "quick")}
-        values.update({k: source.get(k) for k in ("gpu", "driver", "isolated")})
+        values = {k: source.get(k) for k in ("gpu", "driver", "isolated")}
         values.update({k: run.get(k) for k in ("width", "height")})
         for key, size in zip(("width", "height"), info["output"]):
             if values[key] is not None and values[key] != size:
@@ -260,12 +317,24 @@ def check_sources(info, sources):
         for name in source["scenes"]:
             if source["cameras"] and name not in source["cameras"]:
                 raise ValueError(f"{directory} is missing camera data for {name}")
-            for k, value in source["cameras"].get(name, {}).items():
+            # Alpine and lowland scenes can intentionally occupy different
+            # worlds, wind clocks and terrain budgets. Match by scene.
+            camera = source["cameras"].get(name, {})
+            settings = {k: run.get(k) for k in ("world", "cover", "ev", "distance", "quick")}
+            settings["time"] = camera.get("wind_s", run.get("time"))
+            if name == "cloud_gray":
+                settings["cover"] = 185
+            settings.update(video=source.get("video"), terrain=source.get("terrain"))
+            match = conditions.setdefault(name, {})
+            for k, value in settings.items():
+                if value is not None and value != match.setdefault(k, value):
+                    raise ValueError(f"{directory} {name} {k}={value} differs from {match[k]}")
+            for k, value in camera.items():
                 reference = cameras.setdefault(name, {})
                 if value != reference.setdefault(k, value):
                     raise ValueError(f"{directory} {name} {k}={value} differs from {reference[k]}")
     info["camera"] = cameras
-    info["conditions"] = shared
+    info["conditions"] = dict(shared, per_scene=conditions)
 
 
 def process(variant, scenes, info, root, sources):
@@ -290,6 +359,11 @@ def process(variant, scenes, info, root, sources):
             all_rows[name].extend(rows)
             if name.endswith("_motion"):
                 movement[name].append(rows)
+        if "extents" in source:
+            dims = source["extents"]
+            label = re.match(r"\s*(\d+)\s*[xX×]\s*(\d+)", variant["rays"])
+            if label and list(map(int, label.groups())) != dims[:2]:
+                raise ValueError(f"{path} recorded rays {dims[:2]} differ from {variant['rays']}")
         active.update(k for k, v in source["groups"].items() if v)
         source["scenes"] = [k for k in source["ranges"] if not k.endswith("_motion")]
         sources.append(source)
@@ -320,8 +394,11 @@ def process(variant, scenes, info, root, sources):
         entry = {"images": images, "stats": result}
         if result and len(images) > 1:
             entry.update(reference=results[name], timeline=timeline(movement[key]))
-            buckets["motion"].extend(all_rows[key])
-            buckets["reference"].extend(all_rows[name])
+            # A frozen wind clock can suspend sky updates. Only compare
+            # these rows within the dedicated temporal stability test.
+            if name != "cloud_lock":
+                buckets["motion"].extend(all_rows[key])
+                buckets["reference"].extend(all_rows[name])
         elif result:
             buckets["static"].extend(all_rows[key])
         variant["items"][name] = entry
@@ -364,6 +441,7 @@ def build(file):
         writer.writerows(report)
     info["measured"] = bool(report)
     audit = dict(manifest=file.name, warmup=info["warmup"], output=info["output"], sources=sources,
+                 conditions=info["conditions"],
                  definition={"cloud": list(GROUPS), "cloud_with_water": ["cloud", "water", "water_screen"],
                              "update": ["volume", "distance"], "field_updates": ["weather", "update", "light"],
                              "memory_bytes": MEMORY,
