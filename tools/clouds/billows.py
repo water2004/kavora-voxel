@@ -1,206 +1,236 @@
-"""Bake a tileable four-channel cloud erosion field. Requires NumPy and SciPy.
+"""Bake a seamless four-channel 128^3 erosion field and seven box mips.
 
-Axis order in memory is height, z, x, channel. Each channel is a scalar
-for erosion within an independently authored volumetric envelope. RG
-are two scales of compact rising cells. BA are the counterparts for wisps.
-The noise design is inspired by the visual analysis and channel pairing
-in A. Schneider, Nubis³ (2023), notes pp. 97-125. No samples, source code
-or textures from the talk or Houdini are used to construct this field.
+Layout is (height, z, x, RGBA) in C order. The RG pair stores coarse/fine
+wispy thresholds. BA stores coarse/fine billowy thresholds. Higher values
+erase more material in both pairs. Requires NumPy and SciPy.
+
+References:
+  A. Schneider, Nubis Cubed (2023), pp. 97-125 with notes, and the
+  published noise authoring parameters and sampler in the Voxel Cloud Pack.
+  https://www.schneidervfx.com/
+  https://www.sidefx.com/docs/houdini/nodes/vop/turbnoise.html
+  https://www.sidefx.com/docs/hdk/alligator_2alligator_8_c-example.html
+The generator uses local PCG draws, an independent scatter algorithm and
+a periodic vector potential. It needs no external assets or Houdini files.
 """
+
+from __future__ import annotations
 import argparse
-import hashlib
 import gzip
+import hashlib
+import math
 from pathlib import Path
 
 import numpy as np
-from scipy import ndimage as nd
+from scipy import ndimage as nd, fft
 
 N = 128
+BLEND = 20
+PAD = N + BLEND
+# Empirical transfer of this impulse lattice to the measured contrast.
+# Per channel the tuple holds the median, exponent and fine-scale gain.
+WISP_RESPONSE = ((0.136, 1.19, 0.32), (0.1486, 1.102, 0.17))
+BILLOW_RESPONSE = ((0.1174, 1.09, 0.53), (0.1163, 1.11, 0.30))
 
 
-def bands(rng, frequency):
-    """Power-distance bubbles with soft shoulders and competition grooves."""
-    side = N / frequency
-    # Scatter sources without a cube lattice. The unstructured packing
-    # produces both solitary bulges and tightly nested cauliflower flanks.
-    count = frequency ** 3
-    pos = rng.uniform(0, N, (count, 3))
-    radius = side * rng.uniform(.71, 1.26, (count, 1))
-    radii = radius * np.exp(rng.normal(0, .107, (count, 3)))
-    strength = rng.uniform(.69, 1.06, count)
-    first = np.zeros((N, N, N), np.float32)
-    next_ = np.zeros_like(first)
-    # Work in the small support of each seed; indices wrap before looking
-    # up the two strongest cells. Ellipsoidal metrics prevent equal-sized
-    # ping-pong balls. Curl advection removes remaining common axes.
-    for center, r, a in zip(pos, radii, strength):
-        lo = np.ceil(center-r).astype(np.int32)
-        hi = np.floor(center+r).astype(np.int32)
-        ij = [np.arange(l, h+1) for l, h in zip(lo, hi)]
-        dy, dz, dx = [((t-u)/s)**2 for t, u, s in zip(ij, center, r)]
-        region = np.ix_(*(t % N for t in ij))
-        value = (a * (1 - (dy[:, None, None]+dz[None, :, None]+dx))).astype(np.float32)
-        old = first[region]
-        first[region] = np.maximum(value, old)
-        next_[region] = np.maximum(next_[region], np.minimum(value, old))
-    # Keep a connected substrate even in grooves and retain curvature in
-    # the interiors. The second surface cuts into the first most where
-    # both plumes have expanded strongly into one another.
-    grooved = first - .87 * next_ * (.32 + .68*first)
-    out = grooved * (.37 + .63*first)
-    return (out - out.mean()) / out.std()
+def impulse_gap(rng, frequency):
+    """Scatter compact radial impulses and keep the margin of the winner.
+
+    Each cell has one randomly weighted centre. A radius of one lattice
+    spacing makes all supports with the same cell coordinates modulo three
+    disjoint. This lets each class scatter by blocks without atomics.
+    """
+    pitch = N / frequency
+    side = int(math.ceil(PAD / pitch)) + 2
+    p = rng.random((side, side, side, 4), dtype="f")
+    for i in range(3):
+        p[..., i] += (np.arange(side, dtype="f") - 1).reshape(
+            tuple(side if j == i else 1 for j in range(3))
+        )
+    p[..., :3] *= pitch
+    p[..., :3] -= 0.5
+    a = np.zeros((PAD,) * 3, dtype="f")
+    b = np.zeros_like(a)
+    if frequency < 8:
+        for pos in p.reshape(-1, 4):
+            lo = np.maximum(np.ceil(pos[:3] - pitch).astype(np.int32), 0)
+            hi = np.minimum(np.ceil(pos[:3] + pitch).astype(np.int32), PAD)
+            if (hi <= lo).any():
+                continue
+            box = tuple(slice(low, high) for low, high in zip(lo, hi))
+            x, y, z = [
+                ((np.arange(low, high, dtype="f") - t) / pitch) ** 2
+                for low, high, t in zip(lo, hi, pos)
+            ]
+            r = np.sqrt(x[:, None, None] + y[None, :, None] + z)
+            v = np.maximum(1.0 - r, 0.0)
+            u = pos[3] * v * v * (3.0 - 2.0 * v)
+            b[box] = np.maximum(b[box], np.minimum(a[box], u))
+            a[box] = np.maximum(a[box], u)
+        return a - b
+    # Keep the block size bounded, even when pitch or padding changes.
+    w = math.ceil(2 * pitch)
+    box = np.arange(w, dtype=np.int32)
+    stride = max(1, 524288 // (w**3))
+    a, b = a.ravel(), b.ravel()
+    for i, j, k in np.ndindex((3, 3, 3)):
+        pts = p[i::3, j::3, k::3].reshape(-1, 4)
+        for offset in range(0, len(pts), stride):
+            group = pts[offset : offset + stride]
+            start = np.ceil(group[:, :3] - pitch).astype(np.int32)
+            xyz = start[:, :, None] + box
+            xyz2 = ((xyz.astype("f") - group[:, :3, None]) / pitch) ** 2
+            xyz2[(xyz < 0) | (xyz >= PAD)] = 2.0
+            d2 = (
+                xyz2[:, 0, :, None, None]
+                + xyz2[:, 1, None, :, None]
+                + xyz2[:, 2, None, None, :]
+            )
+            inside = d2 < 1.0
+            idx = (
+                (xyz[:, 0, :, None, None] * PAD + xyz[:, 1, None, :, None]) * PAD
+                + xyz[:, 2, None, None, :]
+            )[inside]
+            v = 1.0 - np.sqrt(d2[inside])
+            amp = np.broadcast_to(group[:, 3, None, None, None], d2.shape)[inside]
+            u = amp * v * v * (3.0 - 2.0 * v)
+            last = a[idx]
+            b[idx] = np.maximum(b[idx], np.minimum(last, u))
+            a[idx] = np.maximum(last, u)
+    return (a - b).reshape((PAD,) * 3)
 
 
-def curl(rng, sigma):
-    """Periodic incompressible displacement from a smooth vector potential."""
-    potential = [nd.gaussian_filter(rng.standard_normal((N, N, N), dtype=np.float32),
-                                    sigma, mode="wrap") for _ in range(3)]
+def tile(f):
+    """Blend all eight translated corners over a narrow periodic overlap."""
+    t = (np.arange(BLEND, dtype="f") + 0.5) / BLEND
+    t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    for i in range(3):
+        v = f.swapaxes(i, 2)
+        v[..., :BLEND] = v[..., N:] + t * (v[..., :BLEND] - v[..., N:])
+        f = v[..., :N].swapaxes(i, 2)
+    return f.copy()
+
+
+def octaves(rng, frequency, roughness, lattice_ratio, layers=5):
+    """Convert authored VOP rates to our independently calibrated cell size."""
+    out = np.zeros((PAD,) * 3, dtype="f")
+    value = 0.0
+    for k in range(layers):
+        f = lattice_ratio * frequency * (2**k)
+        # Do not feed unresolved sub-voxel impulses back into the texture.
+        if f >= 0.50 * N:
+            break
+        weight = roughness**k
+        out += weight * impulse_gap(rng, f)
+        value += weight
+    return tile(out / value)
+
+
+def curl(rng, frequency):
+    """Periodic 3D curl of independent scalar potentials, with three bands."""
+    potential = np.zeros((3, N, N, N), dtype="f")
+    for j in range(3):
+        f = frequency * (2**j)
+        coords = np.indices((N,) * 3, dtype="f") * (f / N)
+        for i in range(3):
+            knots = rng.standard_normal((f,) * 3, dtype="f")
+            potential[i] += (0.5**j) * nd.map_coordinates(
+                knots, coords, order=3, mode="grid-wrap"
+            )
+
     def diff(i, j):
         return np.roll(potential[i], -1, j) - np.roll(potential[i], 1, j)
 
-    v = np.stack([diff((i+2)%3, (i+1)%3)-diff((i+1)%3, (i+2)%3) for i in range(3)])
-    v /= v.std()
-    return v
+    flow = np.stack(
+        [diff((i + 2) % 3, (i + 1) % 3) - diff((i + 1) % 3, (i + 2) % 3) for i in range(3)]
+    )
+    return flow / flow.std(dtype=np.float64).astype("f")
 
 
-def warp(a, p):
-    return nd.map_coordinates(a, p, mode="grid-wrap", order=1, prefilter=False)
+def phase_pair(coarse, fine, target):
+    """Use a periodic translation to tune overlap across a blend pair.
+
+    We pick a lag in the cross-correlation of the two generated bands.
+    This preserves the spectrum, extrema and curvature of each band.
+    """
+    u = coarse.astype("f") - float(coarse.mean())
+    v = fine.astype("f") - float(fine.mean())
+    cross = fft.rfftn(u, workers=1) * np.conjugate(fft.rfftn(v, workers=1))
+    corr = fft.irfftn(cross, workers=1) / (u.size * u.std() * v.std())
+    samples = corr[::8, ::8, ::8]
+    index = np.argmin(abs(samples - target))
+    shift = tuple(int(8 * i) for i in np.unravel_index(index, samples.shape))
+    return np.roll(fine, shift, axis=(0, 1, 2))
 
 
-def advect(v, steps):
-    # Trace particle paths backwards. Midpoint integration keeps filaments
-    # continuous around eddies where a single offset would fold the domain.
-    p = np.indices((N, N, N), np.float32)
-    speed = v / steps
-    for i in range(steps):
-        at = speed if i == 0 else np.stack([warp(u, p) for u in speed])
-        mid = p - .5*at
-        for j in range(3):
-            p[j] -= warp(speed[j], mid)
-    return p
+def calibrate(x, median, exponent, high_gain):
+    """Correct our lattice and interpolation response before authoring fits.
+
+    Our toroidal blend and discrete curl lose fine contrast. Restore a
+    fraction of the one-voxel residual, then normalize by a robust median.
+    These constants were calibrated against aggregate spectral and erosion
+    statistics. They are local to this generator, not Houdini parameters.
+    """
+    detail = x - nd.gaussian_filter(x, 1.0, mode="wrap")
+    raw = np.maximum(x + high_gain * detail, 0.0)
+    return median * (raw / np.median(raw)) ** exponent
 
 
-def pack(a, mean, deviation):
-    """Shape the tails and preserve the chosen mean across detail types."""
-    a = np.tanh(.65*(a-a.mean())/a.std())
-    a = (a-a.mean()) * (deviation/a.std()) + mean
-    return np.clip(np.rint(a*255), 0, 255).astype(np.uint8)
+def wispy_erosion(x):
+    """Two descending remaps cancel. Positive raw values erase more."""
+    return np.clip((x + 0.1557) / 0.5924, 0.0, 1.0) ** 4
 
 
-def generate(seed):
+def billowy_erosion(x, y):
+    """Retain large impulse centres, keeping a fine varying floor."""
+    grooves = (1.0 - np.clip((x - 0.003) / 0.731, 0.0, 1.0)) ** 6
+    return np.maximum(grooves, 0.214 * (1.0 - np.clip(y, 0.0, 1.0)))
+
+
+def generate(seed=704311):
     rng = np.random.default_rng(seed)
-    broad, medium, fine, tiny = [bands(rng, f) for f in (5, 11, 21, 39)]
-    low = broad + .52*medium + .24*fine + .112*tiny
-    high = .18*broad + .63*medium + .78*fine + .39*tiny
-    a = curl(rng, 5.9)
-    b = curl(rng, 2.45)
-    c = curl(rng, 1.14)
-    cells = advect(.87*a+.34*b+.15*c, 1)
-    filaments = advect(4.8*a+1.85*b+.66*c, 4)
-    # Offset the shared scales before curling. Otherwise a mixed material
-    # would subtract a field from its own negative and lose edge structure.
-    filaments += np.array((47, 23, 88), np.float32)[:, None, None, None]
-    return np.stack([pack(warp(low, cells), .39, .159),
-                     pack(warp(high, cells), .39, .144),
-                     pack(-warp(low, filaments), .61, .17),
-                     pack(-warp(high, filaments), .61, .152)], axis=-1)
-
-
-def fit_field(seed=704311):
-    rng = np.random.default_rng(seed)
-    families = [bands(rng, f) for f in (4, 8, 16, 35)]
-    currents = [curl(rng,f) for f in (7.0, 3.4, 1.28)]
-    return (*families,*currents)
-
-
-def sculpt(fields):
-    mass, buds, edges, tips, a,b,c = fields
-    # Broad bulges receive the least extra detail near their caps. Lobes
-    # have a pronounced centre but a more agitated outer groove. Nested
-    # scales remain spatially coherent as the blend varies with moisture.
-    shoulder = .5 - .5*np.tanh(.87*mass)
-    low = mass + (.29+.25*shoulder)*buds + (.046+.119*shoulder)*edges + .036*tips
-    high = .28*mass + (.85+.17*shoulder)*buds + (.28+.21*shoulder)*edges + (.09+.10*shoulder)*tips
-    cells = advect(1.41*a+.37*b+.113*c, 2)
-    vapor = advect(6.5*a+2.38*b+.79*c,4)
-    vapor += np.array((39,17,70),np.float32)[:,None,None,None]
-    vapor_low = .71*mass+.64*buds+.36*edges+.11*tips
-    vapor_high = .25*mass+.45*buds+.74*edges+.46*tips
-    return np.stack([pack(warp(low,cells),.39,.159),
-                     pack(warp(high,cells),.39,.144),
-                     pack(-warp(vapor_low,vapor),.61,.17),
-                     pack(-warp(vapor_high,vapor),.61,.152)],axis=-1)
+    field = np.empty((N, N, N, 4), dtype="u1")
+    # VOP frequency, curl frequency and advection factor. The vector
+    # potential is spline interpolated. Its gradient scales with cf.
+    for i, (rate, cf, offset) in enumerate(((3.9 / 1.7, 3, 0.01), (3.9, 5, 0.005))):
+        raw = octaves(rng, rate, 0.608, 0.745)
+        flow = curl(rng, cf)
+        coords = np.indices((N,) * 3, dtype="f") + (N * cf * offset) * flow
+        x = nd.map_coordinates(raw, coords, mode="grid-wrap", order=3)
+        x = calibrate(x, *WISP_RESPONSE[i])
+        field[..., i] = np.rint(wispy_erosion(x) * 255.0).astype("u1")
+    for i, rate in enumerate((3.4, 5.0), 2):
+        x = octaves(rng, rate, 0.5, 0.8)
+        y = np.sqrt(octaves(rng, 26.5, 0.5, 0.8))
+        x = calibrate(x, *BILLOW_RESPONSE[i - 2])
+        field[..., i] = np.rint(billowy_erosion(x, 0.89 * y) * 255.0).astype("u1")
+    for i, target in ((0, 0.13), (2, 0.04)):
+        field[..., i + 1] = phase_pair(field[..., i], field[..., i + 1], target)
+    return field
 
 
 def mip_chain(field):
-    # Integer box average in the same byte layout as the renderer.
-    a = field
     for n in (128, 64, 32, 16, 8, 4, 2, 1):
-        assert a.shape == (n, n, n, 4)
-        yield a
+        assert field.shape == (n, n, n, 4)
+        yield field
         if n > 1:
-            b = a.reshape(n//2, 2, n//2, 2, n//2, 2, 4)
-            a = ((b.sum(axis=(1, 3, 5), dtype=np.uint16)+4)//8).astype(np.uint8)
-
-
-def filtered_deviation(field):
-    """Exact deviation of a uniformly sampled trilinear texture.
-
-    For a unit interval, integrate the products of two linear interpolants.
-    The central covariance weight is 2/3, neighbours contribute 1/6 each.
-    The 3D second moment is the tensor product of those 1D weights.
-    """
-    f = field.astype(np.float32) / 255
-    f -= f.mean(axis=(0, 1, 2), dtype=np.float64)
-    filtered = f
-    for axis in range(3):
-        filtered = nd.convolve1d(filtered, [1/6, 2/3, 1/6], axis, mode="wrap")
-    return np.sqrt((f * filtered).mean(axis=(0, 1, 2), dtype=np.float64))
-
-
-def compensated_mips(field):
-    """Retain most erosion variance down to the 16 voxel mip.
-
-    Repeated box filtering drives the local erosion threshold toward a
-    constant, turning distant clouds into flat silhouettes. Correct each
-    averaged level independently against its filtered spatial variance,
-    tapering the gain in the final mips to avoid coarse-grid artifacts.
-    """
-    target = filtered_deviation(field)
-    center = np.array([.39, .39, .61, .61]) * 255.
-    for level, raw in enumerate(mip_chain(field)):
-        if level == 0:
-            yield raw
-            continue
-        if level == 7:
-            yield np.rint(center).astype(np.uint8).reshape((1, 1, 1, 4))
-            continue
-        s = filtered_deviation(raw)
-        strength = (1., .985, .945, .90, .68, .43, .22)[level]
-        gain = np.clip(target*strength / np.maximum(s, 1e-4), 1., 2.25)
-        x = raw.astype(np.float64) - raw.mean(axis=(0, 1, 2))
-        result = np.clip(center + x*gain, 0., 255.)
-        # Recentre after clipping to avoid a drift in mean coverage.
-        result += center - result.mean(axis=(0, 1, 2))
-        yield np.clip(np.rint(result), 0, 255).astype(np.uint8)
+            b = field.reshape(n // 2, 2, n // 2, 2, n // 2, 2, 4)
+            field = ((b.sum(axis=(1, 3, 5), dtype=np.uint16) + 4) // 8).astype("u1")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="raw mip-major rgba8 volume")
-    parser.add_argument("--clustered", action="store_true", help="Use broader cells and concentrate detail on the shoulders")
+    parser.add_argument("output", type=Path, help="raw mip-major RGBA8 bytes, or .gz")
     parser.add_argument("--seed", type=int, default=704311)
-    parser.add_argument("--compensate", action="store_true",
-                        help="partly restore trilinear variance at long distances")
     args = parser.parse_args()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    levels = compensated_mips if args.compensate else mip_chain
-    field = sculpt(fit_field(args.seed)) if args.clustered else generate(args.seed)
-    data = b"".join(a.tobytes() for a in levels(field))
+    field = generate(args.seed)
+    data = b"".join(a.tobytes() for a in mip_chain(field))
+    print("raw", hashlib.sha256(data).hexdigest(), len(data))
     if args.output.suffix == ".gz":
         data = gzip.compress(data, compresslevel=6, mtime=0)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(data)
-    print(hashlib.sha256(data).hexdigest(), len(data), args.output)
+    print("file", hashlib.sha256(data).hexdigest(), len(data), args.output)
 
 
 if __name__ == "__main__":

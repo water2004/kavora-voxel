@@ -12,17 +12,16 @@ vec2 opticalDepth(int level,vec2 p,float k) {
 
 layout(binding=168) uniform sampler3D insideTex;
 
-// Schneider, Nubis Cubed (2023), notes p. 125, full up-resolution path.
-// The atlas has R/G billows, B/A wisps and positive *retention*. Reorder
-// it here to the paper's wispy/billowy erosion-channel convention.
+// Schneider, Nubis Cubed (2023), notes p. 125 and VoxelCloudSampler.cg.
+// RG store curled wisps, BA billows. All channels encode erosion.
 float detailDensity(vec4 v,vec3 p,float t,float width) {
     float profile=v.r;
     if (profile<.001) return 0.;
     float kind=saturate(v.b/profile);
     float water=saturate(v.g/profile);
     vec3 point=vec3(p.xz+cloudPhase.xz,p.y);
-    float lod=max(0.,log2(max(.0001,t*.0012)*1.28));
-    vec4 n=1.-textureLod(billowTex,point*.01,lod).barg;
+    float lod=log2(1.+t*.00058);
+    vec4 n=textureLod(billowTex,point*.01,lod);
     float wisp=mix(n.r,n.g,profile);
     float billow=.3*mix(n.b,n.a,sqrt(sqrt(profile)));
     float erosion=mix(wisp,billow,kind);
@@ -33,14 +32,13 @@ float detailDensity(vec4 v,vec3 p,float t,float width) {
         float detail=mix(1.-f.x*f.x,f.y,kind);
         erosion=mix(detail,erosion,.9+.1*range);
     }
-    // ValueErosion's body and the exact mip heuristic aren't specified.
-    // Interpret it as a clamped linear remap of [erosion, 1] onto [0, 1].
+    // Limit the denominator at unit erosion to keep UNORM saturation finite.
     float fine=saturate((profile-erosion)/max(.00001,1.-erosion));
     float scale=water*water;
     scale*=scale;
     float density=pow(fine*scale,mix(.3,.6,max(.00001,scale)));
     if (t<150.) density=pow(density,mix(.5,1.,range))*mix(.666,1.,range);
-    return density;
+    return density*mix(.25,1.,saturate((t-10.)/110.));
 }
 
 float insetAt(int level,vec2 p,float k) {
@@ -100,8 +98,8 @@ vec3 sourceFunction(Incident light,vec3 p,float rho,
     vec3 sun=mainLight();
     // Two detailed samples in front of the lookup point. These distances
     // and the conversion between extinction and water are in game units.
-    float first=sunDensity(p+sun*5.,t,width);
-    float second=sunDensity(p+sun*16.,t,width);
+    float first=reflection?rho:sunDensity(p+sun*5.,t,width);
+    float second=reflection?rho:sunDensity(p+sun*16.,t,width);
     float nearTau=CLOUD_EXTINCTION*(10.*first+14.*second);
     float tau=nearTau+columnAt(p+sun*24.).x;
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
@@ -160,7 +158,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
         }
         // Reference path, 2023 notes p. 174. Limit the step at a
         // foreground occluder, and jitter only the evaluation position.
-        float width=max(1.,.08*sqrt(t));
+        float width=reflection ? 4.+t*.017 : max(1.,.08*sqrt(t));
         if (clear>width) {
             t+=clear;
             continue;
@@ -173,10 +171,10 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
         vec4 mass=materialAt(cascade,p.xz,heightCell(p.y),radius);
         t+=ds;
         if (mass.r<.001) continue;
-        float rho=cloudProbe==1 ? mass.r : detailDensity(mass,p,at,ds);
+        float rho=cloudProbe==1 ? mass.r : reflection ? mass.g : detailDensity(mass,p,at,ds);
         if (rho<.0005) continue;
         float absorbed=tr*(1.-exp(-CLOUD_EXTINCTION*ds*rho));
-        vec3 source=sourceFunction(light,p,rho,mass.r,at,ds,reflection);
+        vec3 source=sourceFunction(light,p,rho,mass.g,at,ds,reflection);
         energy+=absorbed*source;
         moment+=absorbed*at;
         tr-=absorbed;
