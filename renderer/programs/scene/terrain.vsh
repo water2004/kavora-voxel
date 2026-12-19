@@ -17,6 +17,11 @@ layout(location=3) out vec2 illumination;
 layout(location=4) flat out uint surface;
 layout(location=5) flat out float arrival;
 layout(location=6) out float bakedShade;
+#ifdef LAB_PBR
+uniform usampler2D u_LabIndex;
+#include "api/lab_index.glsl"
+layout(location=7) flat out int labId;
+#endif
 
 void main() {
     _vert_init();
@@ -25,6 +30,11 @@ void main() {
     position = cameraRelative + tile * 16. + _vert_position;
     gl_Position = u_ProjectionMatrix * (u_ModelViewMatrix * vec4(position, 1.));
     atlasUV = _vert_tex_diffuse_coord + u_TexCoordShrink * _vert_tex_diffuse_coord_bias;
+#ifdef LAB_PBR
+    // The compressed UV is biased *inside* the face before Sodium's
+    // filter correction. A corner on a tile edge thus selects its owner.
+    labId=labMaterial(ivec2(_vert_tex_diffuse_coord/u_TexelSize));
+#endif
     illumination = clamp((_vert_tex_light_coord * 256. - 8.) / 240., 0., 1.);
     tint = _vert_color;
     uint encoded = (a_Position.x >> 30u) | ((a_Position.y >> 30u) << 2u);
