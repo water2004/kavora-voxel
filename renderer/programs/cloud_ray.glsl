@@ -241,7 +241,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     return vec4(airPerspective(energy/alpha,d,meanRange)*alpha,alpha);
 }
 
-vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceDecks(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
     vec4 water=traceCumulus(d,min(CLOUD_RANGE,reach),jitter,reflection,meanRange);
     if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
     float t;
@@ -252,4 +252,13 @@ vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanR
     float iceWeight=ice.a*(behind?1.-water.a:1.);
     meanRange=min(CLOUD_SKY,mix(meanRange,t,iceWeight/max(.0001,sum.a)));
     return sum;
+}
+
+// Weight the haze by the cloud opacity just as the pipeline weights
+// the unoccluded background by its complementary transmittance.
+vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+    vec4 layer=traceDecks(d,reach,jitter,reflection,meanRange);
+    if (layer.a<.0001) return layer;
+    layer.rgb=layer.a*beyondFroxels(layer.rgb/layer.a,d,meanRange,worldPosition.y,reflection);
+    return layer;
 }

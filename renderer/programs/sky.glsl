@@ -24,6 +24,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     return mix(1.,visibility,strength*weight*skyScale.y);
 }
 
+#include "haze.glsl"
 #include "environment_ray.glsl"
 
 vec4 environment(vec3 d) {
