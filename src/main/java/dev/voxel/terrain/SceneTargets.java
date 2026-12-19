@@ -58,8 +58,18 @@ public final class SceneTargets implements AutoCloseable {
     }
 
     void begin(RenderTarget frame,boolean lab) {
+        if (mapped && !lab) releaseMaterials();
         mapped=lab;
         resize(frame,false);
+    }
+
+    void releaseMaterials() {
+        mapped=false;
+        for (var a:targets.values()) if (a.lab && a.target!=null) {
+            a.target.destroyBuffers();
+            a.target=null;
+            a.written=false;
+        }
     }
 
     void reset() {

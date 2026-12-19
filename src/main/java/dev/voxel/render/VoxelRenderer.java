@@ -155,6 +155,7 @@ public final class VoxelRenderer implements WorldRenderer {
     @Override public void beginFrame(boolean enabled) {
         if (!started) SceneShaders.install(spec.capture);
         started=true;
+        scene.terrain.releaseStaleMaterials();
         var client = Minecraft.getInstance();
         boolean levelChanged = level != client.level;
         if (levelChanged) {

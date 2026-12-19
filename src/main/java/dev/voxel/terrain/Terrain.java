@@ -83,6 +83,13 @@ public final class Terrain implements AutoCloseable {
         ActorPass.INSTANCE.writeData(depth);
     }
 
+    public void releaseStaleMaterials() {
+        if (materials.atlas==null || !materials.atlas.isClosed()) return;
+        actors.close();
+        materials.close();
+        if (SceneShaders.targets!=null) SceneShaders.targets.releaseMaterials();
+    }
+
     void prepareMaterials() {
         var blocks=net.minecraft.client.Minecraft.getInstance().getAtlasManager()
                 .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);

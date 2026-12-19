@@ -61,6 +61,10 @@ public final class SceneShaders {
         };
     }
 
+    public static void cleared(Map<RenderPipeline,CompiledRenderPipeline> owner) {
+        entries.removeIf(entry -> entry.owner==owner);
+    }
+
     public static void retire() {
         for (var entry:entries) {
             var compiled=entry.owner.remove(entry.pipeline);
