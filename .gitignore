@@ -4,6 +4,7 @@
 /build/
 /run/
 /evidence/
+/recordings/
 /out/
 .idea/
 *.iml

@@ -47,12 +47,27 @@ sourceSets {
         compileClasspath += main.compileClasspath + main.output
         runtimeClasspath += main.runtimeClasspath + main.output
     }
+    replay {
+        compileClasspath += main.compileClasspath
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
 }
+
+processReplayResources {
+    inputs.property 'version', version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+tasks.register('replayJar', Jar) {
+    archiveBaseName = 'kavora-replay'
+    from sourceSets.replay.output
+}
+assemble.dependsOn replayJar
 
 loom {
     mods {
         'kavora-voxel' { sourceSet sourceSets.main }
         voxeltest { sourceSet sourceSets.testmod }
+        'kavora-replay' { sourceSet sourceSets.replay }
     }
     runs {
         client {
@@ -64,6 +79,13 @@ loom {
             source sourceSets.testmod
             vmArgs "-Dvoxel.scenes=${project.findProperty('scenes') ?: 'smoke'}", '-Dvoxel.profile=true'
             System.properties.findAll { k,v -> k.startsWith('voxel.') }.each { k,v -> vmArgs "-D$k=$v" }
+        }
+        replay {
+            inherit client
+            source sourceSets.replay
+            runDir = project.findProperty('replayDir') ?: '.dev/replays/default'
+            vmArgs '-Dkavora.replay.benchmark=true', '-Dvoxel.profile=true'
+            if (project.hasProperty('replayScreenshots')) vmArgs '-Dkavora.replay.screenshots=true'
         }
     }
 }

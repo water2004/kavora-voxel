@@ -1,0 +1,13 @@
+{
+  "key.category.kavora-replay.route": "Kavora Replay",
+  "key.kavora-replay.record": "Start or stop recording",
+  "key.kavora-replay.mark": "Mark current moment",
+  "replay.start": "Recording  ·  %s to mark  ·  %s to stop",
+  "replay.live": "Recording  %s  ·  %s to stop",
+  "replay.mark": "Marked #%s  ·  %s",
+  "replay.saving": "Recording stopped. Saving…",
+  "replay.saved": "Saved %s s  ·  %s",
+  "replay.unavailable": "Record in a private single-player world while unmounted and in control of your own camera",
+  "replay.error": "Could not save recording. Check the directory and log.",
+  "replay.empty": "No complete ticks recorded"
+}

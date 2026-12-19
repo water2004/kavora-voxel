@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "kavora-replay",
+  "name": "Kavora Replay",
+  "version": "${version}",
+  "description": "Record single-player routes and benchmark them on a disposable world copy.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.kavora.replay.Replay"] },
+  "mixins": ["kavora-replay.mixins.json"],
+  "depends": {
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.165.0"
+  }
+}

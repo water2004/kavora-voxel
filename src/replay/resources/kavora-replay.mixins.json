@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.kavora.replay.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ClientMixin", "KeyAccess", "PlayerMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

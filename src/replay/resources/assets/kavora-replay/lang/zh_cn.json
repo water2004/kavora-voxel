@@ -1,0 +1,13 @@
+{
+  "key.category.kavora-replay.route": "Kavora 回放",
+  "key.kavora-replay.record": "开始或结束录制",
+  "key.kavora-replay.mark": "标记当前时刻",
+  "replay.start": "开始录制  ·  %s 标记  ·  %s 结束",
+  "replay.live": "录制中  %s  ·  %s 结束",
+  "replay.mark": "已标记 #%s  ·  %s",
+  "replay.saving": "录制结束，正在保存…",
+  "replay.saved": "已保存 %s 秒  ·  %s",
+  "replay.unavailable": "请在未开放局域网的单人世界中录制，且不要骑乘或旁观其他实体",
+  "replay.error": "无法保存录制，请检查目录及日志",
+  "replay.empty": "未录到完整的游戏刻"
+}
