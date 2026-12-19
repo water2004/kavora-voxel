@@ -2,11 +2,11 @@
 #include "parameters.glsl"
 layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(location=0) in vec2 uv;
-layout(location=1) flat in uvec2 material;
+layout(location=1) flat in uvec3 material;
 layout(location=3) flat in vec4 bounds;
 layout(location=2) in vec3 relative;
 layout(location=0) out uvec4 gbuffer;
-layout(binding=KV_BIND_LAB_INDEX) uniform sampler2D u_LabIndex;
+layout(binding=KV_BIND_LAB_INDEX) uniform usampler2D u_LabIndex;
 #define LAB_ATLAS blockAtlas
 #include "api/lab_sample.glsl"
 
@@ -16,11 +16,11 @@ void main() {
     vec3 px=dFdx(relative), py=dFdy(relative);
     if (dot(relative,relative)<1.) discard;
     vec2 coord=uv;
-    uint normalAo=0u, spec=0u, meta=material.x&0x7fffffffu;
-    if ((material.x&0x80000000u)!=0u) {
+    uint normalAo=0u, spec=0u, meta=material.x;
+    if (material.z!=0u) {
         vec3 n=normalize(cross(px,py));
         if (dot(n,relative)>0.) n=-n;
-        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py,vec3(shadowState.xy,0.));
+        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py,vec3(shadowState.xy,0.),int(material.z));
         meta |= lab.flags<<22;
         normalAo=packUnorm4x8(vec4(lab.normal*.5+.5,lab.ao));
         spec=packUnorm4x8(lab.spec);

@@ -6,7 +6,7 @@ layout(location=3) out vec4 details;
 #ifdef LAB_PBR
 #define LAB_ATLAS Sampler0
 #ifndef LAB_SINGLE
-uniform sampler2D u_LabIndex;
+uniform usampler2D u_LabIndex;
 #endif
 #ifdef LAB_HAS_N
 uniform sampler2D u_LabNormal;
@@ -55,7 +55,7 @@ void main() {
 #endif
 #ifdef LAB_PBR
     vec2 coord=uv, du=dFdx(uv), dv=dFdy(uv);
-    LabSample lab=sampleLab(coord,du,dv,normalize(n),cameraRelative,dFdx(cameraRelative),dFdy(cameraRelative),vec3(0.));
+    LabSample lab=sampleLab(coord,du,dv,normalize(n),cameraRelative,dFdx(cameraRelative),dFdy(cameraRelative),vec3(0.),-1);
     vec4 texel=textureGrad(Sampler0,coord,du,dv);
 #else
     vec4 texel=texture(Sampler0,uv);

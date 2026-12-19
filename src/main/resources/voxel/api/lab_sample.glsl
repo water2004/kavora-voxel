@@ -14,11 +14,24 @@ struct LabSample {
 #define LAB_SPECULAR LAB_ATLAS
 #endif
 #ifndef LAB_SINGLE
-vec4 labEntry(int i) {
-    int width = textureSize(u_LabIndex,0).x/4;
-    ivec2 p=ivec2(4*(i%width),i/width);
-    return vec4(texelFetch(u_LabIndex,p,0).x, texelFetch(u_LabIndex,p+ivec2(1,0),0).x,
-                texelFetch(u_LabIndex,p+ivec2(2,0),0).x, texelFetch(u_LabIndex,p+ivec2(3,0),0).x);
+ivec4 labEntry(int i) {
+    int width=textureSize(u_LabIndex,0).x;
+    return ivec4(texelFetch(u_LabIndex,ivec2(i&(width-1),i/width),0));
+}
+
+// Root and child addresses are packed four per texel. A negative entry
+// selects a finer tile. Each descent halves the remaining pixel extent.
+int labMaterial(ivec2 pixel) {
+    ivec3 info=labEntry(0).xyz;
+    ivec2 tile=pixel/info.x;
+    int at=tile.x+tile.y*info.y;
+    int id=labEntry(info.z+(at>>2))[at&3];
+    for (int halfSize=info.x>>1; id<0; halfSize>>=1) {
+        ivec2 quadrant=(pixel & halfSize);
+        int child=int(quadrant.x!=0)+2*int(quadrant.y!=0);
+        id=labEntry(info.z+((-id)>>2))[child];
+    }
+    return id;
 }
 
 #endif
@@ -110,11 +123,11 @@ void labRelief(inout vec2 st, vec4 rect, vec4 grid, vec2 u, vec2 v, vec3 t, vec3
 }
 #endif
 
-LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy, vec3 light) {
+LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy, vec3 light, int id) {
     LabSample value = LabSample(n,1.,vec4(0.),0u);
+    vec2 size=vec2(textureSize(LAB_ATLAS,0));
 #ifdef LAB_SINGLE
-    vec4 header=vec4(0.,0.,textureSize(LAB_ATLAS,0));
-    vec4 base=vec4(0.,0.,header.zw);
+    vec4 base=vec4(0.,0.,size);
     vec2 st=fract(uv);
     vec4 normalMap=vec4(0.), specMap=vec4(0.);
 #ifdef LAB_HAS_N
@@ -123,57 +136,51 @@ LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, ve
 #ifdef LAB_HAS_S
     specMap.zw=vec2(textureSize(LAB_SPECULAR,0));
 #endif
-    {
 #else
-    vec4 header = labEntry(0);
-    vec2 at = uv*header.zw;
-    ivec2 tile = ivec2(at/header.x);
-    ivec2 list = ivec2(labEntry(1+tile.x+int(header.y)*tile.y).xy);
-    for (int j=0; j<list.y; ++j) {
-        int i=list.x+j*4;
-        vec4 base=labEntry(i);
-        vec2 st=(at-base.xy)/base.zw;
-        if (any(lessThan(st,vec2(0.))) || any(greaterThanEqual(st,vec2(1.)))) continue;
-        vec4 normalMap=labEntry(i+1), specMap=labEntry(i+2);
+    vec2 at=uv*size;
+    if (id<0) id=labMaterial(ivec2(clamp(at,vec2(0.),size-1.)));
+    if (id==0) return value;
+    int i=1+(id-1)*4;
+    vec4 base=vec4(labEntry(i));
+    if (base.z==0.) return value;
+    vec2 st=clamp((at-base.xy)/base.zw,vec2(0.),vec2(1.));
+    vec4 normalMap=vec4(labEntry(i+1)), specMap=vec4(labEntry(i+2));
 #endif
-        vec2 u=du*header.zw/base.zw, v=dv*header.zw/base.zw;
-        if (normalMap.z>0.) {
-            float lod = labLevel(LAB_NORMAL,u,v,normalMap.zw);
-            float det = u.x*v.y-u.y*v.x;
-            vec3 t = dx*v.y-dy*u.y, b=dy*u.x-dx*v.x;
-            if (abs(det)>1e-20 && min(dot(t,t),dot(b,b))>1e-30) {
-                t=normalize(t)*sign(det);
-                b=normalize(b)*sign(det); // DirectX, +V is down
-                vec3 side=vec3(0.);
-                float shadow=0.;
+    vec2 u=du*size/base.zw, v=dv*size/base.zw;
+    if (normalMap.z>0.) {
+        float lod = labLevel(LAB_NORMAL,u,v,normalMap.zw);
+        float det = u.x*v.y-u.y*v.x;
+        vec3 t = dx*v.y-dy*u.y, b=dy*u.x-dx*v.x;
+        if (abs(det)>1e-20 && min(dot(t,t),dot(b,b))>1e-30) {
+            t=normalize(t)*sign(det);
+            b=normalize(b)*sign(det); // DirectX, +V is down
+            vec3 side=vec3(0.);
+            float shadow=0.;
 #ifndef LAB_RAY
 #ifdef LAB_SINGLE
-                vec4 grid=vec4(normalMap.zw,0.,1.);
+            vec4 grid=vec4(normalMap.zw,0.,1.);
 #else
-                vec4 grid=labEntry(i+3);
+            vec4 grid=vec4(labEntry(i+3));
+            grid.zw/=255.;
 #endif
-                labRelief(st,normalMap,grid,u,v,t,b,n,p,light,side,shadow);
-                uv=labCoord(base,st,labLevel(LAB_ATLAS,u,v,base.zw))/header.zw;
+            labRelief(st,normalMap,grid,u,v,t,b,n,p,light,side,shadow);
+            uv=labCoord(base,st,labLevel(LAB_ATLAS,u,v,base.zw))/size;
 #endif
-                vec4 data=labNormal(normalMap,st,lod);
-                vec2 xy=2.*data.rg-1.;
-                float z=sqrt(max(0.,1.-dot(xy,xy)));
-                vec3 mapped=t*xy.x+b*xy.y+n*z;
-                value.normal=normalize(mapped*(1.-length(side))+side);
-                value.ao=data.b;
-                value.flags=1u | (uint(round(shadow*63.))<<2);
-            }
+            vec4 data=labNormal(normalMap,st,lod);
+            vec2 xy=2.*data.rg-1.;
+            float z=sqrt(max(0.,1.-dot(xy,xy)));
+            vec3 mapped=t*xy.x+b*xy.y+n*z;
+            value.normal=normalize(mapped*(1.-length(side))+side);
+            value.ao=data.b;
+            value.flags=1u | (uint(round(shadow*63.))<<2);
         }
-        if (specMap.z>0.) {
-            // G and B have categorical ranges, A=255 is a sentinel.
-            float level=round(labLevel(LAB_SPECULAR,u,v,specMap.zw));
-            ivec2 pos=ivec2(labCoord(specMap,st,level)*exp2(-level));
-            value.spec=texelFetch(LAB_SPECULAR,pos,int(level));
-            value.flags|=2u;
-        }
-#ifndef LAB_SINGLE
-        break;
-#endif
+    }
+    if (specMap.z>0.) {
+        // G and B have categorical ranges, A=255 is a sentinel.
+        float level=round(labLevel(LAB_SPECULAR,u,v,specMap.zw));
+        ivec2 pos=ivec2(labCoord(specMap,st,level)*exp2(-level));
+        value.spec=texelFetch(LAB_SPECULAR,pos,int(level));
+        value.flags|=2u;
     }
     return value;
 }

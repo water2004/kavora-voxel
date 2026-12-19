@@ -13,7 +13,7 @@ layout(location=6) in float bakedShade;
 layout(location=0) out vec4 albedo;
 layout(location=1) out vec4 material;
 #ifdef LAB_PBR
-uniform sampler2D u_LabIndex;
+uniform usampler2D u_LabIndex;
 #ifndef TRANSPARENT
 layout(std140) uniform ReliefLight { vec4 reliefLight; };
 #endif
@@ -42,7 +42,7 @@ void main() {
 #ifndef TRANSPARENT
     light=reliefLight.xyz;
 #endif
-    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy,light);
+    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy,light,-1);
     mapped = (lab.flags&1u)!=0u;
     uint spec = packUnorm4x8(lab.spec);
     uint aoFlags = uint(round(lab.ao*255.)) | (lab.flags<<8);

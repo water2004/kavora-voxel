@@ -55,7 +55,7 @@ final class SceneBindings {
         long empty=0;
         if (def.missing()==RenderLayout.Missing.zero) {
             var format=depth?RenderLayout.Format.depth32f:RenderLayout.Format.rgba8;
-            if (input==Input.labIndex) format=RenderLayout.Format.r32f;
+            if (input==Input.labIndex) format=RenderLayout.Format.rgba32ui;
             if (input.path().startsWith("attachment."))
                 format=RenderLayout.Format.valueOf(spec.capture.attachments.get(input.path().substring(11)).format());
             empty=resources.zero(format,false).view();

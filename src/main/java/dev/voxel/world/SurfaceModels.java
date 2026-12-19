@@ -1,5 +1,6 @@
 package dev.voxel.world;
 
+import dev.voxel.terrain.LabMipmaps;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -16,8 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** A quad template is shared by all instances, including across biome and region boundaries. */
 final class SurfaceModels {
-    // Four native XYZ / UV vertices, atlas bounds and one material word.
-    static final int STRIDE = (4*5+4+1)*Integer.BYTES;
+    // Four native XYZ / UV vertices, atlas bounds, material and companion index.
+    static final int STRIDE = (4*5+4+2)*Integer.BYTES;
     private static final Direction[] DIRECTIONS = Direction.values();
     private final DistantModels models;
     private final SurfaceWindow window;
@@ -61,6 +62,7 @@ final class SurfaceModels {
         var sprite = q.materialInfo().sprite();
         quads.putFloat(sprite.getU0()).putFloat(sprite.getV0()).putFloat(sprite.getU1()).putFloat(sprite.getV1());
         quads.putInt(meta | q.direction().get3DDataValue()<<19);
+        quads.putInt(((LabMipmaps.Tag)sprite.contents()).voxel$materialIndex());
     }
 
     private Face[] bake(BlockState state) {

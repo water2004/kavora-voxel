@@ -22,11 +22,13 @@ abstract class LabLoaderMixin {
         if (!LabMipmaps.ENABLED) return;
         var byName = new HashMap<Identifier, SpriteContents>();
         for (var s : sprites) byName.put(s.name(),s);
+        int index=0;
         for (var id : byName.keySet()) {
             var n = byName.get(id.withSuffix("_n"));
             var s = byName.get(id.withSuffix("_s"));
             if (n != null) ((LabMipmaps.Tag)n).voxel$material(LabMipmaps.NORMAL);
             if (s != null) ((LabMipmaps.Tag)s).voxel$material(LabMipmaps.SPECULAR);
+            ((LabMipmaps.Tag)byName.get(id)).voxel$materialIndex(n!=null || s!=null ? ++index : 0);
         }
     }
 }

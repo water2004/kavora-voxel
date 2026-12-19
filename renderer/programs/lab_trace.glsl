@@ -1,7 +1,7 @@
 // The voxel palette provides a dominant face and its orientation. Recover
 // the same tangent frame for off-screen hits and 1 m column fallback.
 // An unresolved column without a material ID keeps its measured mean.
-layout(binding=KV_BIND_LAB_INDEX) uniform sampler2D u_LabIndex;
+layout(binding=KV_BIND_LAB_INDEX) uniform usampler2D u_LabIndex;
 #define LAB_ATLAS blockAtlas
 #define LAB_RAY
 #include "api/lab_sample.glsl"
@@ -17,7 +17,7 @@ vec4 sampleFace(uint id,vec3 local,vec3 n,vec3 ray,float span,vec3 tint,out Lab 
     vec2 du = vec2(slope.x,0.), dv = vec2(0.,slope.y);
     lab = unpainted(n);
     if ((packFlags&16384)!=0 && id!=0u) {
-        LabSample m = sampleLab(uv,du,dv,n,ray,f.t,f.b,vec3(0.));
+        LabSample m = sampleLab(uv,du,dv,n,ray,f.t,f.b,vec3(0.),-1);
         lab = Lab(m.normal,m.ao,uvec4(round(m.spec*255.)),m.flags);
     }
     if ((lab.maps&1u)==0u)

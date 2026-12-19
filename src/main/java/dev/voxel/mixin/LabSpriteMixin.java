@@ -15,8 +15,11 @@ abstract class LabSpriteMixin implements LabMipmaps.Tag {
     @Shadow private NativeImage[] byMipLevel;
     @Unique private LabMipmaps voxel$map;
     @Unique private LabMipmaps.Relief voxel$grid;
+    @Unique private int voxel$index;
 
     @Override public void voxel$material(LabMipmaps map) { voxel$map = map; }
+    @Override public void voxel$materialIndex(int id) { voxel$index=id; }
+    @Override public int voxel$materialIndex() { return voxel$index; }
 
     @Override public LabMipmaps.Relief voxel$relief() {
         if (voxel$grid==null) {

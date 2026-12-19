@@ -9,7 +9,7 @@ layout(std430,binding=KV_BIND_MODELS) readonly buffer Surface {
 };
 
 layout(location=0) out vec2 uv;
-layout(location=1) flat out uvec2 material;
+layout(location=1) flat out uvec3 material;
 layout(location=3) flat out vec4 bounds;
 layout(location=2) out vec3 relative;
 
@@ -36,8 +36,8 @@ void main() {
     uv = uintBitsToFloat(uvec2(words[a+3],words[a+4]));
     uint b = data.y+20;
     bounds = uintBitsToFloat(uvec4(words[b],words[b+1],words[b+2],words[b+3]));
-    material = uvec2(words[b+4] | (surfaceParams.lab<<31),
-                     data.z | (((data.x>>20)&15u)*17u<<24));
+    material = uvec3(words[b+4],data.z | (((data.x>>20)&15u)*17u<<24),
+                     surfaceParams.lab!=0u ? words[b+5] : 0u);
     vec3 r = block+local-viewEye;
     relative = r/max(24.,terrainDistance-24.);
     // Same jitter, rotation and bob translation as Sodium. Infinite
