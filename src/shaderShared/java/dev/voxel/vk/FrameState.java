@@ -139,13 +139,12 @@ public final class FrameState {
         int flags=(captured?1:0) | (stride<<1) | (splashes<<8) | (immersed?1024:0)
                 | (v.get("nether")!=0?2048:0) | (v.get("end")!=0?4096:0)
                 | (v.get("surfaceInstances")>0?8192:0) | (v.get("lab")!=0?16384:0) | (mobile?32768:0);
-        double dx=10.2606042998*time,dz=28.1907786236*time;
-        double u=(x-1.5*dx)/20000,w=(z-1.5*dz)/20000;
+        double a=.8*x+.6*z, b=-.6*x+.8*z;
         dst.clear();
         vec(dst,IEEEremainder(x-9.39692620786*time,1000),IEEEremainder(5*time,2000),
                 IEEEremainder(z-3.42020143326*time,1000),radius);
-        vec(dst,IEEEremainder(x-dx,3144000),IEEEremainder(z-dz,3144000),
-                IEEEremainder(-.737368878*u-.675490294*w,1),IEEEremainder(.675490294*u-.737368878*w,1));
+        vec(dst,IEEEremainder((a-31*time)/16384.,1),IEEEremainder((b+2*time)/16384.,1),
+                IEEEremainder((a-18*time)/98304.,1),IEEEremainder((b-3*time)/98304.,1));
         vec(dst,v.get("sun")*.01,v.get("sky_light")*.01,v.get("lamps")*.01,v.get("bounce")*.01);
         vec(dst,v.get("shadows")*.01,v.get("occlusion")*.01,v.get("emissive")*.01,v.get("glass_tint")*.01);
         vec(dst,v.get("clouds")!=0?v.get("cover")*.01:-1,v.get("cloud_shadow")*.01,v.get("galaxy")*.01,v.get("stars")*.01);

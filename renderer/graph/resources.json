@@ -97,7 +97,7 @@
   "textures": [
     {"binding": 82, "file": "sky/galaxy.rg8", "format": "rg8", "size": [8192, 1024], "levels": 6, "sampler": "longitude"},
     {"binding": 83, "file": "sky/stars.rgba8", "format": "rgba8", "size": [162, 972], "levels": 1, "sampler": "nearest"},
-    {"binding": 90, "file": "textures/maps.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 6, "sampler": "periodic", "layers": 3},
+    {"binding": 90, "file": "textures/cirrus.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 11, "sampler": "periodic", "layers": 2},
     {"binding": 91, "file": "textures/billows.rgba8", "format": "rgba8", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
     {"binding": 144, "file": "textures/thermals.rgba8", "format": "rgba8", "size": [256, 256, 128], "levels": 4, "sampler": "periodic"},
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
@@ -114,7 +114,6 @@
     {"binding": 117, "bytes": "worldPages*17*4"},
     {"binding": 131, "bytes": "worldPages*(3+96*8)*4"},
     {"binding": 13, "bytes": 9175040},
-    {"binding": 114, "bytes": 9551872},
-    {"binding": 95, "bytes": 6144, "file": "sky/clouds/revelation_phase.bin"}
+    {"binding": 114, "bytes": 9551872}
   ]
 }

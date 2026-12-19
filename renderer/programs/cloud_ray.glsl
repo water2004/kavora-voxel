@@ -2,6 +2,7 @@
 // in XZ; altitude, material and incident optical depths are view-independent.
 #include "cloud_material.glsl"
 #include "cirrus.glsl"
+layout(binding=91) uniform sampler3D billowTex;
 layout(binding=154) uniform sampler3D opticalTex;
 
 vec2 opticalDepth(int level,vec2 p,float k) {
