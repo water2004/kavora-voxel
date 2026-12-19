@@ -6,17 +6,46 @@ layout(binding=161) uniform sampler2D oldCloud;
 layout(binding=162,rg16f) uniform writeonly image2D guideHistory;
 layout(binding=164) uniform sampler2D oldGuides;
 
+// Separable Catmull-Rom with the four small corner weights omitted.
+// Renormalize, then clip overshoot against valid current samples below.
+vec4 fetchCloudHistory(vec2 uv,vec2 res) {
+    vec2 pos=uv*res-.5;
+    vec2 f=fract(pos);
+    vec2 centre=floor(pos)+.5;
+    vec2 a=-.5*f*(1.-f)*(1.-f);
+    vec2 b=-.5*f*f*(1.-f);
+    vec2 mid=1.-a-b;
+    vec2 at=(centre+f*(.5+f*(2.-1.5*f))/mid)/res;
+    vec2 left=(centre-1.)/res;
+    vec2 right=(centre+2.)/res;
+    vec4 c=textureLod(oldCloud,at,0.)*(mid.x*mid.y);
+    c+=mid.y*(a.x*textureLod(oldCloud,vec2(left.x,at.y),0.)
+            +b.x*textureLod(oldCloud,vec2(right.x,at.y),0.));
+    c+=mid.x*(a.y*textureLod(oldCloud,vec2(at.x,left.y),0.)
+            +b.y*textureLod(oldCloud,vec2(at.x,right.y),0.));
+    return c/(1.-(a.x+b.x)*(a.y+b.y));
+}
+
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 size=imageSize(cloudHistory);
     if (any(greaterThanEqual(p,size))) return;
     vec2 uv=(vec2(p)+.5)/vec2(size);
-    ivec2 pixel=min(ivec2(uv*screen),screen-1);
+    // Rays and history lie on unjittered output centres. The current
+    // inverse matrix and the depth buffer include the raster offset.
+    vec2 physical=uv-jitterPixels.xy/vec2(screen);
+    ivec2 pixel=clamp(ivec2(physical*screen),ivec2(0),screen-1);
     float stop=cloudEndpoint(pixel,texelFetch(opaqueLightTex,pixel,0).a);
     ivec2 extent=textureSize(rawCloud,0);
     vec2 samplePos=uv*vec2(extent)-.5-cloudOffset();
     ivec2 cell=ivec2(floor(samplePos));
     vec2 f=fract(samplePos);
+    // Trust the new measurement most when a ray landed near this
+    // centre. The squared tent avoids filtering the entire history on
+    // every fractional shift of the lattice.
+    vec2 dxy=min(f,1.-f);
+    float confidence=exp2(-9.*dot(dxy,dxy));
+    f=f*f/(f*f+(1.-f)*(1.-f));
     float sum=0.,moment=0.;
     vec4 value=vec4(0.),lo=vec4(65504.),hi=vec4(0.);
     for (int i=0;i<4;i++) {
@@ -38,20 +67,25 @@ void main() {
     value/=max(sum,.0001);
     if (sum>.001 && hi.a>.0001 && temporalReuse>0. && cloudRelight==0 &&
             gradeScale.w>.5 && previousFrameAvailable!=0) {
-        vec3 before=viewRay(uv)*max(1.,t)+eyeDisplacement()+viewDelta;
-        before.xz-=CLOUD_WIND*simulationDelta;
+        vec3 dir=viewRay(physical);
+        vec3 before=dir*max(1.,t)+eyeDisplacement()+viewDelta;
+        vec2 wind=cloudAdvection(worldPosition.y+dir.y*t);
+        before.xz-=wind*simulationDelta;
         vec4 clip=previousVP*vec4(before,1.);
         vec2 oldUV=clip.xy/max(.0001,clip.w)*.5+.5;
+        oldUV+=jitterPixels.zw/vec2(screen);
         if (clip.w>0. && all(greaterThan(oldUV,vec2(0.))) && all(lessThan(oldUV,vec2(1.)))) {
             vec2 last=textureLod(oldGuides,oldUV,0.).rg;
-            vec4 color=textureLod(oldCloud,oldUV,0.);
+            vec4 color=fetchCloudHistory(oldUV,vec2(size));
             float distance=length(before-kvPreviousOpticalOffset());
             float reject=smoothstep(.13,.65,abs(last.x-distance)/max(distance,32.));
             float trust=acceptEndpoint(stop,last)*(1.-reject);
             vec4 pad=.12*(hi-lo)+vec4(.006,.006,.006,.012);
             vec4 clipped=clamp(color,max(vec4(0.),lo-pad),hi+pad);
+            clipped.a=min(1.,clipped.a);
             float change=abs(value.a-clipped.a);
-            float keep=trust*mix(.84,.20,smoothstep(.09,.54,change));
+            float keep=trust*mix(.925-.35*confidence,.15,smoothstep(.09,.51,change));
+            if (clipped.a<.0001) clipped.rgb=vec3(0.);
             value=mix(value,clipped,keep);
         }
     }

@@ -11,6 +11,8 @@ void main() {
     ivec2 size=imageSize(cloudSamples);
     if (any(greaterThanEqual(p,size))) return;
     vec2 uv=(vec2(p)+.5+cloudOffset())/vec2(size);
+    // Only cloudOffset() moves the ray grid. Cancel the raster shift.
+    uv-=jitterPixels.xy/vec2(screen);
     ivec2 pixel=clamp(ivec2(uv*screen),ivec2(0),screen-1);
     float stop=cloudEndpoint(pixel,texelFetch(opaqueLightTex,pixel,0).a);
     vec3 ray=viewRay(uv);

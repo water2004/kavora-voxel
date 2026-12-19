@@ -77,6 +77,13 @@ const float CLOUD_BASE = 96.;
 const float CLOUD_EXTENT = 3072.;
 const vec4 CLOUD_LEVELS = vec4(0.,160.,384.,1000.);
 const vec2 CLOUD_WIND = vec2(9.3969262,3.4202014);
+
+// The dominant crystal texture travels at (31,-2) in the rotated ice
+// basis, i.e. (26,17) in world XZ. Thin superposed layers share a
+// single moment so interpolate through the gap between the two decks.
+vec2 cloudAdvection(float altitude) {
+    return mix(CLOUD_WIND,vec2(26.,17.),smoothstep(3300.,5100.,altitude));
+}
 #include "climate.glsl"
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }

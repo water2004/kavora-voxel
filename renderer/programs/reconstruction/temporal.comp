@@ -121,6 +121,9 @@ void main() {
         float contrast = abs(luminance(bounded-color))/(.06+luminance(color)+luminance(bounded));
         keep *= mix(.926,mix(.85,.68,smoothstep(1.,28.,velocity)),moving);
         keep /= 1.+.86*moving*contrast*(1.-support);
+        // The cloud pass already accumulates subpixel history. Do not
+        // accumulate it twice at full strength. Keep silhouette AA.
+        if (pureSky && current.a < -1.) keep *= .65;
         if (motion.liquid) {
             float shift = translation*float(screen.y)/z;
             keep *= motion.optical*mix(.70,mix(.63,.24,smoothstep(5.,16.,shift)),moving);

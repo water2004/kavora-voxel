@@ -7,6 +7,8 @@ void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p,screen))) return;
     vec2 uv=pixelUv(p);
+    // Match the unjittered history to this frame's raster sample.
+    uv+=jitterPixels.xy/vec2(screen);
     vec4 bg=imageLoad(opaqueLightImage,p);
     float stop=cloudEndpoint(p,bg.a);
     vec2 meta=textureLod(guideLayer,uv,0.).xy;

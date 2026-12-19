@@ -30,8 +30,9 @@ Reprojection reprojectPixel(ivec2 p, vec2 uv, float tag) {
     if (tag < -1.) {
         // Use the same temporal reconstruction as geometry, with the
         // cloud extinction centroid and the previous advected position.
-        before = normalize(pos)*(4096./(-1.-tag))+viewDelta;
-        before.xz -= CLOUD_WIND*simulationDelta;
+        vec3 relative = normalize(pos)*(4096./(-1.-tag));
+        before = relative+viewDelta;
+        before.xz -= cloudAdvection(worldPosition.y+relative.y)*simulationDelta;
     } else if (sky && terrestrial && !immersed && tag > -1.) {
         // Track the stellar sphere even if the player stands still.
         vec2 turn = mix(vec2(0.,1.),vec2(sin(solarDelta),cos(solarDelta)),2.*(tag+1.));
