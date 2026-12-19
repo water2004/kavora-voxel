@@ -36,9 +36,12 @@ void main() {
         t=moment/max(.000001,layer.a);
         layer/=max(total,.0001);
     }
-    // Retain geometry tags. Only pixels truly ending at infinity should
-    // hand their cloud motion to the final TAA / external reconstruction.
-    if (bg.a<0. && stop==CLOUD_SKY && layer.a>.01 && t>0.) {
+    // If a mountain is hidden by the cloud, its outline must not change
+    // reprojection. Keep surface motion at the front and in thin mist.
+    // WATER still owns panes, actors and the first liquid interface.
+    bool sky=bg.a<0. && stop==CLOUD_SKY;
+    bool hidden=bg.a>=1. && layer.a>.85 && t*1.3<stop;
+    if (t>0. && ((sky && layer.a>.01) || hidden)) {
         float covered=luminance(layer.rgb);
         float portion=covered/max(.00001,covered+luminance(bg.rgb)*(1.-layer.a));
         float m=4096.*portion*layer.a/max(t,1.);
