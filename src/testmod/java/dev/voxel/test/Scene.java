@@ -311,6 +311,15 @@ enum Scene {
     // generator is selected by the test instance, never by the renderer.
     CLOUD_SHELF(91, 872, -4150, 35, -7, 2300),
     CLOUD_SPIRE(-290, 1270, -4455, 109, 3, 8240),
+    // Compare the same turret from afternoon through sunset. Keep the
+    // exposure, camera and wind phase unchanged across the series.
+    CLOUD_SUNGOLD(-290, 1270, -4455, 109, 3, 12120),
+    CLOUD_EMBER(-290, 1270, -4455, 109, 3, 12560),
+    CLOUD_SUNDOWN(-290, 1270, -4455, 109, 3, 12840),
+    CLOUD_WARMFRONT(-772, 865, -3206, -76, -10, 23560),
+    CLOUD_GILT(91, 872, -4150, 35, -7, 12320),
+    CLOUD_LASTLIGHT(-627, 962, -3799, 118, -7, 12510),
+    CLOUD_STORMBREAK(91, 872, -4150, 56, -18, 12290),
     CLOUD_ANVIL(-772, 865, -3206, 115, -14, 2500),
     CLOUD_ANVILRAIN(-772, 865, -3206, 115, -14, 2500),
     CLOUD_INCUS(-290, 1270, -4455, 154, -6, 8240),
