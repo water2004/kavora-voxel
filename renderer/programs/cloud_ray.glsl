@@ -13,37 +13,36 @@ vec2 opticalDepth(int level,vec2 p,float k) {
 
 // Schneider, Nubis Cubed (2023), notes p. 125 and VoxelCloudSampler.cg.
 // RG store curled wisps, BA billows. All channels encode erosion.
-float detailDensity(vec4 v,vec3 p,float t,float width) {
+// Return (visible extinction, intrinsic density). Softening the near
+// clip must not change the solar and sky paths at a fixed world point.
+vec2 detailDensity(vec4 v,vec3 p,float t) {
     float profile=v.r;
-    if (profile<.001) return 0.;
+    if (profile<.001) return vec2(0.);
     float kind=saturate(v.b/profile);
     float water=saturate(v.g/profile);
     vec3 point=vec3(p.xz+cloudPhase.xz,p.y);
     float lod=log2(1.+t*.00058);
-    // Whole turns per kilometre keep the wrapped XZ material phase
-    // continuous. The two skewed bases decorrelate shoulders and filaments.
+    // The skew tilts filaments with the prevailing shear. Whole turns
+    // per kilometre keep the wrapped XZ material phase continuous.
     vec3 coord=mat3(7.,-3.,0.,3.,7.,0.,-1.35,1.2,7.616)*point*.001;
     vec4 n=textureLod(billowTex,coord,max(0.,lod-.39));
     float wisp=mix(n.r,n.g,profile);
     float billow=.3*mix(n.b,n.a,sqrt(sqrt(profile)));
-    vec3 large=mat3(3.,1.,0.,-1.,3.,0.,.6,-.5,3.2)*point*.001;
-    vec4 broad=textureLod(billowTex,large,max(0.,lod-1.6));
-    float shell=mix(.88*mix(broad.r,broad.g,profile),.52*mix(broad.b,broad.a,sqrt(profile)),kind);
-    float erosion=min(.999,mix(mix(wisp,billow,kind),shell,.38)*mix(1.13,1.86,kind));
-    float range=saturate((t-50.)*.01);
-    if (t<150.) {
-        vec2 f=abs(2.*abs(2.*n.ga-1.)-1.);
-        f*=f;
-        float detail=mix(1.-f.x*f.x,f.y,kind);
-        erosion=mix(detail,erosion,.9+.1*range);
-    }
-    // Limit the denominator at unit erosion to keep UNORM saturation finite.
+    float erosion=min(.999,mix(wisp,billow,kind)*mix(1.13,1.86,kind));
     float fine=saturate((profile-erosion)/max(.00001,1.-erosion));
     float scale=water*water;
     scale*=scale;
-    float density=pow(fine*scale,mix(.3,.6,max(.00001,scale)));
-    if (t<150.) density=pow(density,mix(.5,1.,range))*mix(.666,1.,range);
-    return density*mix(.25,1.,saturate((t-10.)/110.));
+    float exponent=mix(.3,.6,max(.00001,scale));
+    float intrinsic=pow(fine*scale,exponent);
+    if (t>=150.) return vec2(intrinsic);
+    float range=saturate((t-50.)*.01);
+    vec2 f=abs(2.*abs(2.*n.ga-1.)-1.);
+    f*=f;
+    float detail=mix(1.-f.x*f.x,f.y,kind);
+    erosion=mix(detail,erosion,.9+.1*range);
+    fine=saturate((profile-erosion)/max(.00001,1.-erosion));
+    float visible=pow(fine*scale,exponent*mix(.5,1.,range))*mix(.666,1.,range);
+    return vec2(visible*mix(.25,1.,saturate((t-10.)/110.)),intrinsic);
 }
 
 vec2 columnAt(vec3 p,int level,float r,float k) {
@@ -72,32 +71,46 @@ Incident incident(vec3 d) {
     // Map the g=.2 HG lobe from its back and forward extrema onto
     // the calibrated secondary scattering gain.
     float secondary=1.76+.46*(wide-.55555556)*.75789474;
-    vec3 bounce=vec3(.17,.154,.123)*(.80*airDiffuse()+directLight()*max(0.,mainLight().y));
+    vec3 bounce=ALBEDO*(.80*airDiffuse()+directLight()*max(0.,mainLight().y));
     return Incident(airLight(7)*lightingScale.x,airLight(8)*lightingScale.x,
-                    upper,.46*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9),secondary);
+                    upper,.4*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9),secondary);
 }
 
-float sunDensity(vec3 q,float t,float width) {
-    if (q.y<=CLOUD_BASE || q.y>=CLOUD_BASE+CLOUD_EXTENT) return 0.;
+vec2 sunDensity(vec3 q,float t) {
+    if (q.y<=CLOUD_BASE || q.y>=CLOUD_BASE+CLOUD_EXTENT) return vec2(0.);
     float r=length(q.xz);
     vec4 mass=materialAt(cloudLevel(r),q.xz,heightCell(q.y),r);
-    return detailDensity(mass,q,t,width);
+    return vec2(detailDensity(mass,q,max(t,150.)).y,mass.g);
 }
 
 vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float rho,
-                    float profile,float inward,float t,float width,bool reflection) {
+                    float profile,float inward,float t,bool reflection) {
     if (cloudProbe==1 || cloudProbe==2) return vec3(1.);
     vec2 column=columnAt(p,level,radius,k);
     float tau=column.x;
     if (reflection) {
         tau+=CLOUD_EXTINCTION*CLOUD_NEAR_SUN*profile;
     } else {
-        // Nubis Cubed notes p. 129. Only the first two segments use
-        // upsampled material. The residual column starts after both.
+        // Nubis Cubed notes p. 129. The exact short-path quadrature is
+        // our fit to high resolution paths through independent plumes.
+        // Both estimates integrate a constant field over exactly 48 m.
         vec3 sun=cloudLight();
-        float first=sunDensity(p+sun*5.,t,width);
-        float second=sunDensity(p+sun*16.,t,width);
-        tau+=CLOUD_EXTINCTION*(10.*first+14.*second);
+        vec2 local=vec2(rho,profile);
+        vec2 segment;
+        if (cloudQuality==0) {
+            vec2 mid=sunDensity(p+24.*sun,t);
+            segment=8.*local+24.*mid+16.*mid.yy;
+        } else {
+            vec2 first=sunDensity(p+14.*sun,t);
+            vec2 second=sunDensity(p+37.*sun,t);
+            segment=6.*local+19.*first+23.*second;
+        }
+        tau+=CLOUD_EXTINCTION*segment.x;
+
+        // When the sun is high, the sky and sun paths nearly coincide.
+        // Correct the overhead integral by the local high-frequency residual.
+        float delta=mix(14.*(rho-profile),segment.x-segment.y,saturate(sun.y));
+        column.y=max(0.,column.y+CLOUD_EXTINCTION*delta);
     }
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
     vec3 beam=mix(light.beamLow,light.beamHigh,height);
@@ -110,10 +123,8 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
     // Page 142. Scattering is progressively more probable inside
     // the profile. Deep, sunward paths attenuate as slowly as exp(-.05 t).
     float decay=mix(.25,.05,light.alignment*inward);
-    float size=mix(.89,.53,smoothstep(0.,.33,inward));
-    float multi=profile*exp(-decay*tau*size);
-    float damp=clamp(rho/(profile+.0001),.18,1.24);
-    float gain=light.multiple*mix(.74,1.,light.alignment)*mix(1.,damp,.67);
+    float multi=profile*exp(-decay*tau);
+    float gain=1.25*light.multiple*mix(.74,1.,light.alignment);
     power+=beam*(gain*multi);
     if (cloudProbe==4) return power;
 
@@ -206,10 +217,12 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
         t+=ds;
         vec4 mass=materialAt(cascade,p.xz,k,radius);
         if (mass.r<.001) continue;
-        float rho=cloudProbe==1 ? mass.r : reflection ? mass.g : detailDensity(mass,p,at,ds);
+        vec2 density=cloudProbe==1 ? vec2(mass.r) :
+                     reflection ? vec2(mass.g) : detailDensity(mass,p,at);
+        float rho=density.x;
         if (rho<.0005) continue;
         float absorbed=tr*(1.-exp(-CLOUD_EXTINCTION*ds*rho));
-        vec3 source=sourceFunction(light,p,cascade,radius,k,rho,mass.g,mass.a,at,ds,reflection);
+        vec3 source=sourceFunction(light,p,cascade,radius,k,density.y,mass.g,mass.a,at,reflection);
         energy+=absorbed*source;
         moment+=absorbed*at;
         tr-=absorbed;
