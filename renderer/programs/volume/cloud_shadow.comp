@@ -1,46 +1,29 @@
 #include "formation.glsl"
+#include "cloud_material.glsl"
 layout(binding=72,rgba16f) uniform writeonly image2D cloudShadowOut;
 
-// Store residual beam transmittance at four cloud-relative altitudes.
+// Project the same advected field into four receivers on the light plane.
+// Height-space quadrature keeps every interval anchored during flight.
 void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 res = imageSize(cloudShadowOut);
-    if (any(greaterThanEqual(p,res))) return;
-    vec3 light = mainLight();
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 res=imageSize(cloudShadowOut);
+    vec3 light=mainLight();
     if (light.y<=.04) {
         imageStore(cloudShadowOut,p,vec4(1.));
         return;
     }
-    vec2 q = (vec2(p)+.5-.5*vec2(res))*CLOUD_PITCH;
-    vec3 origin = cloudOrigin()+cloudPlane(light)*q;
-    // Use a common sea-level reference along each light ray. This anchors
-    // quadrature in world height as the camera climbs or crosses the deck.
-    float y0 = 64.-CLOUD_BASE;
-    vec3 base = origin+light*((y0-origin.y)/light.y);
-    float curvature = (1.-light.y*light.y)/(2.*6371000.);
-    vec2 dy = vec2(0.,CLOUD_EXTENT)-y0;
-    vec2 ends = 2.*dy/(light.y+sqrt(light.y*light.y+4.*curvature*dy));
-    float start = ends.x, end = ends.y;
-    vec2 threshold = cloudThreshold(weather);
-    float shell = firstCloudShell(start);
-    vec4 column = vec4(0.);
-    const int limit = 2+int(ceil(log2(1.+CLOUD_EXTENT/(CLOUD_BASE-64.))/CLOUD_STEP));
-    for (int i=0;i<limit;++i) {
-        float front = shell-CLOUD_BIAS;
-        if (front>=end) break;
-        shell *= exp2(CLOUD_STEP);
-        float a = max(front,start);
-        float b = min(shell-CLOUD_BIAS,end);
-        float t = .5*(a+b);
-        vec3 v = base+t*light;
-        v.y += t*t*curvature;
-        float ds = max(0.,b-a);
-        float footprint;
-        float rho = cloudCell(v,light,ds,threshold,footprint);
-        float top = y0+b*(light.y+b*curvature);
-        float dh = ds*(light.y+(a+b)*curvature);
-        vec4 part = (top-CLOUD_LEVELS)/max(dh,1e-6);
-        column += ds*rho*clamp(part,0.,1.);
+    vec2 q=(vec2(p)+.5-.5*vec2(res))*CLOUD_PITCH;
+    vec3 origin=vec3(0.,worldPosition.y,0.)+cloudPlane(light)*q;
+    vec4 tau=vec4(0.);
+    float start=CLOUD_BASE;
+    for (int i=1;i<=32;i++) {
+        float end=cloudHeight(2.*float(i));
+        float height=.5*(start+end);
+        vec3 point=origin+light*((height-origin.y)/light.y);
+        float rho=macroWater(point);
+        vec4 width=clamp(end-CLOUD_BASE-CLOUD_LEVELS,0.,end-start);
+        tau+=rho*width;
+        start=end;
     }
-    imageStore(cloudShadowOut,p,exp(-CLOUD_EXTINCTION*column));
+    imageStore(cloudShadowOut,p,exp((-CLOUD_EXTINCTION/light.y)*tau));
 }

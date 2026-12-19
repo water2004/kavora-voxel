@@ -71,7 +71,17 @@
     {"binding": 49, "format": "r32f", "usage":["storage", "sampled"], "size": ["128", "128", "8"], "sampled": 50, "sampler": "periodic"},
     {"binding": 68, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["96", "96", "96"], "sampled": 69, "sampler": "periodic"},
     {"binding": 70, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["512", "512"], "sampled": 71, "sampler": "periodic"},
-    {"binding": 93, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["32", "64", "64"], "sampled": 94, "sampler": "linear"},
+    {"binding": 145, "format": "rgba8", "usage":["storage", "sampled"], "size":["256", "256", "256"], "sampled": 146, "sampler":"periodic"},
+    {"binding": 147, "format": "rg8", "usage":["storage", "sampled"], "size":["256", "256", "4"], "sampled": 148, "sampler":"periodic"},
+    {"binding": 149, "format": "r8", "usage":["storage"], "size":["64", "64", "128"]},
+    {"binding": 150, "format": "r8", "usage":["storage", "sampled"], "size":["64", "64", "128"], "sampled": 152, "sampler":"nearest"},
+    {"binding": 151, "format": "r8", "usage":["storage"], "size":["64", "64", "128"]},
+    {"binding": 153, "format": "rg8", "usage":["storage", "sampled"], "size":["128", "128", "128"], "sampled": 154, "sampler":"periodic"},
+    {"binding": 155, "format": "rgba16f", "usage":["storage", "sampled"], "size":["cloudW","cloudH"], "sampled": 156},
+    {"binding": 157, "format": "rg16f", "usage":["storage", "sampled"], "size":["cloudW","cloudH"], "sampled": 158},
+    {"binding": 159, "format": "rgba16f", "usage":["storage", "sampled"], "size":["cw","ch"], "sampled": 160, "previous": 161, "samplePrevious": true, "publish":"cloud_reconstruct"},
+    {"binding": 162, "format": "rg16f", "usage":["storage", "sampled"], "size":["cw","ch"], "sampled": 163, "previous": 164, "samplePrevious": true, "publish":"cloud_reconstruct"},
+    {"binding": 165, "format": "rgba16f", "usage":["storage", "sampled"], "sampled": 166},
     {"binding": 72, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["192", "192"], "sampled": 73, "sampler": "linear"},
     {"binding": 74, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["128", "96"], "sampled": 75, "sampler": "linear"},
     {"binding": 76, "format": "r32ui", "usage":["storage", "sampled"], "size": ["512", "1024"], "sampled": 77, "sampler": "nearest"},
@@ -87,8 +97,8 @@
     {"binding": 82, "file": "sky/galaxy.rg8", "format": "rg8", "size": [8192, 1024], "levels": 6, "sampler": "longitude"},
     {"binding": 83, "file": "sky/stars.rgba8", "format": "rgba8", "size": [162, 972], "levels": 1, "sampler": "nearest"},
     {"binding": 90, "file": "textures/maps.rgba8", "format": "rgba8", "size": [1024, 1024], "levels": 6, "sampler": "periodic", "layers": 3},
-    {"binding": 91, "file": "textures/body.rg16", "format": "rg16", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
-    {"binding": 92, "file": "textures/curl.rgba8", "format": "rgba8", "size": [64, 64, 64], "levels": 7, "sampler": "periodic"},
+    {"binding": 91, "file": "textures/billows.rgba8", "format": "rgba8", "size": [128, 128, 128], "levels": 8, "sampler": "periodic"},
+    {"binding": 144, "file": "textures/thermals.rgba8", "format": "rgba8", "size": [256, 256, 128], "levels": 4, "sampler": "periodic"},
     {"binding": 107, "file": "textures/shadow.rg8", "format": "rg8", "size": [64, 64], "levels": 1, "sampler": "nearest", "requires": ["vulkan.rayQuery"]}
   ],
   "buffers": [
@@ -105,23 +115,5 @@
     {"binding": 13, "bytes": 9175040},
     {"binding": 114, "bytes": 9551872},
     {"binding": 95, "bytes": 6144, "file": "sky/clouds/revelation_phase.bin"}
-  ],
-  "batch": {
-    "program": "graph/inference.json",
-    "input": 100,
-    "arena": 101,
-    "when": "daylight&&clouds&&cloud_rendering",
-    "spaces": {
-      "view": {
-        "size": ["cw", "ch"],
-        "mode": 0,
-        "clear": "1"
-      },
-      "sky": {
-        "size": ["512", "160"],
-        "mode": 1,
-        "clear": "updateMap"
-      }
-    }
-  }
+  ]
 }

@@ -1,0 +1,29 @@
+#include "sky.glsl"
+#include "cloud_ray.glsl"
+#include "cloud_screen.glsl"
+#include "fog.glsl"
+
+layout(binding=155,rgba16f) uniform writeonly image2D cloudSamples;
+layout(binding=157,rg16f) uniform writeonly image2D cloudGuides;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(cloudSamples);
+    if (any(greaterThanEqual(p,size))) return;
+    vec2 uv=(vec2(p)+.5+cloudOffset())/vec2(size);
+    ivec2 pixel=clamp(ivec2(uv*screen),ivec2(0),screen-1);
+    float stop=cloudEndpoint(pixel,texelFetch(opaqueLightTex,pixel,0).a);
+    vec3 ray=viewRay(uv);
+    float jitter=gradeScale.w>.5?fract(noise(vec2(p))+.618033989*float(frameNumber&63)):.5;
+    float t;
+    vec4 layer=traceClouds(ray,stop,.07+.86*jitter,false,t);
+    if (layer.a>0.) {
+        // The cloud contribution and the remaining background are each
+        // premultiplied by their own visibility. Their weights sum to one,
+        // including the portion of the fog in front of both contributions.
+        vec4 mist=fogAt(uv,t);
+        layer.rgb=mist.a*layer.rgb+mist.rgb*layer.a;
+    }
+    imageStore(cloudSamples,p,layer);
+    imageStore(cloudGuides,p,vec4(t,stop,0.,0.));
+}

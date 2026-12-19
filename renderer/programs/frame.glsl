@@ -16,9 +16,8 @@ layout(binding=6,r32ui) uniform uimage2D displayImage;
 layout(binding=7,rgba16f) uniform writeonly image2D volumeImage;
 layout(binding=8) uniform sampler2D volumeTex;
 layout(binding=KV_BIND_OPAQUE_DEPTH) uniform sampler2D solidDepth;
-// VOLUME borrows the upper-left quarter for sky coverage and depth
-// moments. After HORIZON, LIGHTING and GLOSS keep a single view's
-// reflection here, separate from the radiance used by screen rays.
+// LIGHTING and GLOSS keep a single view's reflection here, separate
+// from the radiance used by screen rays.
 layout(binding=10,rgba16f) uniform image2D lightImage;
 layout(binding=11) uniform sampler2D lightTex;
 layout(binding=KV_BIND_OPAQUE_COLOR) uniform sampler2D solidColor;
@@ -71,10 +70,10 @@ float viewMagnification() {
     return max(1.,.70020754/max(.01,length(inverseVP[1].xyz)));
 }
 
-const float CLOUD_PITCH = 8.;
-const float CLOUD_BASE = 1244.;
-const float CLOUD_EXTENT = 2000.;
-const vec4 CLOUD_LEVELS = CLOUD_EXTENT*vec4(0.,.09375,.25,.5625);
+const float CLOUD_PITCH = 32.;
+const float CLOUD_BASE = 96.;
+const float CLOUD_EXTENT = 3072.;
+const vec4 CLOUD_LEVELS = vec4(0.,160.,384.,1000.);
 const vec2 CLOUD_WIND = vec2(9.3969262,3.4202014);
 #include "climate.glsl"
 

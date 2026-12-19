@@ -20,7 +20,7 @@ final class CompileShaders {
         var layouts=new LinkedHashMap<String,Program.Binding[]>();
         try (var compiler=new ShaderCompiler()) {
             var seen=new HashSet<String>();
-            for (var kernel:batch.kernels()) {
+            if (batch!=null) for (var kernel:batch.kernels()) {
                 String file=kernel.shader();
                 if (!seen.add(file)) continue;
                 var target=modules.resolve(file+".spv");

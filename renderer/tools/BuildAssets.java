@@ -11,12 +11,16 @@ public final class BuildAssets {
         Path textures=Files.createDirectories(out.resolve("textures"));
         Files.write(textures.resolve("shadow.rg8"),ShadowNoise.generate());
         CloudFields.generate(root,textures);
-        var model=new CloudModel(root.resolve("sky/clouds/transport.bin"));
-        Files.write(textures.resolve("weights.bin"),model.weights);
-        var program=model.program();
-        program.plan(1279,719,0);
-        Files.writeString(Files.createDirectories(out.resolve("graph")).resolve("inference.json"),
-                new com.google.gson.Gson().toJson(program));
-        CompileShaders.compile(RenderLayout.layout(root),program,out);
+        var spec=RenderLayout.layout(root);
+        BatchProgram program=null;
+        if (spec.hasBatch()) {
+            var model=new CloudModel(root.resolve("sky/clouds/transport.bin"));
+            Files.write(textures.resolve("weights.bin"),model.weights);
+            program=model.program();
+            program.plan(1279,719,0);
+            Files.writeString(Files.createDirectories(out.resolve("graph")).resolve("inference.json"),
+                    new com.google.gson.Gson().toJson(program));
+        }
+        CompileShaders.compile(spec,program,out);
     }
 }

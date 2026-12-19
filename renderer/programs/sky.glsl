@@ -11,7 +11,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
     vec3 local = worldPos-worldPosition.xyz;
     vec2 uv = (local*cloudPlane(light))/(CLOUD_PITCH*vec2(textureSize(cloudShadowTex,0)));
-    float weight = 1.-smoothstep(.425,.50,max(abs(uv.x),abs(uv.y)));
+    float weight = 1.-smoothstep(.38,.50,length(uv));
     vec4 t = textureLod(cloudShadowTex,.5+uv,0.);
     float y = max(0.,worldPos.y-CLOUD_BASE);
     vec4 levels = CLOUD_LEVELS;
@@ -20,129 +20,8 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     visibility = mix(visibility,t.b,w.y);
     visibility = mix(visibility,t.a,w.z);
     visibility = mix(visibility,1.,w.w);
-    float strength = .87*smoothstep(.04,.085,light.y)*(1.-.53*rain);
+    float strength = .90*smoothstep(.04,.085,light.y)*(1.-.36*rain);
     return mix(1.,visibility,strength*weight*skyScale.y);
-}
-
-#include "cloud_response.glsl"
-
-// A ray is needed if any pixel in its footprint can see background.
-bool visibleCloudRay(ivec2 p,ivec2 extent) {
-    if(all(equal(extent,screen))) return texelFetch(solidDepth,p,0).r<=0.;
-    vec4 depths=textureGather(solidDepth,(vec2(p)*2.+1.)/vec2(screen),0);
-    return any(lessThanEqual(depths,vec4(0.)));
-}
-
-// Six growing intervals resolve the optical skin of the local cloud.
-// Beyond it, use the same macro volume with a softer reconstruction.
-float cloudBeamDepth(vec3 p, float rho, vec3 light, vec2 threshold, float footprint) {
-    float span = min(1680.,(CLOUD_EXTENT-p.y)/max(.001,light.y));
-    float sum = 0., a = 0.;
-    for (int i=1;i<=6;i++) {
-        float b = span*((exp2(float(i)*.875)-1.)/(exp2(5.25)-1.));
-        float width = b-a;
-        vec3 q = p+light*(a+.44*width);
-        float there = cloudDensity(q,threshold,max(.78*footprint,width*.53));
-        if (i==1) there = mix(there,rho,.20);
-        sum += width*there;
-    }
-    float tau = CLOUD_EXTINCTION*sum;
-    if (tau>=14. || light.y<=0.) return tau;
-    float extra = 0.;
-    for (int i=0;i<5;i++) {
-        if (p.y+a*light.y>=CLOUD_EXTENT) break;
-        float b = a*1.38;
-        vec3 q = p+light*(.5*(a+b));
-        vec4 state = cloudState(q,threshold,(b-a)*.36);
-        if (state.z>.05) extra += (b-a)*cloudProfile(state.xyz).b;
-        a = b;
-    }
-    return tau+CLOUD_EXTINCTION*extra*smoothstep(0.,.053,light.y)*(1.-smoothstep(8.,14.,tau));
-}
-
-vec4 cloudySky(vec3 d, vec3 sun, float rain, out float meanDistance) {
-    meanDistance = 0.;
-    vec3 air = skyAir(d,sun,rain);
-    if (skyScale.x<0.) return vec4(air,1.);
-    float curvature = cloudCurvature(d.y);
-    vec3 origin = cloudOrigin();
-    vec2 threshold = cloudThreshold(rain);
-    vec2 limits = cloudLimits(origin.y,d.y,curvature,CLOUD_EXTENT,CLOUD_RANGE);
-    if (limits.y<=limits.x) return vec4(air,1.);
-
-    vec3 lightDir = sun.y < -0.07 ? -sun : sun;
-    float c = clamp(dot(d, lightDir), -1.0, 1.0);
-#ifdef CLOUD_PREDICTION
-    vec2 source=predictedSource(0);
-#else
-    float phase = phaseLookup(c,false,true);
-    // Approximate the angular memory of the first few scatterings.
-    // A normalized broad lobe leaves the thin rim to the measured phase.
-    float g=cloudAsymmetry(false);
-    float g3=g*g*g;
-    float den=max(1.e-4,1.+g3*g3-2.*g3*c);
-    float forward=(1.-g3*g3)/(den*sqrt(den));
-#endif
-    vec3 baseLight = airLight(7);
-    vec3 topLight = airLight(8);
-    vec3 upper = airLight(4);
-    // Approximate the broad diffuse field at cloud altitude. Desaturate
-    // to account for repeated air/cloud exchange without a blue underside.
-    upper = mix(upper,vec3(luminance(upper)),.42);
-    vec3 radiance = vec3(0.0);
-    float tr = 1.0;
-    // A bright, partly hidden disc can reveal even tiny residuals.
-    float cutoff = mix(.002,.00015,smoothstep(.93,.995,c));
-    // Use a single sequence of distances for sky and reflections. Varying its
-    // phase with camera height moves distant samples even for a static deck.
-    const float ratio = exp2(CLOUD_STEP);
-    float shell = firstCloudShell(limits.x);
-    float dist = 0.;
-    // Bound even a tangent ray travelling through the entire deck.
-    const int limit = 2+int(ceil(log2(1.+CLOUD_RANGE/CLOUD_BIAS)/CLOUD_STEP));
-    for (int i=0;i<limit;++i) {
-        float front = shell-CLOUD_BIAS;
-        if (front>=limits.y) break;
-        shell *= ratio;
-        float nearT = max(front,limits.x);
-        float farT = min(shell-CLOUD_BIAS,limits.y);
-        float ds = max(0.,farT-nearT);
-        float t = .5*(nearT+farT);
-        float footprint;
-        vec3 p = origin+t*d;
-        p.y += t*t*curvature;
-        vec2 column;
-        float rho = cloudCell(p,d,ds,threshold,footprint,column);
-        if (rho<.00002) continue;
-        vec3 beam = mix(baseLight,topLight,clamp(p.y/CLOUD_EXTENT,0.,1.));
-#ifndef CLOUD_PREDICTION
-        float tau = cloudBeamDepth(p,rho,lightDir,threshold,footprint);
-        vec2 source=twoStream(column,tau,phase,d.y,false);
-        // Redistribute only the diffuse part of the slab. The correction
-        // falls to zero in its optically thick, nearly isotropic core.
-        float single=phase*exp(-tau);
-        float memory=.24*exp(-.42*tau)*(1.-.58*rain);
-        source.x+=(source.x-single)*memory*(forward-1.);
-#endif
-        vec3 scatter=cloudSource(column,false,upper,beam,source);
-        float alpha = 1.-exp(-CLOUD_EXTINCTION*ds*rho);
-        radiance += tr*alpha*scatter;
-        dist += tr*alpha*t;
-        tr *= 1.-alpha;
-        if (tr<cutoff) break;
-    }
-    meanDistance = dist/max(1.-tr,.0001);
-    float fade = 1.-smoothstep(15200.,23900.,meanDistance);
-    float visibility = exp(-meanDistance*(.000041+.000142*rain))*fade;
-    float clear = mix(1.,tr,fade);
-    if (clear>.9999) meanDistance = 0.;
-    // The aerosol aureole between the camera and an opaque cloud also
-    // loses its direct beam when the view is close to the light direction.
-    float alignment = exp(-26.*(1.-c));
-    float power = .84*smoothstep(0.,.07,sun.y)+.26*smoothstep(.07,.18,-sun.y);
-    float shade = power*alignment*(1.-tr)*(1.-visibility);
-    vec3 color = mix(air,radiance+tr*air,visibility)-air*shade*(1.-clear);
-    return vec4(color,clear);
 }
 
 #include "environment_ray.glsl"

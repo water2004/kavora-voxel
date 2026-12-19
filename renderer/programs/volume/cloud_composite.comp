@@ -1,0 +1,46 @@
+#include "cloud_screen.glsl"
+layout(binding=160) uniform sampler2D cloudLayer;
+layout(binding=163) uniform sampler2D guideLayer;
+layout(binding=165,rgba16f) uniform writeonly image2D cloudFront;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,screen))) return;
+    vec2 uv=pixelUv(p);
+    vec4 bg=imageLoad(opaqueLightImage,p);
+    float stop=cloudEndpoint(p,bg.a);
+    vec2 meta=textureLod(guideLayer,uv,0.).xy;
+    vec4 layer=textureLod(cloudLayer,uv,0.);
+    float t=meta.x;
+    // A bilinear endpoint different from this pixel means the footprint
+    // straddles at least two surfaces. Gather and renormalize only here.
+    if (abs(stop-meta.y)>.025*stop+1.) {
+        ivec2 extent=textureSize(guideLayer,0);
+        vec2 q=uv*vec2(extent)-.5;
+        vec2 f=fract(q);
+        float total=0.,moment=0.;
+        layer=vec4(0.);
+        for (int i=0;i<4;i++) {
+            ivec2 corner=ivec2(i&1,i>>1);
+            ivec2 tc=clamp(ivec2(floor(q))+corner,ivec2(0),extent-1);
+            vec2 m=texelFetch(guideLayer,tc,0).xy;
+            vec2 w=mix(1.-f,f,vec2(corner));
+            float weight=w.x*w.y*acceptEndpoint(stop,m);
+            vec4 s=texelFetch(cloudLayer,tc,0);
+            layer+=s*weight;
+            total+=weight;
+            moment+=s.a*m.x*weight;
+        }
+        t=moment/max(.000001,layer.a);
+        layer/=max(total,.0001);
+    }
+    // Retain geometry tags. Only pixels truly ending at infinity should
+    // hand their cloud motion to the final TAA / external reconstruction.
+    if (bg.a<0. && stop>=23999. && layer.a>.01 && t>0.) {
+        float covered=luminance(layer.rgb);
+        float portion=covered/max(.00001,covered+luminance(bg.rgb)*(1.-layer.a));
+        float m=4096.*portion*layer.a/max(t,1.);
+        if (m>.0005) imageStore(opaqueLightImage,p,vec4(bg.rgb,-1.-m));
+    }
+    imageStore(cloudFront,p,layer);
+}

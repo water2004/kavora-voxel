@@ -1,5 +1,5 @@
 #include "sky.glsl"
-#include "cirrus.glsl"
+#include "cloud_ray.glsl"
 
 #include "void.glsl"
 #include "galaxy.glsl"
@@ -20,8 +20,9 @@ void main() {
         return;
     }
     vec3 d=environmentRay(p,ivec2(res));
-    float invDepth;
-    vec4 sky = layeredSky(d,true,invDepth);
+    float distance;
+    vec4 layer=traceClouds(d,CLOUD_RANGE,.5,true,distance);
+    vec4 sky=vec4(layer.rgb+(1.-layer.a)*skyAir(d,solar,weather),1.-layer.a);
     float visibility = sky.a*stellarVisibility(d);
     if (visibility>.0001) sky.rgb += visibility*milkyWay(galacticDirection(d),.0123);
     imageStore(environmentImage,p,sky);

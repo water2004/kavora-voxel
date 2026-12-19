@@ -42,29 +42,16 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     return lit;
 }
 
-// Normalize by traced coverage at opaque silhouettes. The volume contains
-// the air boundary and both decks, but no celestial discs.
-vec4 sampleVolume(vec2 uv,vec3 ray,out vec3 aux) {
-    vec2 extent = vec2(textureSize(volumeTex,0));
-    vec2 cell = clamp(uv*extent,vec2(.5),extent-.5);
-    vec4 moments = textureLod(lightTex,cell/vec2(screen),0.);
-    aux = moments.yzw/max(moments.x,.001);
-    if (moments.x<.001) return vec4(skyAir(ray,solar,weather),1.);
-    vec4 clouds = textureLod(volumeTex,uv,0.)/moments.x;
-    return vec4(clouds.rgb,saturate(clouds.a));
-}
-
+// Celestial radiance is a boundary condition. The cloud trace runs after
+// terrain visibility and can terminate on the surface of a mountain.
 vec4 skySample(vec2 uv,vec3 ray) {
-    vec3 aux;
-    vec4 clouds = sampleVolume(uv,ray,aux);
-    vec3 color = clouds.rgb+skyDiscs(ray,solar,weather)*clouds.a;
-    float motion = aux.x*luminance(clouds.rgb)/max(1e-5,luminance(color));
-    // Lower-air fill represents unobserved ground only.
-    if (aux.y>.001) {
-        vec3 scatter = .84*airLight(6)+.56*directLight()*mainLight().y;
-        color += scatter*aux.z-skyAir(ray,solar,weather)*aux.y;
+    vec3 color=skyAir(ray,solar,weather)+skyDiscs(ray,solar,weather);
+    if (dot(ray,solar)<-.9995) {
+        float night=(1.-smoothstep(-.21,-.055,solar.y))*smoothstep(0.,.19,ray.y);
+        color-=night*moonTint()*vec3(.68,.65,.60)*cloudNoise(ray*118.,512,true)
+                 *(1.-weather)*(1.-weather);
     }
-    return vec4(max(vec3(0.),color),-1.-motion);
+    return vec4(max(vec3(0.),color),-1.);
 }
 
 void main() {
@@ -153,18 +140,6 @@ void main() {
             surface = mix(surface,reflection,waterFresnel(saturate(dot(n,-ray))));
         }
         vec3 lit = aerialTerrain(surface,ray,hit.t,worldPosition.y,false);
-        // Overworld terrain ends below the lowest deck. A ray reaching it
-        // from above crosses the whole intervening volume. A ray starting
-        // below cannot touch either deck before the terrain endpoint.
-        if (worldPosition.y>CLOUD_BASE) {
-            float curve = cloudCurvature(ray.y);
-            vec2 span = cloudLimits(cloudOrigin().y,ray.y,curve,CLOUD_EXTENT,hit.t);
-            if (span.y>span.x) {
-                vec3 aux;
-                vec4 clouds = sampleVolume(uv,ray,aux);
-                lit = max(vec3(0.),clouds.rgb+clouds.a*(lit-skyAir(ray,solar,weather)));
-            }
-        }
         // Fading an observed surface never turns its depth into sky.
         result = vec4(lit,5.+hit.t);
         if (debugView==8) {

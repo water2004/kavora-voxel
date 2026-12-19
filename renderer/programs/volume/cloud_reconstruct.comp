@@ -1,0 +1,60 @@
+#include "cloud_screen.glsl"
+layout(binding=156) uniform sampler2D rawCloud;
+layout(binding=158) uniform sampler2D rawGuides;
+layout(binding=159,rgba16f) uniform writeonly image2D cloudHistory;
+layout(binding=161) uniform sampler2D oldCloud;
+layout(binding=162,rg16f) uniform writeonly image2D guideHistory;
+layout(binding=164) uniform sampler2D oldGuides;
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(cloudHistory);
+    if (any(greaterThanEqual(p,size))) return;
+    vec2 uv=(vec2(p)+.5)/vec2(size);
+    ivec2 pixel=min(ivec2(uv*screen),screen-1);
+    float stop=cloudEndpoint(pixel,texelFetch(opaqueLightTex,pixel,0).a);
+    ivec2 extent=textureSize(rawCloud,0);
+    vec2 samplePos=uv*vec2(extent)-.5-cloudOffset();
+    ivec2 cell=ivec2(floor(samplePos));
+    vec2 f=fract(samplePos);
+    float sum=0.,moment=0.;
+    vec4 value=vec4(0.),lo=vec4(65504.),hi=vec4(0.);
+    for (int i=0;i<4;i++) {
+        ivec2 d=ivec2(i&1,i>>1);
+        ivec2 q=clamp(cell+d,ivec2(0),extent-1);
+        vec2 m=texelFetch(rawGuides,q,0).xy;
+        float valid=acceptEndpoint(stop,m);
+        if (valid<=0.) continue;
+        vec4 s=texelFetch(rawCloud,q,0);
+        vec2 w=mix(1.-f,f,vec2(d));
+        float weight=max(.001,w.x*w.y)*valid;
+        value+=s*weight;
+        sum+=weight;
+        moment+=m.x*s.a*weight;
+        lo=min(lo,s);
+        hi=max(hi,s);
+    }
+    float t=moment/max(.000001,value.a);
+    value/=max(sum,.0001);
+    if (sum>.001 && hi.a>.0001 && temporalReuse>0. && cloudRelight==0 &&
+            gradeScale.w>.5 && previousFrameAvailable!=0) {
+        vec3 before=viewRay(uv)*max(1.,t)+eyeDisplacement()+viewDelta;
+        before.xz-=CLOUD_WIND*simulationDelta;
+        vec4 clip=previousVP*vec4(before,1.);
+        vec2 oldUV=clip.xy/max(.0001,clip.w)*.5+.5;
+        if (clip.w>0. && all(greaterThan(oldUV,vec2(0.))) && all(lessThan(oldUV,vec2(1.)))) {
+            vec2 last=textureLod(oldGuides,oldUV,0.).rg;
+            vec4 color=textureLod(oldCloud,oldUV,0.);
+            float distance=length(before-kvPreviousOpticalOffset());
+            float reject=smoothstep(.13,.65,abs(last.x-distance)/max(distance,32.));
+            float trust=acceptEndpoint(stop,last)*(1.-reject);
+            vec4 pad=.12*(hi-lo)+vec4(.006,.006,.006,.012);
+            vec4 clipped=clamp(color,max(vec4(0.),lo-pad),hi+pad);
+            float change=abs(value.a-clipped.a);
+            float keep=trust*mix(.84,.20,smoothstep(.09,.54,change));
+            value=mix(value,clipped,keep);
+        }
+    }
+    imageStore(cloudHistory,p,value);
+    imageStore(guideHistory,p,vec4(t,stop,0.,0.));
+}

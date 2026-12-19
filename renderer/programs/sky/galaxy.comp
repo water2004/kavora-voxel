@@ -46,24 +46,13 @@ void main() {
     vec3 d = normalize(v);
     float gain = stellarVisibility(d);
     if (gain<.0001) return;
-    // Reconstruct the same masked cloud transmission as HORIZON before
-    // LIGHTING reuses the moment buffer. Keep haze in the later water pass.
-    vec2 size = textureSize(volumeTex,0);
-    vec2 cell = clamp(uv*size,vec2(.5),size-.5);
-    float coverage = textureLod(lightTex,cell/vec2(screen),0.).x;
-    float clear = textureLod(volumeTex,uv,0.).a/max(.001,coverage);
-    if (clear<.001) return;
+    // Cloud opacity is applied after the celestial background.
     vec3 g = galacticDirection(d);
     float angle = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float factor = 1./length(v);
     angle *= factor*sqrt(factor);
-    vec3 radiance = (milkyWay(g,angle)+skyScale.w*foregroundStars(g,angle))*(gain*saturate(clear));
-    // Cloud depth tags are <= -1. Use the unused interval above -1 for
-    // pixels dominated by the rotating sky. A bright point can remain
-    // visible behind a thin cloud, long after the diffuse band has faded.
-    float orbit = max(smoothstep(.55,.92,clear),smoothstep(.18,.65,
-            luminance(radiance)/max(.001,luminance(sky.rgb+radiance))));
-    orbit *= smoothstep(.01,.21,gain);
+    vec3 radiance = (milkyWay(g,angle)+skyScale.w*foregroundStars(g,angle))*gain;
+    float orbit = smoothstep(.01,.21,gain);
     if (orbit>0.) sky.w = -1.+.5*orbit;
     sky.rgb += radiance;
     imageStore(opaqueLightImage,p,sky);

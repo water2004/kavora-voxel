@@ -73,7 +73,7 @@
     {"key": "emissive", "initial": 100, "min": 0, "max": 250, "step": 5, "unit": "PCT"},
     {"key": "glass_tint", "initial": 100, "min": 0, "max": 150, "step": 5, "unit": "PCT"},
     {"key": "clouds", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE"},
-    {"key": "cloud_rendering", "initial": 1, "min": 0, "max": 1, "step": 1, "unit": "TOGGLE", "labels": ["kv.cloud.standard", "kv.cloud.detailed"], "capability": "compute.matrixBatch", "enabled": "clouds"},
+    {"key": "cloud_rendering", "initial": 1, "min": 0, "max": 2, "step": 1, "unit": "NUMBER", "labels": ["kv.cloud.fast", "kv.cloud.standard", "kv.cloud.detailed"], "enabled": "clouds"},
     {"key": "cover", "initial": 100, "min": 0, "max": 200, "step": 5, "unit": "PCT", "enabled": "clouds"},
     {"key": "cloud_shadow", "initial": 100, "min": 0, "max": 100, "step": 5, "unit": "PCT", "enabled": "clouds"},
     {"key": "galaxy", "initial": 100, "min": 0, "max": 300, "step": 5, "unit": "PCT"},

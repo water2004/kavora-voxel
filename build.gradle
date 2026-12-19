@@ -134,7 +134,7 @@ processResources {
         from('renderer') {
             include 'graph/**', 'lang/**', 'sky/**'
             exclude 'sky/clouds/revelation_maps.bin', 'sky/clouds/revelation_body.bin',
-                    'sky/clouds/revelation_curl.bin', 'sky/clouds/transport.bin'
+                    'sky/clouds/revelation_curl.bin', 'sky/clouds/transport.bin', 'sky/clouds/thermals.gz'
         }
         from(compileShaders)
     }
