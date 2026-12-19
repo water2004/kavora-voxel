@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>观云台 · Kavora Voxel</title>
+<style>
+:root {color-scheme:dark;--ink:#f4f5f7;--line:#33393d;--dim:#afb9c3;--a:#72ded1;--b:#f3bd78;--paper:#171a1d}
+* {box-sizing:border-box}
+body {margin:0;background:#0f1214;color:var(--ink);font:14px/1.45 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main {width:100%;max-width:2600px;margin:auto;padding:16px 24px}
+header,nav,.row,.pair,footer,.tools,.transport,.mark,.legend{display:flex;align-items:center;gap:10px}
+header {justify-content:space-between;margin-bottom:14px}
+h1 {margin:0 10px 0 0;font-size:21px;letter-spacing:.02em;font-weight:620}
+.mark svg {color:var(--a)}
+.muted,small,footer {color:var(--dim);font-size:12px}
+nav,.tools{flex-wrap:wrap}
+nav {justify-content:space-between}
+button,select,a {font:inherit;color:inherit;cursor:pointer}
+button,select {border:1px solid var(--line);border-radius:7px;background:#202529;padding:6px 11px;min-height:34px}
+button:hover:not(:disabled),select:hover {background:#343b41}
+button:disabled {opacity:.4;cursor:default}
+button.on,button:active:not(:disabled) {background:#c4e6e1;color:#102625;border-color:#c4e6e1}
+button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid var(--a);outline-offset:2px}
+a {color:#c4d4df;text-decoration:underline;text-underline-offset:3px}
+.group {display:inline-flex;gap:0}
+.group button {border-radius:0;border-right-width:0}
+.group button:first-child {border-radius:7px 0 0 7px}
+.group button:last-child {border-radius:0 7px 7px 0;border-right-width:1px}
+#scene {min-width:268px;font-size:15px;font-weight:600}
+#note {margin:6px 0 12px;min-height:17px}
+.pair {gap:0;border:1px solid var(--line);border-radius:10px 10px 0 0;background:var(--paper)}
+.legend {flex:1;min-width:0;margin:9px 12px;flex-wrap:wrap}
+.legend:last-of-type {justify-content:flex-end}
+.badge {color:var(--a);font-size:15px;font-family:monospace;font-weight:bold}
+.b .badge,.b strong {color:var(--b)}
+.a strong {color:var(--a)}
+strong {font-weight:620}
+.metrics {font-size:12px;color:var(--dim);white-space:nowrap}
+.legend select {font-size:13px;max-width:240px}
+#stage {position:relative;isolation:isolate;min-height:300px;height:calc(100dvh - 318px);max-height:1500px;background:#08090b;overflow:hidden;touch-action:none;user-select:none;border:1px solid var(--line);border-top:0}
+.pane {position:absolute;inset:0;overflow:hidden;cursor:grab}
+.pane img {position:absolute;display:block;max-width:none;pointer-events:none;transform-origin:0 0}
+#stage.pixels img {image-rendering:pixelated}
+#stage[data-mode=side] #left {right:50%;border-right:1px solid #45515b}
+#stage[data-mode=side] #right {left:50%}
+#stage[data-mode=wipe] #left {z-index:1;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#stage[data-mode=single] #right,#stage:not([data-mode=wipe]) #divider {display:none}
+#divider {position:absolute;top:0;bottom:0;left:var(--split);width:30px;transform:translateX(-50%);z-index:3;cursor:ew-resize;touch-action:none;outline-offset:-5px}
+#divider:before {content:"";position:absolute;top:0;height:100%;width:2px;left:14px;background:#fff;box-shadow:0 0 4px #0008}
+#divider:after {content:"‹ ›";border-radius:50%;position:absolute;top:calc(50% - 16px);left:-2px;display:grid;place-items:center;width:34px;height:34px;background:#fff;color:#16191c;box-shadow:0 2px 12px #0006;font-size:19px;font-weight:bold}
+#loading {position:absolute;z-index:4;top:10px;left:14px;background:#111b;border-radius:6px;padding:5px 10px;pointer-events:none}
+.transport {padding:9px 12px;background:var(--paper);border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;flex-wrap:wrap}
+input[type=range] {flex:1;min-width:110px;accent-color:var(--a)}
+#frame {min-width:83px;text-align:center;font-family:ui-monospace,monospace}
+#status {min-width:65px}
+details {margin-top:14px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:var(--paper)}
+summary {cursor:pointer;font-weight:600}
+table {border-collapse:collapse;width:100%;font-size:13px;margin:12px auto}
+th,td {padding:6px 12px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th {color:var(--dim)}
+td:first-child {width:31%}
+footer {justify-content:space-between;flex-wrap:wrap;margin:10px 0 3px}
+#swap {padding:3px 9px}
+#fullscreen {margin-left:4px}
+@media(max-width:860px) {main{padding:10px}header{flex-wrap:wrap}.legend{margin:8px}.metrics{white-space:normal}.pair{align-items:flex-start}.legend:last-of-type{justify-content:flex-start}#swap{margin-top:8px}.legend select{max-width:100%}#stage{height:47dvh}#scene{min-width:0;max-width:68vw}header small{display:none}.transport{gap:6px}th,td{padding:5px 3px;font-size:12px}}
+</style>
+<main>
+<header>
+<div class="mark">
+<svg width="36" height="30" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M11 21H8a6 6 0 0 1 0-12A10 10 0 0 1 27.5 12a5 5 0 0 1 0 10H24M4 25h13m-4-8h20m-13 9h8"/></svg>
+<h1>观云台</h1><small>KAVORA VOXEL　/　MINECRAFT VULKAN</small>
+</div>
+<div class="row"><span id="hardware" class="muted"></span><a href="summary.csv">测量表</a></div>
+</header>
+<nav>
+<div class="row">
+<button id="prev" aria-label="上一场景">‹</button><select id="scene" aria-label="场景"></select><button id="next" aria-label="下一场景">›</button>
+</div>
+<div class="tools">
+<span class="group" id="modes"><button data-mode="wipe">滑动对照</button><button data-mode="side">并排</button><button data-mode="single">单图 A</button></span>
+<span class="group" id="scales"><button data-scale="0">适应</button><button data-scale="1">原像素</button><button data-scale="2">2×</button><button data-scale="4">4×</button></span>
+<button id="fullscreen">全屏</button>
+</div>
+</nav>
+<div id="note" class="muted"></div>
+<div class="pair">
+<div class="legend a"><span class="badge">A</span><select id="a" aria-label="版本 A"></select><span id="ma" class="metrics"></span><a id="openA" target="_blank" rel="noopener">原图</a></div>
+<button id="swap" title="互换版本">⇄</button>
+<div class="legend b"><span class="badge">B</span><select id="b" aria-label="版本 B"></select><span id="mb" class="metrics"></span><a id="openB" target="_blank" rel="noopener">原图</a></div>
+</div>
+<div id="stage" data-mode="wipe" style="--split:50%">
+<div id="left" class="pane"></div><div id="right" class="pane"></div>
+<div id="divider" title="拖动分界线" role="slider" aria-label="对照分界线" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+<div id="loading" hidden>读取原始帧…</div>
+</div>
+<div class="transport">
+<div class="group"><button id="back" aria-label="上一帧">◁</button><button id="play">播放</button><button id="forward" aria-label="下一帧">▷</button></div>
+<span id="frame"></span><input id="track" type="range" aria-label="逐帧定位" min="0" value="0" max="0">
+<select id="fps" aria-label="目标播放帧率"><option>6 fps</option><option>12 fps</option><option selected>24 fps</option><option>30 fps</option><option>60 fps</option></select>
+<span class="muted" id="status"></span>
+</div>
+<footer><span>滚轮定位放大 · 拖动画面平移 · 双击复位 · 空格播放 · ← → 逐帧</span><span>原始 PNG 同步显示，播放速度受本机解码影响</span></footer>
+<details><summary>本场景的 Vulkan 时间戳与显存</summary>
+<p id="setup" class="muted"></p>
+<table><thead><tr><th>阶段</th><th>A 中位数</th><th>A P95</th><th>B 中位数</th><th>B P95</th></tr></thead><tbody id="breakdown"></tbody></table>
+<p class="muted" id="method"></p>
+</details>
+</main>
+<script>
+'use strict'
+const study=/*STUDY_DATA*/null
+const $=id=>document.getElementById(id)
+const [W,H]=study.output, variants=study.variants, scenes=study.scenes
+const stage=$('stage'), panes=[$('left'),$('right')], picks=[$('a'),$('b')]
+let mode='wipe', zoom=0, cx=.5, cy=.5, split=.5, drag=null, n=0, total=1, token=0, playing=false, timer, rate=[], visible=[]
+const cache=new Map()
+function option(sel,id,label){sel.add(new Option(label,id))}
+function variant(id){return variants.find(v=>v.id===id)}
+function current(){return scenes[$('scene').selectedIndex]}
+function item(i){return variant(picks[i].value).items[current().id]}
+function fmt(x,d=2){return x==null||x<0?'—':x.toFixed(d)}
+function metrics(id,v,stats){
+  const target=$(id)
+  const strong=document.createElement('strong')
+  strong.textContent=stats?fmt(stats.cloud[0])+' ms':'未计时'
+  target.replaceChildren(v.rays+' · 云 ',strong,stats?' · 整帧 '+fmt(stats.gpu[0])+' ms':'')
+}
+function setup(){
+  const stats=[item(0).stats,item(1).stats]
+  metrics('ma',variant($('a').value),stats[0])
+  metrics('mb',variant($('b').value),stats[1])
+  const fields={cloud:'云系统合计 · ms',gpu:'整帧 · ms',weather:'天气场与 FFT',volume:'体素或剖面更新',distance:'距离场',light:'光照缓存',trace:'主视图与光传输',resolve:'重建与合成',shadow:'云影与过滤',environment:'反射环境',sky:'天空大气查表',driver:'设备本地内存 · MiB',allocated:'VMA 分配 · MiB',renderer:'渲染器资源 · MiB'}
+  const body=$('breakdown')
+  body.replaceChildren()
+  for(const [key,title] of Object.entries(fields)){
+    const row=body.insertRow()
+    row.insertCell().textContent=title
+    for(const s of stats)for(let i=0;i<2;i++)row.insertCell().textContent=fmt(s?.[key][i],['driver','allocated','renderer'].includes(key)?0:3)
+  }
+  $('setup').textContent=study.settings
+  $('method').textContent='A / B 样本量 '+stats.map(s=>s?.n||0).join(' / ')+' 帧。GPU 计时与读图分开。逐帧加总所有云相关阶段，再统计中位数和 P95。共用的天空查表与环境图按整段计入。未执行的阶段可能留有极小的时间戳间隔。'
+}
+function scale(){
+  return zoom?zoom/devicePixelRatio:Math.min(panes[0].clientWidth/W,stage.clientHeight/H)
+}
+function locate(){
+  let s=scale(), w=W*s, h=H*s
+  const limit=(v,b)=>Math.max(b,Math.min(1-b,v))
+  cx=limit(cx,Math.min(.5,panes[0].clientWidth/(2*w)))
+  cy=limit(cy,Math.min(.5,stage.clientHeight/(2*h)))
+  for(const [i,img] of visible.entries()){
+    img.style.width=w+'px'
+    img.style.height=h+'px'
+    img.style.left=Math.round((panes[i].clientWidth*.5-cx*w)*devicePixelRatio)/devicePixelRatio+'px'
+    img.style.top=Math.round((stage.clientHeight*.5-cy*h)*devicePixelRatio)/devicePixelRatio+'px'
+  }
+  stage.classList.toggle('pixels',zoom>=1)
+  for(const btn of $('scales').children)btn.classList.toggle('on',+btn.dataset.scale===zoom)
+}
+function setSplit(pos){
+  split=Math.min(.999,Math.max(.001,pos))
+  stage.style.setProperty('--split',(100*split)+'%')
+  $('divider').setAttribute('aria-valuenow',Math.round(100*split))
+}
+function uri(file){return file.split('/').map(encodeURIComponent).join('/')}
+function read(file,i){
+  // Each pane owns its own node, even if both show the same source.
+  const key=i+':'+file
+  if(cache.has(key))return cache.get(key)
+  const img=new Image()
+  img.alt=i?'版本 B':'版本 A'
+  img.src=uri(file)
+  const task=img.decode().then(()=>img)
+  task.catch(()=>cache.delete(key))
+  cache.set(key,task)
+  while(cache.size>32)cache.delete(cache.keys().next().value)
+  return task
+}
+async function show(index){
+  const generation=++token
+  n=(index+total)%total
+  const now=n
+  $('track').value=n
+  const sources=[item(0).images,item(1).images]
+  const busy=setTimeout(()=>{if(generation===token){$('loading').textContent='读取原始帧…';$('loading').hidden=false}},180)
+  try{
+    const pair=await Promise.all(sources.map((files,i)=>read(files[now],i)))
+    if(generation!==token)return
+    visible=pair
+    pair.forEach((img,i)=>{
+      panes[i].replaceChildren(img)
+      $(i?'openB':'openA').href=img.src
+    })
+    $('frame').textContent=total>1?String(n).padStart(3,'0')+' / '+(total-1):'静帧'
+    $('loading').hidden=true
+    locate()
+    if(total>1){
+      for(let offset=1;offset<=(playing?9:2);offset++)
+        sources.forEach((files,i)=>read(files[(now+offset)%total],i).catch(()=>{}))
+    }
+  }catch(e){
+    if(generation!==token)return
+    pause()
+    $('loading').hidden=false
+    $('loading').textContent='PNG 加载失败，请保留完整的对照目录。'
+    console.error(e)
+  }finally{clearTimeout(busy)}
+}
+function pause(){
+  playing=false
+  clearTimeout(timer)
+  $('play').textContent='播放'
+  $('status').textContent=total>1?(n/(study.fps||60)).toFixed(2)+' s':''
+}
+async function advance(){
+  if(!playing)return
+  const start=performance.now()
+  const nextToken=token+1
+  await show(n+1)
+  if(!playing||token!==nextToken)return
+  const now=performance.now()
+  rate.push(now)
+  if(rate.length>20)rate.shift()
+  if(rate.length>3)$('status').textContent=fmt((rate.length-1)*1000/Math.max(1,now-rate[0]),1)+' fps'
+  timer=setTimeout(advance,Math.max(0,1000/parseInt($('fps').value)-now+start))
+}
+function play(){
+  if(total<=1)return
+  if(playing){pause();return}
+  rate=[]
+  playing=true
+  $('play').textContent='暂停'
+  advance()
+}
+function seek(i){
+  pause()
+  show(i)
+  $('status').textContent=total>1?(n/(study.fps||60)).toFixed(2)+' s':''
+}
+function setMode(value){
+  mode=value
+  stage.dataset.mode=mode
+  for(const btn of $('modes').children)btn.classList.toggle('on',btn.dataset.mode===mode)
+  locate()
+}
+function choose(reset){
+  pause()
+  const scene=current()
+  const active=variants.filter(v=>v.items[scene.id])
+  for(let i=0;i<2;i++){
+    const sel=picks[i]
+    const preferred=sel.value||study.defaults?.[i]
+    sel.replaceChildren()
+    for(const v of active)option(sel,v.id,v.title)
+    sel.value=active.find(v=>v.id===preferred)?.id||active[i?active.length-1:0].id
+  }
+  total=scene.frames||1
+  if(reset){n=0;zoom=0;cx=cy=.5}
+  $('note').textContent=scene.note
+  $('track').max=total-1
+  for(const key of ['back','forward','play','track','fps'])$(key).disabled=total<2
+  setup()
+  seek(n)
+  history.replaceState(null,'','#'+encodeURIComponent(scene.id))
+}
+function shiftScene(d){
+  $('scene').selectedIndex=($('scene').selectedIndex+d+scenes.length)%scenes.length
+  choose(true)
+}
+$('prev').onclick=()=>shiftScene(-1)
+$('next').onclick=()=>shiftScene(1)
+$('scene').onchange=()=>choose(true)
+picks.forEach(p=>p.onchange=()=>choose(false))
+$('swap').onclick=()=>{
+  const x=picks[0].value
+  picks[0].value=picks[1].value
+  picks[1].value=x
+  choose(false)
+}
+$('track').oninput=()=>seek(+$('track').value)
+$('play').onclick=play
+$('back').onclick=()=>seek(n-1)
+$('forward').onclick=()=>seek(n+1)
+$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+$('modes').onclick=e=>{if(e.target.dataset.mode)setMode(e.target.dataset.mode)}
+$('scales').onclick=e=>{if(e.target.dataset.scale){zoom=+e.target.dataset.scale;locate()}}
+stage.ondblclick=()=>{zoom=0;cx=cy=.5;setSplit(.5);locate()}
+stage.onwheel=e=>{
+  e.preventDefault()
+  const r=e.target.closest('.pane')?.getBoundingClientRect()||panes[0].getBoundingClientRect()
+  const x=e.clientX-r.left-r.width*.5, y=e.clientY-r.top-r.height*.5
+  const s=scale()
+  zoom=Math.min(8,Math.max(.1,s*devicePixelRatio*(e.deltaY<0?1.25:.8)))
+  cx+=x*(1/s-1/scale())/W
+  cy+=y*(1/s-1/scale())/H
+  locate()
+}
+stage.onpointerdown=e=>{
+  if(e.button!==0)return
+  stage.setPointerCapture(e.pointerId)
+  drag={wipe:e.target===$('divider'),x:e.clientX,y:e.clientY,cx,cy}
+}
+stage.onpointermove=e=>{
+  if(!drag)return
+  if(drag.wipe){setSplit((e.clientX-stage.getBoundingClientRect().left)/stage.clientWidth);return}
+  cx=drag.cx-(e.clientX-drag.x)/scale()/W
+  cy=drag.cy-(e.clientY-drag.y)/scale()/H
+  locate()
+}
+stage.onlostpointercapture=()=>{drag=null}
+window.addEventListener('keydown',e=>{
+  if(['SELECT','INPUT'].includes(e.target.tagName))return
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    const sign=e.key==='ArrowLeft'?-1:1
+    if(e.target===$('divider'))setSplit(split+sign*.02)
+    else seek(n+sign)
+  }
+  if(e.key===' '){e.preventDefault();play()}
+  if(e.key==='[')shiftScene(-1)
+  if(e.key===']')shiftScene(1)
+})
+new ResizeObserver(locate).observe(stage)
+$('hardware').textContent=study.gpu+'　·　'+W+' × '+H
+scenes.forEach((s,i)=>option($('scene'),s.id,String(i+1).padStart(2,'0')+'　'+s.title+(s.frames>1?'　▶':'')))
+if(scenes.some(s=>s.id===decodeURIComponent(location.hash.slice(1))))$('scene').value=decodeURIComponent(location.hash.slice(1))
+setMode('wipe')
+choose(true)
+</script>
+</html>
