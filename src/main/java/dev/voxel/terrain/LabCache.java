@@ -12,8 +12,8 @@ import net.minecraft.resources.Identifier;
 /** One replaceable cache per atlas. Keep bands compressed between reload and
  * first use. The transfer size limits scratch space, never texture resolution. */
 final class LabCache {
-    private static final int MAGIC=0x4b564d01;
-    private static final int TRANSFER_BYTES=8<<20;
+    private static final int MAGIC=0x4b564d02;
+    private static final int TRANSFER_BYTES=2<<20;
     private static final LZ4Factory CODEC=LZ4Factory.fastestJavaInstance();
     private final Path path;
     private final byte[] key;

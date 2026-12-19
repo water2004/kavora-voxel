@@ -6,11 +6,14 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
 import net.minecraft.resources.Identifier;
 
 /** Lossless plane packing. A single hardware-filterable RGBA tile can hold
@@ -43,7 +46,35 @@ final class LabStorage {
     }
 
     private record Key(LabMipmaps role,int width,int height,String hash) {}
-    private record Source(Key key,Map map,NativeImage image) {}
+    // The cache encoder visits bands in increasing mip order. Keep only
+    // the last level so that a large tile spanning bands is filtered once.
+    private static final class Source {
+        final Key key;
+        final Map map;
+        final NativeImage base;
+        private NativeImage current;
+        private int level;
+
+        Source(Key key,Map map,NativeImage image) {
+            this.key=key;
+            this.map=map;
+            current=base=image;
+        }
+
+        NativeImage pixels(int mip) {
+            while (level<mip) {
+                var next=key.role.extend(new NativeImage[]{current},1)[1];
+                release();
+                current=next;
+                level++;
+            }
+            return current;
+        }
+
+        void release() {
+            if (current!=base) current.close();
+        }
+    }
 
     static final class Builder {
         private final int level;
@@ -203,13 +234,17 @@ final class LabStorage {
         data=cache.read();
         boolean hit=data!=null;
         if (!hit) {
-            data=cache.encode((mip,y,h,output) -> {
-                for (var t:tiles) {
-                    if ((t.y>>mip)>=y+h) break;
-                    if (((t.y+t.h)>>mip)<=y) continue;
-                    for (var source:t.sources) write(source,mip,width>>mip,y,h,output);
-                }
-            });
+            try {
+                data=cache.encode((mip,y,h,output) -> {
+                    for (var t:tiles) {
+                        if ((t.y>>mip)>=y+h) break;
+                        if (((t.y+t.h)>>mip)<=y) continue;
+                        for (var source:t.sources) write(source,mip,width>>mip,y,h,output);
+                    }
+                });
+            } finally {
+                builder.sources.values().forEach(Source::release);
+            }
             cache.save(data);
         }
         com.mojang.logging.LogUtils.getLogger().info(
@@ -221,23 +256,37 @@ final class LabStorage {
     private static void write(Source s,int mip,int stride,int y,int rows,byte[] out) {
         var map=s.map;
         if (mip>map.lastLevel()) return;
-        var levels=s.key.role.extend(new NativeImage[]{s.image},mip);
-        try {
-            var image=levels[mip];
-            var src=image.getPixelBytes();
-            int top=(map.y>>mip)-y, w=image.getWidth();
-            for (int c=0;c<4;c++) {
-                if ((map.mask & (1<<c))==0) continue;
-                int lane=map.layout>>(2*c)&3;
-                for (int row=Math.max(0,-top);row<Math.min(image.getHeight(),rows-top);row++) {
-                    int i=row*w*4+c;
-                    int j=((row+top)*stride+(map.x>>mip))*4+lane;
-                    for (int x=0;x<w;x++,i+=4,j+=4) out[j]=src.get(i);
-                }
+        var image=s.pixels(mip);
+        var src=image.getPixelBytes();
+        int top=(map.y>>mip)-y, w=image.getWidth();
+        for (int c=0;c<4;c++) {
+            if ((map.mask & (1<<c))==0) continue;
+            int lane=map.layout>>(2*c)&3;
+            for (int row=Math.max(0,-top);row<Math.min(image.getHeight(),rows-top);row++) {
+                int i=row*w*4+c;
+                int j=((row+top)*stride+(map.x>>mip))*4+lane;
+                for (int x=0;x<w;x++,i+=4,j+=4) out[j]=src.get(i);
             }
-        } finally {
-            for (int i=1;i<levels.length;i++) levels[i].close();
         }
+    }
+
+    // Each writer owns disjoint mapped bytes and one reusable scratch band.
+    // Allocation, flushing and command recording stay on the render thread.
+    private void decode(List<GpuBufferSlice.MappedView> staging) {
+        int workers=Math.min(data.size(),ForkJoinPool.getCommonPoolParallelism());
+        var jobs=new CompletableFuture<?>[workers];
+        for (int lane=0;lane<workers;lane++) {
+            int start=lane;
+            jobs[lane]=CompletableFuture.runAsync(() -> {
+                byte[] scratch=new byte[staging.get(start).data().remaining()];
+                for (int i=start;i<data.size();i+=workers) {
+                    var out=staging.get(i).data();
+                    if (scratch.length<out.remaining()) scratch=new byte[out.remaining()];
+                    data.get(i).decode(out,scratch);
+                }
+            });
+        }
+        CompletableFuture.allOf(jobs).join();
     }
 
     GpuTextureView upload() {
@@ -247,13 +296,20 @@ final class LabStorage {
                 GpuFormat.RGBA8_UNORM,width,height,1,level+1);
         try {
             var encoder=device.createCommandEncoder();
-            byte[] scratch=new byte[data.stream().mapToInt(b -> 4*(width>>b.mip())*b.rows()).max().orElseThrow()];
-            for (var band:data) {
-                int w=width>>band.mip();
-                try (var stage=encoder.transientMemory().allocateStaging(4L*w*band.rows(),4,GpuBuffer.USAGE_COPY_SRC)) {
-                    band.decode(stage.data(),scratch);
-                    encoder.copyBufferToTexture(stage.slice(),0,0,w,band.rows(),texture,0,band.y(),w,band.rows(),band.mip(),0);
+            var staging=new ArrayList<GpuBufferSlice.MappedView>(data.size());
+            try {
+                for (var band:data) {
+                    long bytes=4L*(width>>band.mip())*band.rows();
+                    staging.add(encoder.transientMemory().allocateStaging(bytes,4,GpuBuffer.USAGE_COPY_SRC));
                 }
+                decode(staging);
+            } finally {
+                staging.forEach(GpuBufferSlice.MappedView::close);
+            }
+            for (int i=0;i<data.size();i++) {
+                var band=data.get(i);
+                int w=width>>band.mip();
+                encoder.copyBufferToTexture(staging.get(i).slice(),0,0,w,band.rows(),texture,0,band.y(),w,band.rows(),band.mip(),0);
             }
             return device.createTextureView(texture);
         } catch (Throwable t) {

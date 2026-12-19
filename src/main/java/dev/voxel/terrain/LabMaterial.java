@@ -67,7 +67,7 @@ public final class LabMaterial {
                 var normal=classify(n,LabMipmaps.NORMAL,bases,detached,builder);
                 var specular=classify(s,LabMipmaps.SPECULAR,bases,detached,builder);
                 var relief=n==null ? null : LabMipmaps.Relief.measure(image(n),n.width(),n.height());
-                var emission=s==null ? ABSENT : flux(pair.base,s);
+                var emission=s==null ? ABSENT : flux(pair.base,s,specular.stored);
                 var material=new LabMaterial(++index,storage,normal,specular,relief,emission);
                 ((LabMipmaps.Tag)pair.base).voxel$material(material);
             }
@@ -103,7 +103,11 @@ public final class LabMaterial {
     // A mip of the mask paired with a single albedo texel can sample the
     // wick instead of the flame. Match frame UVs even for unequal pack
     // resolutions. The world field uses a steady mean over the sheets.
-    private static Flux flux(SpriteContents base, SpriteContents mask) {
+    private static Flux flux(SpriteContents base, SpriteContents mask, LabStorage.Map stored) {
+        if (stored!=null && (stored.mask&8)==0) {
+            int alpha=stored.constants>>>24;
+            if (alpha==0 || alpha==255) return ABSENT;
+        }
         var spec=image(mask);
         var image=image(base);
         int sw = mask.width(), sh = mask.height(), bw = base.width(), bh = base.height();
