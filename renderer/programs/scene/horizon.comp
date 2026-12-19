@@ -94,7 +94,11 @@ void main() {
     if (z>0. && transition<=0.) return;
     vec3 ray = normalize(pos-eyeDisplacement());
     float start = max(24.,terrainDistance-24.);
-    float finish = z>0. ? length(pos)+2. : 4096.;
+    // The archive spans a horizontal disk. At cirrus altitude even
+    // its centre can be farther away than a 4096-block slant range.
+    // Include the full signed 12-bit world height before clipping XZ.
+    float reach = length(vec2(archiveRadius,abs(worldPosition.y)+2048.));
+    float finish = z>0. ? length(pos)+2. : max(4096.,reach);
     finish=min(finish,terrainExit(vec3(0.),ray));
     bool shells = (packFlags&8192)!=0;
     float depth = shells ? texelFetch(surfaceDepth,pixel,0).r : 0.;
