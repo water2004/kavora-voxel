@@ -5,108 +5,250 @@
 <meta name="color-scheme" content="dark">
 <title>观云台 · Kavora Voxel</title>
 <style>
-:root {color-scheme:dark;--ink:#f4f5f7;--line:#33393d;--dim:#afb9c3;--a:#72ded1;--b:#f3bd78;--paper:#171a1d}
+:root {
+  color-scheme:dark;
+  --ink:#edf2f6;--muted:#a3adb9;--line:#313943;--paper:#171d24;--well:#0f141a;
+  --a:#74e0d1;--b:#ffbe78;--button:#202831
+}
 * {box-sizing:border-box}
-body {margin:0;background:#0f1214;color:var(--ink);font:14px/1.45 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
-main {width:100%;max-width:2600px;margin:auto;padding:16px 24px}
-header,nav,.row,.pair,footer,.tools,.transport,.mark,.legend{display:flex;align-items:center;gap:10px}
-header {justify-content:space-between;margin-bottom:14px}
-h1 {margin:0 10px 0 0;font-size:21px;letter-spacing:.02em;font-weight:620}
-.mark svg {color:var(--a)}
-.muted,small,footer {color:var(--dim);font-size:12px}
-nav,.tools{flex-wrap:wrap}
-nav {justify-content:space-between}
-button,select,a {font:inherit;color:inherit;cursor:pointer}
-button,select {border:1px solid var(--line);border-radius:7px;background:#202529;padding:6px 11px;min-height:34px}
-button:hover:not(:disabled),select:hover {background:#343b41}
-button:disabled {opacity:.4;cursor:default}
-button.on,button:active:not(:disabled) {background:#c4e6e1;color:#102625;border-color:#c4e6e1}
-button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid var(--a);outline-offset:2px}
-a {color:#c4d4df;text-decoration:underline;text-underline-offset:3px}
-.group {display:inline-flex;gap:0}
-.group button {border-radius:0;border-right-width:0}
-.group button:first-child {border-radius:7px 0 0 7px}
-.group button:last-child {border-radius:0 7px 7px 0;border-right-width:1px}
-#scene {min-width:268px;font-size:15px;font-weight:600}
-#note {margin:6px 0 12px;min-height:17px}
-.pair {gap:0;border:1px solid var(--line);border-radius:10px 10px 0 0;background:var(--paper)}
-.legend {flex:1;min-width:0;margin:9px 12px;flex-wrap:wrap}
-.legend:last-of-type {justify-content:flex-end}
-.badge {color:var(--a);font-size:15px;font-family:monospace;font-weight:bold}
-.b .badge,.b strong {color:var(--b)}
-.a strong {color:var(--a)}
-strong {font-weight:620}
-.metrics {font-size:12px;color:var(--dim);white-space:nowrap}
-.legend select {font-size:13px;max-width:240px}
-#stage {position:relative;isolation:isolate;min-height:300px;height:calc(100dvh - 318px);max-height:1500px;background:#08090b;overflow:hidden;touch-action:none;user-select:none;border:1px solid var(--line);border-top:0}
+[hidden] {display:none !important}
+body {margin:0;background:var(--well);color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main {max-width:3000px;margin:0 auto;padding:0 18px}
+#workspace:fullscreen {background:var(--well);padding:0 14px}
+#workspace {height:100vh;height:100dvh;min-height:470px;display:flex;flex-direction:column}
+header,nav,.row,.pair,.legend,.group,.transport,footer,.brand,.actions,.metadata {display:flex;align-items:center;gap:10px}
+header {padding:12px 0 8px;gap:18px;justify-content:space-between;flex-wrap:wrap}
+.brand {gap:8px}
+h1,h2,h3 {margin:0;font-weight:600}
+h1 {font-size:18px;letter-spacing:.04em;white-space:nowrap}
+.brand svg {color:var(--a)}
+.brand small {font-weight:600;letter-spacing:.03em}
+svg {display:block;width:17px;height:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.brand svg {width:31px;height:26px}
+small,.subtle,footer,p {font-size:12px;color:var(--muted)}
+a,button,select {font:inherit;color:inherit;cursor:pointer}
+a {color:#c3cfda;text-decoration-color:#74818d;text-underline-offset:3px}
+a:hover {color:white;text-decoration-color:white}
+button,select {border:1px solid var(--line);border-radius:6px;background:var(--button);min-height:34px;padding:5px 11px}
+button {display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button.icon {width:34px;padding:0}
+button:hover:not(:disabled),select:hover {border-color:#505b68;background:#303944}
+button:disabled,select:disabled {opacity:.46;cursor:default}
+button[aria-pressed=true],button[aria-pressed=true]:hover {color:#0f2928;background:#c0eae5;border-color:#c0eae5;font-weight:600}
+:focus-visible {outline:2px solid var(--a);outline-offset:2px}
+.group {gap:0}
+.group button {border-radius:0}
+.group button:first-child {border-radius:6px 0 0 6px}
+.group button:last-child {border-radius:0 6px 6px 0}
+.group button+button {border-left:0}
+nav {gap:6px;min-width:0;flex:1}
+#scene {width:min(100%,370px);min-width:0;font-weight:600}
+.actions {gap:12px}
+#context {display:flex;align-items:baseline;gap:12px;justify-content:space-between;margin-bottom:10px}
+#note {margin:0}
+#camera {margin:0;text-align:right;flex:none}
+.pair {border:1px solid var(--line);border-radius:8px 8px 0 0;background:var(--paper);gap:4px}
+.legend {flex:1;min-width:0;flex-wrap:wrap;padding:8px 11px;font-size:13px}
+.legend.b {justify-content:flex-end}
+.a {--accent:var(--a)}
+.b {--accent:var(--b)}
+.legend strong,.legend b,.accent {color:var(--accent);font-weight:600}
+.legend b {display:inline-flex;gap:6px;align-items:center;font-size:15px}
+.legend b::before {content:"";width:3px;height:18px;background:var(--accent);border-radius:3px}
+.legend select {min-width:65px;max-width:min(100%,265px);background:#11171e;padding-left:9px;min-height:31px}
+.legend a {font-size:12px}
+.metrics {white-space:nowrap;font-size:12px;color:#b0bbc6}
+.metrics strong {font-size:14px}
+#swap {min-height:30px;border-color:transparent;background:transparent}
+#swap:hover {background:#303944}
+#stage {position:relative;isolation:isolate;overflow:hidden;flex:1 0 210px;background:#070a0e;touch-action:none;user-select:none;--split:50%}
 .pane {position:absolute;inset:0;overflow:hidden;cursor:grab}
-.pane img {position:absolute;display:block;max-width:none;pointer-events:none;transform-origin:0 0}
+.pane img {display:block;position:absolute;left:0;top:0;max-width:none;pointer-events:none;transform-origin:0 0;transform:var(--placement)}
+#stage.grabbing .pane {cursor:grabbing}
 #stage.pixels img {image-rendering:pixelated}
-#stage[data-mode=side] #left {right:50%;border-right:1px solid #45515b}
+#stage[data-mode=side] #left {right:50%}
 #stage[data-mode=side] #right {left:50%}
+#stage[data-mode=side]::after {content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#abbacb55;pointer-events:none}
 #stage[data-mode=wipe] #left {z-index:1;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
 #stage[data-mode=single] #right,#stage:not([data-mode=wipe]) #divider {display:none}
-#divider {position:absolute;top:0;bottom:0;left:var(--split);width:30px;transform:translateX(-50%);z-index:3;cursor:ew-resize;touch-action:none;outline-offset:-5px}
-#divider:before {content:"";position:absolute;top:0;height:100%;width:2px;left:14px;background:#fff;box-shadow:0 0 4px #0008}
-#divider:after {content:"‹ ›";border-radius:50%;position:absolute;top:calc(50% - 16px);left:-2px;display:grid;place-items:center;width:34px;height:34px;background:#fff;color:#16191c;box-shadow:0 2px 12px #0006;font-size:19px;font-weight:bold}
-#loading {position:absolute;z-index:4;top:10px;left:14px;background:#111b;border-radius:6px;padding:5px 10px;pointer-events:none}
-.transport {padding:9px 12px;background:var(--paper);border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;flex-wrap:wrap}
-input[type=range] {flex:1;min-width:110px;accent-color:var(--a)}
-#frame {min-width:83px;text-align:center;font-family:ui-monospace,monospace}
-#status {min-width:65px}
-details {margin-top:14px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:var(--paper)}
-summary {cursor:pointer;font-weight:600}
-table {border-collapse:collapse;width:100%;font-size:13px;margin:12px auto}
-th,td {padding:6px 12px;border-bottom:1px solid var(--line);text-align:right}
-th:first-child,td:first-child{text-align:left}
-th {color:var(--dim)}
-td:first-child {width:31%}
-footer {justify-content:space-between;flex-wrap:wrap;margin:10px 0 3px}
-#swap {padding:3px 9px}
-#fullscreen {margin-left:4px}
-@media(max-width:860px) {main{padding:10px}header{flex-wrap:wrap}.legend{margin:8px}.metrics{white-space:normal}.pair{align-items:flex-start}.legend:last-of-type{justify-content:flex-start}#swap{margin-top:8px}.legend select{max-width:100%}#stage{height:47dvh}#scene{min-width:0;max-width:68vw}header small{display:none}.transport{gap:6px}th,td{padding:5px 3px;font-size:12px}}
+#divider {position:absolute;top:0;bottom:0;left:var(--split);width:34px;transform:translateX(-50%);z-index:3;display:grid;place-items:center;cursor:ew-resize;touch-action:none;outline-offset:-6px}
+#divider::before {content:"";position:absolute;height:100%;width:2px;background:white;box-shadow:0 0 5px #0008}
+#divider svg {position:relative;display:block;width:32px;height:32px;padding:4px;background:#fff;border-radius:50%;color:#162331;box-shadow:0 2px 10px #0005}
+#divider:hover svg {background:#dcfffa}
+#loading {position:absolute;z-index:4;top:12px;left:14px;background:#0f141add;border-radius:5px;padding:6px 10px;pointer-events:none}
+.transport {padding:8px 12px;gap:14px;background:var(--paper);border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px}
+#scrub {position:relative;min-width:60px;flex:1;display:flex;align-items:center;height:33px}
+#track {margin:0;width:100%;accent-color:var(--a)}
+#scrub:has(#plot:not([hidden])) #track {align-self:flex-end}
+#plot {position:absolute;left:8px;top:0;width:calc(100% - 16px);height:18px}
+#plot path,#plot line {vector-effect:non-scaling-stroke;stroke-width:1.35}
+#curveA {stroke:var(--a)}
+#curveB {stroke:var(--b)}
+#cursor {stroke:#fff;opacity:.7}
+#frame,#status,#time,#zoom {font-family:Consolas,ui-monospace,monospace;white-space:nowrap}
+#frame,#time,#status {font-size:13px;text-align:center}
+#status {min-width:67px;color:var(--muted)}
+#play {min-width:65px;font-size:13px}
+#fps {font-size:13px}
+#currentTimes strong {color:var(--accent);font-weight:600}
+#currentTimes {min-width:155px;font-size:13px;text-align:right}
+footer {justify-content:space-between;min-height:42px;gap:8px;flex-wrap:wrap;padding:6px 0}
+.metadata {gap:15px}
+#analysis,#return {color:var(--a);padding:3px 9px;min-height:29px}
+#data {padding:20px 0 32px;max-width:1440px;margin:auto;border-top:1px solid var(--line)}
+#data h2 {font-size:20px}
+#data h3 {margin:22px 0 10px;font-size:15px}
+#data .row {justify-content:space-between;flex-wrap:wrap}
+#data p {max-width:115ch;line-height:1.8}
+#data .scroll {overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+table {width:100%;font-size:13px;border-collapse:collapse}
+th,td {text-align:right;padding:7px 14px;white-space:nowrap}
+th {color:var(--muted);font-weight:500;background:#20262f}
+td {border-top:1px solid #2a323b}
+th:first-child,td:first-child {text-align:left}
+tbody tr:hover {background:#232c36}
+tr.total td {font-weight:600}
+tr.separator td {border-top:2px solid #414d5a}
+tr.total td:nth-child(2),tr.total td:nth-child(3) {color:var(--a)}
+tr.total td:nth-child(4),tr.total td:nth-child(5) {color:var(--b)}
+#compare {font-size:13px}
+@media(max-width:1250px) {
+  .brand small,.keyHelp span {display:none}
+  #currentTimes {min-width:0}
+  .legend {gap:8px}
+}
+@media(max-width:1040px) {
+  main {padding:0 10px}
+  header {gap:10px}
+  .actions {gap:6px}
+  button,select {padding:5px 8px}
+  .legend {gap:6px;padding:8px}
+  .legend .metrics {order:4;flex-basis:100%}
+  .legend.b .metrics {text-align:right}
+  #camera,.keyHelp {display:none}
+  #workspace {min-height:545px}
+}
+@media(max-width:825px) {
+  header {padding:8px 0}
+  .actions {width:100%;justify-content:space-between}
+  .actions button svg:not(#fullscreen svg) {display:none}
+  .legend select {max-width:calc(100% - 62px);min-width:0}
+  .legend .metrics {white-space:normal}
+  .pair {align-items:flex-start}
+  #swap {margin-top:8px}
+  .transport {flex-wrap:wrap;gap:8px}
+  #currentTimes {margin-left:auto}
+  #status {display:none}
+  #workspace {min-height:610px}
+  th,td {padding:5px 8px}
+  footer {font-size:11px}
+}
+@media(max-width:540px) {
+  main {padding:0 7px}
+  .brand {gap:4px}
+  h1 {font-size:15px}
+  .brand svg {width:22px}
+  .actions {gap:3px}
+  .actions button {font-size:12px;padding:5px 7px}
+  button.icon {width:30px}
+  #fullscreen {width:28px}
+  #context {margin-bottom:6px}
+  .legend {font-size:12px;padding:6px}
+  .legend select {max-width:calc(100% - 21px);padding:4px 0}
+  .legend b {gap:3px}
+  .legend a {order:5}
+  .legend.b {justify-content:flex-start}
+  .legend.b .metrics {text-align:left}
+  #time {display:none}
+  #scrub {flex:1 0 100%;order:-1}
+  #workspace {min-height:660px}
+  .transport {padding:6px;font-size:12px}
+  .metadata {gap:12px}
+}
 </style>
 <main>
+<section id="workspace">
 <header>
-<div class="mark">
-<svg width="36" height="30" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M11 21H8a6 6 0 0 1 0-12A10 10 0 0 1 27.5 12a5 5 0 0 1 0 10H24M4 25h13m-4-8h20m-13 9h8"/></svg>
-<h1>观云台</h1><small>KAVORA VOXEL　/　MINECRAFT VULKAN</small>
-</div>
-<div class="row"><span id="hardware" class="muted"></span><a href="summary.csv">测量表</a></div>
+  <div class="brand">
+    <svg viewBox="0 0 36 30" aria-hidden="true"><path d="M11 21H8a6 6 0 0 1 0-12A10 10 0 0 1 27.5 12a5 5 0 0 1 0 10H24M4 25h13m-4-8h20m-13 9h8"/></svg>
+    <h1>观云台</h1><small>Kavora Voxel</small>
+  </div>
+  <nav aria-label="切换场景">
+    <button id="prev" class="icon" title="上一场景 [ " aria-label="上一场景"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <select id="scene" aria-label="场景"></select>
+    <button id="next" class="icon" title="下一场景 ] " aria-label="下一场景"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+  </nav>
+  <div class="actions">
+    <div class="group" id="modes">
+      <button data-mode="wipe"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 2v20M6 9h2m-2 3h2m-2 3h2"/></svg>分界</button>
+      <button data-mode="side"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="8" height="14" rx="1"/><rect x="14" y="5" width="8" height="14" rx="1"/></svg>并排</button>
+      <button data-mode="single" title="单图查看 A，按 X 互换版本"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>单图 A</button>
+    </div>
+    <div class="group" id="scales">
+      <button data-scale="0">适应</button><button data-scale="1" title="原图一个像素对应屏幕一个物理像素">100%</button>
+      <button data-scale="2">2×</button><button data-scale="4">4×</button>
+    </div>
+    <button id="fullscreen" class="icon" aria-label="全屏" title="全屏 F"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg></button>
+  </div>
 </header>
-<nav>
-<div class="row">
-<button id="prev" aria-label="上一场景">‹</button><select id="scene" aria-label="场景"></select><button id="next" aria-label="下一场景">›</button>
-</div>
-<div class="tools">
-<span class="group" id="modes"><button data-mode="wipe">滑动对照</button><button data-mode="side">并排</button><button data-mode="single">单图 A</button></span>
-<span class="group" id="scales"><button data-scale="0">适应</button><button data-scale="1">原像素</button><button data-scale="2">2×</button><button data-scale="4">4×</button></span>
-<button id="fullscreen">全屏</button>
-</div>
-</nav>
-<div id="note" class="muted"></div>
+<div id="context"><p id="note"></p><p id="camera"></p></div>
 <div class="pair">
-<div class="legend a"><span class="badge">A</span><select id="a" aria-label="版本 A"></select><span id="ma" class="metrics"></span><a id="openA" target="_blank" rel="noopener">原图</a></div>
-<button id="swap" title="互换版本">⇄</button>
-<div class="legend b"><span class="badge">B</span><select id="b" aria-label="版本 B"></select><span id="mb" class="metrics"></span><a id="openB" target="_blank" rel="noopener">原图</a></div>
+  <div class="legend a"><b>A</b><select id="a" aria-label="版本 A"></select><span id="ma" class="metrics"></span><a id="openA" target="_blank" rel="noopener">原图</a></div>
+  <button id="swap" class="icon" title="互换版本 X" aria-label="互换版本"><svg viewBox="0 0 24 24"><path d="M3 8h18l-4-4m4 12H3l4 4"/></svg></button>
+  <div class="legend b"><b>B</b><select id="b" aria-label="版本 B"></select><span id="mb" class="metrics"></span><a id="openB" target="_blank" rel="noopener">原图</a></div>
 </div>
-<div id="stage" data-mode="wipe" style="--split:50%">
-<div id="left" class="pane"></div><div id="right" class="pane"></div>
-<div id="divider" title="拖动分界线" role="slider" aria-label="对照分界线" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
-<div id="loading" hidden>读取原始帧…</div>
+<div id="stage" data-mode="wipe">
+  <div id="left" class="pane"></div><div id="right" class="pane"></div>
+  <div id="divider" title="拖动分界线" role="slider" aria-label="对照分界线" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+    <svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4"/></svg>
+  </div>
+  <div id="loading" role="status" hidden>读取原图…</div>
 </div>
-<div class="transport">
-<div class="group"><button id="back" aria-label="上一帧">◁</button><button id="play">播放</button><button id="forward" aria-label="下一帧">▷</button></div>
-<span id="frame"></span><input id="track" type="range" aria-label="逐帧定位" min="0" value="0" max="0">
-<select id="fps" aria-label="目标播放帧率"><option>6 fps</option><option>12 fps</option><option selected>24 fps</option><option>30 fps</option><option>60 fps</option></select>
-<span class="muted" id="status"></span>
+<div class="transport" id="transport" hidden>
+  <div class="group">
+    <button id="back" class="icon" aria-label="上一帧" title="上一帧 ←"><svg viewBox="0 0 24 24"><path d="M6 5v14m12 0L9 12l9-7z"/></svg></button>
+    <button id="play">播放</button>
+    <button id="forward" class="icon" aria-label="下一帧" title="下一帧 →"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l9 7-9 7z"/></svg></button>
+  </div>
+  <span id="frame"></span><span id="time" class="subtle"></span>
+  <div id="scrub">
+    <svg id="plot" viewBox="0 0 1000 20" preserveAspectRatio="none" aria-label="逐帧云耗时" hidden>
+      <path id="curveA"/><path id="curveB"/><line id="cursor" x1="0" x2="0" y1="0" y2="20"/>
+    </svg>
+    <input id="track" type="range" aria-label="逐帧定位" min="0" value="0" max="0">
+  </div>
+  <div id="currentTimes" title="独立计时运行中相同姿势的云系统 GPU 耗时"><strong class="a" id="frameA"></strong> · <strong class="b" id="frameB"></strong> ms</div>
+  <select id="fps" aria-label="目标播放帧率" title="目标播放速度"><option>6 fps</option><option>12 fps</option><option>24 fps</option><option>30 fps</option><option selected>60 fps</option></select>
+  <span id="status" title="浏览器实播速度"></span>
 </div>
-<footer><span>滚轮定位放大 · 拖动画面平移 · 双击复位 · 空格播放 · ← → 逐帧</span><span>原始 PNG 同步显示，播放速度受本机解码影响</span></footer>
-<details><summary>本场景的 Vulkan 时间戳与显存</summary>
-<p id="setup" class="muted"></p>
-<table><thead><tr><th>阶段</th><th>A 中位数</th><th>A P95</th><th>B 中位数</th><th>B P95</th></tr></thead><tbody id="breakdown"></tbody></table>
-<p class="muted" id="method"></p>
-</details>
+<footer>
+  <span id="hardware"></span>
+  <span class="keyHelp">滚轮放大　拖动平移　双击复位<span>　空格播放　← → 逐帧</span></span>
+  <div class="metadata">
+    <span id="zoom"></span><a href="audit.json" target="_blank" rel="noopener">采集记录</a><a href="summary.csv" download id="csv">下载统计</a>
+    <button id="analysis">GPU 详情 ↓</button>
+  </div>
+</footer>
+</section>
+<section id="data" hidden>
+  <div class="row"><h2 id="sectionTitle"></h2><button id="return">返回画面 ↑</button></div>
+  <p id="setup"></p>
+  <h3>各版本在本场景的表现</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>版本</th><th>云射线分辨率</th><th>样本</th><th>云中位数</th><th>云 P95</th><th>整帧中位数</th><th>整帧 P95</th><th>显存中位数</th><th>显存 P95</th></tr></thead>
+    <tbody id="overview"></tbody>
+  </table></div>
+  <div class="row"><h3>逐阶段对照</h3><select id="compare" aria-label="统计范围"></select></div>
+  <p id="sampleCount"></p>
+  <div class="scroll"><table>
+    <thead><tr><th>阶段 · 毫秒</th><th class="a accent">A 中位数</th><th class="a accent">A P95</th><th class="b accent">B 中位数</th><th class="b accent">B P95</th><th>A 均值</th><th>B 均值</th><th>A 峰值</th><th>B 峰值</th></tr></thead>
+    <tbody id="breakdown"></tbody>
+  </table></div>
+  <p id="motionInfo"></p>
+  <p id="method"></p>
+  <p>“云系统合计”逐帧加总云相关阶段，共用的天空查表和反射环境图按整段计入。水面还可能混合前景云，因此另列加上完整水面阶段的保守估算。其他共享阶段单列参考。P95 采用线性插值，各阶段的分位数不能直接相加。</p>
+  <p>显存为 Vulkan 驱动对本进程设备本地堆使用量的估计，约每 32 帧刷新一次。VMA 分配、预留和渲染器资源均为单独统计的口径，互有重叠。表内横线表示该版本无此独立阶段或无读数。</p>
+</section>
 </main>
 <script>
 'use strict'
@@ -114,219 +256,446 @@ const study=/*STUDY_DATA*/null
 const $=id=>document.getElementById(id)
 const [W,H]=study.output, variants=study.variants, scenes=study.scenes
 const stage=$('stage'), panes=[$('left'),$('right')], picks=[$('a'),$('b')]
-let mode='wipe', zoom=0, cx=.5, cy=.5, split=.5, drag=null, n=0, total=1, token=0, playing=false, timer, rate=[], visible=[]
-const cache=new Map()
-function option(sel,id,label){sel.add(new Option(label,id))}
-function variant(id){return variants.find(v=>v.id===id)}
-function current(){return scenes[$('scene').selectedIndex]}
-function item(i){return variant(picks[i].value).items[current().id]}
-function fmt(x,d=2){return x==null||x<0?'—':x.toFixed(d)}
-function metrics(id,v,stats){
-  const target=$(id)
+const clamp=(x,low,high)=>Math.max(low,Math.min(high,x))
+const format=(x,d=2)=>x==null||x<0?'—':x.toFixed(d)
+const indexOfFrame=index=>(index%total+total)%total
+const current=()=>scenes[$('scene').selectedIndex]
+const chosen=i=>variants.find(v=>v.id===picks[i].value)
+const item=i=>chosen(i).items[current().id]
+const option=(el,value,label)=>el.add(new Option(label,value))
+let mode='wipe',zoom=0,cx=.5,cy=.5,split=.5,drag=null
+let n=0,requested=0,total=1,generation=0,playing=false,timer,paint,rate=[],visible=[]
+let leftEdge=0,rightEdge=1
+
+function metrics(el,v,stats){
   const strong=document.createElement('strong')
-  strong.textContent=stats?fmt(stats.cloud[0])+' ms':'未计时'
-  target.replaceChildren(v.rays+' · 云 ',strong,stats?' · 整帧 '+fmt(stats.gpu[0])+' ms':'')
+  strong.textContent=stats?format(stats.cloud[0])+' ms':'未计时'
+  const frame=document.createElement('span')
+  frame.style.whiteSpace='nowrap'
+  frame.textContent=stats?' · 整帧 '+format(stats.gpu[0])+' ms':''
+  el.replaceChildren(v.rays+(stats?' · 云 P50 ':' · '),strong,frame)
+  el.title=stats?'主射线分辨率、云系统与整帧的独立计时中位数，共 '+stats.n+' 帧':'没有对应的独立计时'
 }
-function setup(){
-  const stats=[item(0).stats,item(1).stats]
-  metrics('ma',variant($('a').value),stats[0])
-  metrics('mb',variant($('b').value),stats[1])
-  const fields={cloud:'云系统合计 · ms',gpu:'整帧 · ms',weather:'天气场与 FFT',volume:'体素或剖面更新',distance:'距离场',light:'光照缓存',trace:'主视图与光传输',resolve:'重建与合成',shadow:'云影与过滤',environment:'反射环境',sky:'天空大气查表',driver:'设备本地内存 · MiB',allocated:'VMA 分配 · MiB',renderer:'渲染器资源 · MiB'}
+function row(body,labels,style=''){
+  const tr=body.insertRow()
+  tr.className=style
+  for(const value of labels)tr.insertCell().textContent=value
+}
+function detail(){
+  const key=$('compare').value
+  const stats=picks.map((_,i)=>key==='scene'?item(i).stats:key==='start'?item(i).reference:chosen(i).summary[key])
+  $('sampleCount').textContent=picks.map((_,i)=>(i?'B　':'A　')+chosen(i).title+' · '+(stats[i]?.n||0)+' 帧').join('　　　')
   const body=$('breakdown')
   body.replaceChildren()
-  for(const [key,title] of Object.entries(fields)){
-    const row=body.insertRow()
-    row.insertCell().textContent=title
-    for(const s of stats)for(let i=0;i<2;i++)row.insertCell().textContent=fmt(s?.[key][i],['driver','allocated','renderer'].includes(key)?0:3)
+  const fields=[
+    ['cloud','云系统合计','total'],['gpu','整帧','total'],['weather','天气场与 FFT','separator'],
+    ['volume','体素或剖面更新'],['distance','距离场'],['light','光照缓存'],['trace','主视图与光传输'],
+    ['resolve','云重建与合成'],['shadow','云影与过滤'],['environment','反射环境'],['sky','天空查表'],
+    ['update','体素或剖面 + 距离场','separator'],['field_updates','天气 + 体素或剖面 + 距离场 + 光照'],
+    ['cloud_with_water','云系统 + 完整水面'],
+    ['water_screen','水面屏幕空间'],['water','水面着色'],['froxel','体积雾'],['integrate','体积积分'],
+    ['horizon','远景地形'],['temporal','整帧时域处理'],['frame_generation','插帧时间戳间隔'],
+    ['driver','驱动估计 · MiB','separator'],['allocated','VMA 分配 · MiB'],['reserved','VMA 预留 · MiB'],
+    ['renderer','渲染器资源 · MiB']
+  ]
+  const groups=new Set(['weather','volume','distance','light','trace','resolve','shadow','environment','sky'])
+  for(const [id,label,style] of fields){
+    const digits=['driver','allocated','reserved','renderer'].includes(id)?1:3
+    const cells=[[0,0],[0,1],[1,0],[1,1],[0,2],[1,2],[0,3],[1,3]].map(([i,j])=>
+      groups.has(id)&&!chosen(i).groups.includes(id)?'—':format(stats[i]?.[id]?.[j],digits))
+    row(body,[label,...cells],style)
   }
-  $('setup').textContent=study.settings
-  $('method').textContent='A / B 样本量 '+stats.map(s=>s?.n||0).join(' / ')+' 帧。GPU 计时与读图分开。逐帧加总所有云相关阶段，再统计中位数和 P95。共用的天空查表与环境图按整段计入。未执行的阶段可能留有极小的时间戳间隔。'
+  const moving=key==='scene'&&total>1
+  $('motionInfo').hidden=!moving
+  if(moving){
+    const comparisons=stats.map((s,i)=>{
+      const base=item(i).reference
+      if(!s||!base)return '—'
+      const d=s.field_updates[2]-base.field_updates[2]
+      return (d>=0?'+':'')+d.toFixed(4)+' ms'
+    })
+    $('motionInfo').textContent='相对同次运行的静止起点，天气、体素或剖面、距离场与光照缓存的合计平均耗时变化为 A '+comparisons[0]+'，B '+comparisons[1]+'。'
+  }
+}
+function plot(){
+  const curves=picks.map((_,i)=>item(i).timeline?.cloud||[])
+  const peak=Math.max(0,...curves.flat())
+  if(!peak){
+    $('plot').setAttribute('hidden','')
+    $('scrub').removeAttribute('title')
+    return
+  }
+  $('plot').removeAttribute('hidden')
+  $('scrub').title='云系统独立计时 · 纵轴 0 至 '+format(peak/10000)+' ms'
+  for(const [i,curve] of curves.entries()){
+    const d=curve.map((v,j)=>(j?'L':'M')+(j*1000/(total-1)).toFixed(2)+' '+(19-v*18/peak).toFixed(2))
+    $(i?'curveB':'curveA').setAttribute('d',d.join(' '))
+  }
+}
+function setup(){
+  const scene=current()
+  metrics($('ma'),chosen(0),item(0).stats)
+  metrics($('mb'),chosen(1),item(1).stats)
+  const cam=study.camera[scene.id]
+  $('camera').textContent=cam?(total>1?'起点 ':'')+'XYZ  '+cam.position.join(' / ')+'　　 FOV '+cam.fov+'°　 '+(cam.ticks==null?'':cam.ticks+' ticks'):''
+  $('note').textContent=scene.note||''
+  $('context').hidden=!cam&&!scene.note
+  $('sectionTitle').textContent=scene.title+'　·　Vulkan GPU 测量'
+  $('overview').replaceChildren()
+  for(const v of variants){
+    const s=v.items[scene.id]?.stats
+    if(!v.items[scene.id])continue
+    row($('overview'),[v.title,v.rays,s?.n||'—',...['cloud','gpu','driver'].flatMap(k=>
+      [0,1].map(i=>s?.[k]?.[i]==null?'—':format(s[k][i],k==='driver'?1:2)+(k==='driver'?' MiB':' ms')))])
+  }
+  const scopes=$('compare')
+  scopes.replaceChildren()
+  option(scopes,'scene',total>1?'本场景 · 完整运动':'本场景 · 固定机位')
+  if(total>1)option(scopes,'start','本场景 · 静止起点')
+  for(const [id,label] of [['static','全部静帧'],['motion','全部运动'],['reference','全部静止起点']])
+    if(variants.some(v=>v.summary[id]))option(scopes,id,label)
+  detail()
+  $('currentTimes').hidden=!picks.some((_,i)=>item(i).timeline)
+  plot()
 }
 function scale(){
-  return zoom?zoom/devicePixelRatio:Math.min(panes[0].clientWidth/W,stage.clientHeight/H)
+  const r=panes[0].getBoundingClientRect()
+  return zoom?zoom/devicePixelRatio:Math.min(r.width/W,r.height/H)
+}
+function setSplit(value){
+  split=clamp(value,0,1)
+  stage.style.setProperty('--split',(leftEdge+(rightEdge-leftEdge)*split)+'px')
+  $('divider').setAttribute('aria-valuenow',Math.round(split*100))
 }
 function locate(){
-  let s=scale(), w=W*s, h=H*s
-  const limit=(v,b)=>Math.max(b,Math.min(1-b,v))
-  cx=limit(cx,Math.min(.5,panes[0].clientWidth/(2*w)))
-  cy=limit(cy,Math.min(.5,stage.clientHeight/(2*h)))
-  for(const [i,img] of visible.entries()){
-    img.style.width=w+'px'
-    img.style.height=h+'px'
-    img.style.left=Math.round((panes[i].clientWidth*.5-cx*w)*devicePixelRatio)/devicePixelRatio+'px'
-    img.style.top=Math.round((stage.clientHeight*.5-cy*h)*devicePixelRatio)/devicePixelRatio+'px'
-  }
+  const dpr=devicePixelRatio, s=scale(), w=W*s, h=H*s
+  const r=panes[0].getBoundingClientRect()
+  const xMargin=Math.min(.5,r.width*.5/w), yMargin=Math.min(.5,r.height*.5/h)
+  cx=clamp(cx,xMargin,1-xMargin)
+  cy=clamp(cy,yMargin,1-yMargin)
+  // Align pane origins to physical pixels. The panes can start at different
+  // fractional coordinates when Windows scaling or browser zoom is active.
+  panes.forEach(pane=>{
+    const bounds=pane.getBoundingClientRect()
+    const x=(bounds.left+bounds.width*.5-cx*w)*dpr
+    const y=(bounds.top+bounds.height*.5-cy*h)*dpr
+    const tx=Math.round(x)/dpr-bounds.left,ty=Math.round(y)/dpr-bounds.top
+    pane.style.setProperty('--placement','translate('+tx+'px,'+ty+'px) scale('+s+')')
+  })
   stage.classList.toggle('pixels',zoom>=1)
-  for(const btn of $('scales').children)btn.classList.toggle('on',+btn.dataset.scale===zoom)
+  $('zoom').textContent=Math.round(100*s*dpr)+'%'
+  for(const b of $('scales').children)b.setAttribute('aria-pressed',+b.dataset.scale===zoom)
+  leftEdge=Math.max(0,(r.width-w)*.5)
+  rightEdge=r.width-leftEdge
+  setSplit(split)
 }
-function setSplit(pos){
-  split=Math.min(.999,Math.max(.001,pos))
-  stage.style.setProperty('--split',(100*split)+'%')
-  $('divider').setAttribute('aria-valuenow',Math.round(100*split))
+function updateHash(){
+  if(playing||!current()||!picks[0].value)return
+  const state=new URLSearchParams({scene:current().id,a:picks[0].value,b:picks[1].value,mode})
+  if(n)state.set('frame',n)
+  if(zoom){
+    state.set('zoom',+zoom.toFixed(5))
+    state.set('x',cx.toFixed(6))
+    state.set('y',cy.toFixed(6))
+  }
+  if(mode==='wipe'&&split!==.5)state.set('split',split.toFixed(4))
+  try{history.replaceState(null,'','#'+state)}catch{}
 }
+let hashDelay
+function remember(){
+  clearTimeout(hashDelay)
+  hashDelay=setTimeout(updateHash,160)
+}
+function frameInfo(){
+  $('track').value=n
+  $('frame').textContent=String(n).padStart(3,'0')+' / '+String(total-1).padStart(3,'0')
+  $('time').textContent=(n/(study.fps||60)).toFixed(2)+' s'
+  if(total>1){
+    const x=(n*1000/(total-1)).toFixed(2)
+    $('cursor').setAttribute('x1',x)
+    $('cursor').setAttribute('x2',x)
+  }
+  for(const i of [0,1]){
+    const frame=item(i).timeline
+    const link=$(i?'openB':'openA')
+    link.href=uri(item(i).images[n])
+    link.title=item(i).images[n]
+    $(i?'frameB':'frameA').textContent=(i?'B ':'A ')+(frame?format(frame.cloud[n]/10000):'—')
+  }
+  remember()
+}
+
+// Keep a small moving window of original images, even for a multi-GB
+// flight. A and B are committed in one paint only after both decode.
+const cache=new Map(), spare=[]
 function uri(file){return file.split('/').map(encodeURIComponent).join('/')}
-function read(file,i){
-  // Each pane owns its own node, even if both show the same source.
-  const key=i+':'+file
-  if(cache.has(key))return cache.get(key)
-  const img=new Image()
-  img.alt=i?'版本 B':'版本 A'
-  img.src=uri(file)
-  const task=img.decode().then(()=>img)
-  task.catch(()=>cache.delete(key))
-  cache.set(key,task)
-  while(cache.size>32)cache.delete(cache.keys().next().value)
-  return task
+function request(index){
+  if(cache.has(index))return cache.get(index).ready
+  const images=(mode==='single'?[0]:[0,1]).map(i=>{
+    const img=spare.pop()||new Image()
+    img.decoding='async'
+    img.alt=chosen(i).title+' · '+current().title
+    img.src=uri(item(i).images[index])
+    return img
+  })
+  const ready=Promise.all(images.map(img=>img.decode())).then(()=>images)
+  ready.catch(()=>{if(cache.get(index)?.ready===ready)cache.delete(index)})
+  cache.set(index,{images,ready})
+  return ready
+}
+function trim(keep){
+  for(const [index,entry] of cache){
+    if(keep.has(index))continue
+    cache.delete(index)
+    for(const img of entry.images)if(!visible.includes(img)){
+      img.removeAttribute('src')
+      if(spare.length<4)spare.push(img)
+    }
+  }
+}
+function prime(index){
+  const perFrame=W*H*4*(mode==='single'?1:2)
+  const budget=clamp(Math.floor(64*1024*1024/perFrame),2,8)
+  const slots=Math.min(total,budget)
+  const keep=new Set([index])
+  if(slots>3||!playing&&slots>2)keep.add(indexOfFrame(index-1))
+  for(let i=1;keep.size<slots;i++)keep.add(indexOfFrame(index+i))
+  trim(keep)
+  for(const frame of keep)request(frame)
+}
+function clear(){
+  for(const pane of panes)pane.replaceChildren()
+  visible=[]
+  trim(new Set())
+  for(const id of ['openA','openB'])$(id).removeAttribute('href')
 }
 async function show(index){
-  const generation=++token
-  n=(index+total)%total
-  const now=n
-  $('track').value=n
-  const sources=[item(0).images,item(1).images]
-  const busy=setTimeout(()=>{if(generation===token){$('loading').textContent='读取原始帧…';$('loading').hidden=false}},180)
+  const ticket=++generation
+  const next=requested=indexOfFrame(index)
+  const busy=setTimeout(()=>{
+    if(ticket===generation){$('loading').textContent='读取原图…';$('loading').hidden=false}
+  },170)
   try{
-    const pair=await Promise.all(sources.map((files,i)=>read(files[now],i)))
-    if(generation!==token)return
-    visible=pair
-    pair.forEach((img,i)=>{
-      panes[i].replaceChildren(img)
-      $(i?'openB':'openA').href=img.src
-    })
-    $('frame').textContent=total>1?String(n).padStart(3,'0')+' / '+(total-1):'静帧'
+    if(!cache.has(next))trim(new Set([n]))
+    const images=await request(next)
+    if(ticket!==generation)return false
+    visible=images
+    visible.forEach((img,i)=>panes[i].replaceChildren(img))
+    n=next
     $('loading').hidden=true
-    locate()
-    if(total>1){
-      for(let offset=1;offset<=(playing?9:2);offset++)
-        sources.forEach((files,i)=>read(files[(now+offset)%total],i).catch(()=>{}))
-    }
-  }catch(e){
-    if(generation!==token)return
+    frameInfo()
+    prime(n)
+    return true
+  }catch(error){
+    if(ticket!==generation)return false
     pause()
+    clear()
+    $('loading').textContent='无法读取第 '+next+' 帧，请检查原始 PNG 文件和目录结构。'
     $('loading').hidden=false
-    $('loading').textContent='PNG 加载失败，请保留完整的对照目录。'
-    console.error(e)
-  }finally{clearTimeout(busy)}
+    console.error(error)
+    return false
+  }finally{
+    clearTimeout(busy)
+  }
 }
 function pause(){
   playing=false
+  generation++
   clearTimeout(timer)
+  cancelAnimationFrame(paint)
   $('play').textContent='播放'
-  $('status').textContent=total>1?(n/(study.fps||60)).toFixed(2)+' s':''
+  $('status').textContent=''
+  $('loading').hidden=true
+  requested=n
+  $('track').value=n
+  remember()
 }
 async function advance(){
   if(!playing)return
   const start=performance.now()
-  const nextToken=token+1
-  await show(n+1)
-  if(!playing||token!==nextToken)return
+  if(!await show(n+1)||!playing)return
   const now=performance.now()
   rate.push(now)
   if(rate.length>20)rate.shift()
-  if(rate.length>3)$('status').textContent=fmt((rate.length-1)*1000/Math.max(1,now-rate[0]),1)+' fps'
-  timer=setTimeout(advance,Math.max(0,1000/parseInt($('fps').value)-now+start))
+  if(rate.length>3)$('status').textContent=format((rate.length-1)*1000/Math.max(1,now-rate[0]),1)+' fps'
+  timer=setTimeout(()=>{paint=requestAnimationFrame(advance)},Math.max(0,1000/parseInt($('fps').value)-now+start-8))
 }
 function play(){
-  if(total<=1)return
+  if(total<2)return
   if(playing){pause();return}
   rate=[]
   playing=true
   $('play').textContent='暂停'
   advance()
 }
-function seek(i){
+function seek(index){
   pause()
-  show(i)
-  $('status').textContent=total>1?(n/(study.fps||60)).toFixed(2)+' s':''
+  requested=indexOfFrame(index)
+  $('track').value=requested
+  show(requested)
 }
 function setMode(value){
+  const reload=(mode==='single')!==(value==='single')
   mode=value
   stage.dataset.mode=mode
-  for(const btn of $('modes').children)btn.classList.toggle('on',btn.dataset.mode===mode)
+  for(const b of $('modes').children)b.setAttribute('aria-pressed',b.dataset.mode===mode)
+  if(reload&&picks[0].value){
+    clear()
+    seek(n)
+  }
   locate()
+  remember()
 }
-function choose(reset){
+function choose(reset,defaults){
   pause()
+  clear()
   const scene=current()
   const active=variants.filter(v=>v.items[scene.id])
   for(let i=0;i<2;i++){
     const sel=picks[i]
-    const preferred=sel.value||study.defaults?.[i]
+    const preferred=defaults?.[i]||sel.value||study.defaults?.[i]
     sel.replaceChildren()
     for(const v of active)option(sel,v.id,v.title)
     sel.value=active.find(v=>v.id===preferred)?.id||active[i?active.length-1:0].id
   }
   total=scene.frames||1
-  if(reset){n=0;zoom=0;cx=cy=.5}
-  $('note').textContent=scene.note
+  if(reset){n=0;zoom=0;cx=cy=split=.5}
   $('track').max=total-1
-  for(const key of ['back','forward','play','track','fps'])$(key).disabled=total<2
+  $('transport').hidden=total<2
   setup()
+  locate()
   seek(n)
-  history.replaceState(null,'','#'+encodeURIComponent(scene.id))
 }
 function shiftScene(d){
   $('scene').selectedIndex=($('scene').selectedIndex+d+scenes.length)%scenes.length
   choose(true)
 }
+function swap(){
+  const a=picks[0].value
+  picks[0].value=picks[1].value
+  picks[1].value=a
+  choose(false)
+}
 $('prev').onclick=()=>shiftScene(-1)
 $('next').onclick=()=>shiftScene(1)
 $('scene').onchange=()=>choose(true)
 picks.forEach(p=>p.onchange=()=>choose(false))
-$('swap').onclick=()=>{
-  const x=picks[0].value
-  picks[0].value=picks[1].value
-  picks[1].value=x
-  choose(false)
-}
+$('swap').onclick=swap
 $('track').oninput=()=>seek(+$('track').value)
 $('play').onclick=play
-$('back').onclick=()=>seek(n-1)
-$('forward').onclick=()=>seek(n+1)
-$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-$('modes').onclick=e=>{if(e.target.dataset.mode)setMode(e.target.dataset.mode)}
-$('scales').onclick=e=>{if(e.target.dataset.scale){zoom=+e.target.dataset.scale;locate()}}
-stage.ondblclick=()=>{zoom=0;cx=cy=.5;setSplit(.5);locate()}
+$('back').onclick=()=>seek(requested-1)
+$('forward').onclick=()=>seek(requested+1)
+$('fullscreen').onclick=async()=>{
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen()
+    else await $('workspace').requestFullscreen()
+  }catch{
+    $('fullscreen').title='当前浏览器不支持全屏，可使用 F11'
+  }
+}
+$('analysis').onclick=async()=>{
+  pause()
+  if(document.fullscreenElement)await document.exitFullscreen()
+  $('data').scrollIntoView()
+  $('return').focus({preventScroll:true})
+}
+$('return').onclick=()=>$('workspace').scrollIntoView()
+$('compare').onchange=detail
+$('modes').onclick=e=>{
+  const b=e.target.closest('button')
+  if(b)setMode(b.dataset.mode)
+}
+$('scales').onclick=e=>{
+  const b=e.target.closest('button')
+  if(b){zoom=+b.dataset.scale;locate();remember()}
+}
+stage.ondblclick=()=>{
+  zoom=0;cx=cy=split=.5
+  locate()
+  remember()
+}
 stage.onwheel=e=>{
   e.preventDefault()
   const r=e.target.closest('.pane')?.getBoundingClientRect()||panes[0].getBoundingClientRect()
-  const x=e.clientX-r.left-r.width*.5, y=e.clientY-r.top-r.height*.5
-  const s=scale()
-  zoom=Math.min(8,Math.max(.1,s*devicePixelRatio*(e.deltaY<0?1.25:.8)))
+  const x=e.clientX-r.left-r.width*.5,y=e.clientY-r.top-r.height*.5,s=scale()
+  const fit=Math.min(r.width/W,r.height/H)*devicePixelRatio
+  const value=clamp(s*devicePixelRatio*(e.deltaY<0?1.25:.8),Math.min(fit,1),8)
+  zoom=value===fit?0:value
   cx+=x*(1/s-1/scale())/W
   cy+=y*(1/s-1/scale())/H
   locate()
+  remember()
 }
 stage.onpointerdown=e=>{
-  if(e.button!==0)return
+  if(e.button!==0||!e.isPrimary)return
   stage.setPointerCapture(e.pointerId)
-  drag={wipe:e.target===$('divider'),x:e.clientX,y:e.clientY,cx,cy}
+  drag={wipe:!!e.target.closest('#divider'),x:e.clientX,y:e.clientY,cx,cy}
+  stage.classList.toggle('grabbing',!drag.wipe)
 }
 stage.onpointermove=e=>{
-  if(!drag)return
-  if(drag.wipe){setSplit((e.clientX-stage.getBoundingClientRect().left)/stage.clientWidth);return}
+  if(!drag||!e.isPrimary)return
+  if(drag.wipe){
+    setSplit((e.clientX-stage.getBoundingClientRect().left-leftEdge)/(rightEdge-leftEdge))
+    return
+  }
   cx=drag.cx-(e.clientX-drag.x)/scale()/W
   cy=drag.cy-(e.clientY-drag.y)/scale()/H
   locate()
 }
-stage.onlostpointercapture=()=>{drag=null}
+stage.onlostpointercapture=()=>{
+  drag=null
+  stage.classList.remove('grabbing')
+  remember()
+}
 window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return
   if(['SELECT','INPUT'].includes(e.target.tagName))return
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
     e.preventDefault()
     const sign=e.key==='ArrowLeft'?-1:1
-    if(e.target===$('divider'))setSplit(split+sign*.02)
-    else seek(n+sign)
+    if(e.target===$('divider')){setSplit(split+sign*.02);remember()}
+    else if(total>1)seek(requested+sign)
   }
-  if(e.key===' '){e.preventDefault();play()}
+  if(e.key===' '&&total>1){e.preventDefault();if(!e.repeat)play()}
   if(e.key==='[')shiftScene(-1)
   if(e.key===']')shiftScene(1)
+  if(e.key==='x')swap()
+  if(e.key==='f')$('fullscreen').click()
+  if(e.key==='a')setMode('single')
+  if(e.key==='s')setMode('side')
+  if(e.key==='w')setMode('wipe')
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause()})
+document.addEventListener('fullscreenchange',()=>{
+  $('fullscreen').setAttribute('aria-pressed',!!document.fullscreenElement)
+  $('fullscreen').title=document.fullscreenElement?'退出全屏 F':'全屏 F'
 })
 new ResizeObserver(locate).observe(stage)
-$('hardware').textContent=study.gpu+'　·　'+W+' × '+H
+window.addEventListener('resize',locate)
+{const rate=(study.fps||60)+' fps'
+  if(!Array.from($('fps').options).some(opt=>opt.value===rate))option($('fps'),rate,rate)
+  $('fps').value=rate
+}
+$('hardware').textContent=study.gpu+'　·　'+W+' × '+H+'　·　Vulkan'
+$('csv').hidden=$('analysis').hidden=$('data').hidden=!study.measured
+$('setup').textContent=study.settings
+$('method').textContent='截图与 Vulkan 计时分两次运行。每个机位的静止阶段剔除前 '+study.warmup+
+  ' 帧，连续运动保留所有帧。播放条中的耗时取自独立计时的对应姿势，重复测量时取中位数。浏览器逐对解码原始 PNG，实播速度受本机性能影响。'
 scenes.forEach((s,i)=>option($('scene'),s.id,String(i+1).padStart(2,'0')+'　'+s.title+(s.frames>1?'　▶':'')))
-if(scenes.some(s=>s.id===decodeURIComponent(location.hash.slice(1))))$('scene').value=decodeURIComponent(location.hash.slice(1))
-setMode('wipe')
-choose(true)
+const hash=location.hash.slice(1)
+const params=new URLSearchParams(hash)
+const preselect=params.get('scene')||hash
+if(scenes.some(s=>s.id===preselect))$('scene').value=preselect
+function number(key,min,max,fallback){
+  const value=Number(params.get(key))
+  return params.has(key)&&Number.isFinite(value)?clamp(value,min,max):fallback
+}
+n=Math.round(number('frame',0,(current().frames||1)-1,0))
+zoom=number('zoom',0,8,0)
+cx=number('x',0,1,.5)
+cy=number('y',0,1,.5)
+split=number('split',0,1,.5)
+setMode(['single','side'].includes(params.get('mode'))?params.get('mode'):'wipe')
+choose(false,[params.get('a'),params.get('b')])
 </script>
 </html>
