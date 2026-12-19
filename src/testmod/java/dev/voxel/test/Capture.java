@@ -36,7 +36,8 @@ public final class Capture {
     private static final int SAMPLES = Integer.getInteger("voxel.samples", MODE.equals("smoke") ? 30 : 90);
     private static final boolean CHART = MODE.equals("chart");
     private static final boolean WAIT_HORIZON = CHART || Boolean.getBoolean("voxel.waitHorizon");
-    private static final int GRID_X = 7, GRID_Z = 5;
+    private static final int GRID_X = Math.clamp(Integer.getInteger("voxel.chartX",7),1,32);
+    private static final int GRID_Z = Math.clamp(Integer.getInteger("voxel.chartZ",5),1,32);
     private static int stop, savedDistance;
     private static Vec3 target;
     private static final int CLOUD_STUDY = Integer.getInteger("voxel.cloudStudy", -1);
@@ -45,6 +46,8 @@ public final class Capture {
     // Keep every simulation step, but allow motion profiling without PNG readbacks.
     private static final boolean PROFILE_MOTION = Boolean.getBoolean("voxel.profileMotion");
     private static final int BURST = Math.clamp(Integer.getInteger("voxel.burst", 1), 1, 600);
+    private static boolean clearMotionLabel;
+    private static int drainFrames;
     private static final AtomicInteger PENDING = new AtomicInteger();
     // Vanilla sends one PNG compression task per frame to the unbounded
     // I/O pool. Under sustained capture this can starve mesh workers.
@@ -88,13 +91,15 @@ public final class Capture {
             return;
         }
         if (index == scenes.length) {
-            if (PENDING.get() == 0) finish(mc);
+            if (PENDING.get() == 0 && drainFrames == 0) finish(mc);
             return;
         }
         // Keep the capture workload independent of the client's AFK
         // frame limiter.
         mc.getFramerateLimitTracker().onInputReceived();
-        if (System.nanoTime() - lastStep > 180_000_000_000L) {
+        // A high mountain archive can take several minutes to stream
+        // on a cold launch with full-resolution reference rays.
+        if (System.nanoTime() - lastStep > (CLOUD_STUDY>=0 ? 720L : 180L)*1_000_000_000L) {
             throw new IllegalStateException("Capture timed out at scene " + index + ", screen " + mc.gui.screen());
         }
         var server = mc.getSingleplayerServer();
@@ -130,7 +135,10 @@ public final class Capture {
             if (CHART && stop < GRID_X*GRID_Z) {
                 int row = stop/GRID_X, col = stop%GRID_X;
                 if ((row & 1) != 0) col = GRID_X-1-col;
-                target = new Vec3(-2047.5+352*col, 172, -1459.5+352*row);
+                int stride = Math.clamp(Integer.getInteger("voxel.chartSpacing",352),16,512);
+                target = new Vec3(Integer.getInteger("voxel.chartWest",-2048)+.5+stride*col,
+                        Integer.getInteger("voxel.chartY",172),
+                        Integer.getInteger("voxel.chartNorth",-1460)+.5+stride*row);
             }
             LOG.info("Preparing voxel scene {} at {} (stop {})", scene, target, stop);
             var id = mc.player.getUUID();
@@ -290,6 +298,14 @@ public final class Capture {
     }
 
     public static void beforeExtract(Minecraft mc) {
+        // A timestamp row gets its label at submission, after afterRender.
+        // Keep the final motion label alive until then and retire pending
+        // GPU queries before stopping a client without screenshot readback.
+        if (clearMotionLabel) {
+            System.setProperty("voxel.scene", "warmup");
+            clearMotionLabel = false;
+        }
+        if (drainFrames>0) drainFrames--;
         if (scenes != null && index < scenes.length && scenes[index].pasture() && built && mc.level != null)
             Pasture.pose(mc, scenes[index] == Scene.STROLL ? motion : -1);
     }
@@ -509,10 +525,11 @@ public final class Capture {
             return;
         }
         if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(0);
-        if (sequence && PROFILE_MOTION) System.setProperty("voxel.scene", "warmup");
+        if (sequence && PROFILE_MOTION) clearMotionLabel = true;
         breakFrame = -1;
         if (sequence && CLOUD_STUDY<0) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
+        if (index==scenes.length && PROFILE_MOTION) drainFrames=8;
         if (scene==Scene.HAND_WALK) {
             mc.options.keyUp.setDown(false);
             LOG.info("Walk ended at {}, bob {}",mc.player.position(),
