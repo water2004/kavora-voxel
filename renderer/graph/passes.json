@@ -72,6 +72,7 @@
   {"name": "ray_lighting", "when": "rays", "requires": ["vulkan.rayQuery"], "extensions": ["GL_EXT_ray_query", "GL_EXT_buffer_reference2"], "defines": ["RAY_SHADOWS"], "program": {"stages": {"compute": "lighting/lighting.comp"}}, "work": ["w/8", "h/8"]},
   {"name": "gloss", "program": {"stages": {"compute": "lighting/gloss.comp"}}, "work": ["w/16", "h/16"]},
   {"name": "polish", "program": {"stages": {"compute": "lighting/polish.comp"}}, "work": ["w/8", "h/8"]},
+  {"name": "water_screen", "program": {"stages": {"compute": "water/screen.comp"}}, "work": ["w/8", "h/8"]},
   {"name": "water", "program": {"stages": {"compute": "water/water.comp"}}, "work": ["w/8", "h/8"]},
   {"name": "inputs", "when": "exports", "requires": ["present.inputs"], "program": {"stages": {"compute": "reconstruction/inputs.comp"}}, "work": ["w/8", "h/8"]},
   {"name": "temporal", "program": {"stages": {"compute": "reconstruction/temporal.comp"}}, "work": ["w/8", "h/8"]},

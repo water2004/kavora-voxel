@@ -1,0 +1,38 @@
+#include "water_interface.glsl"
+#include "sky.glsl"
+#include "trace.glsl"
+#include "geometry.glsl"
+#include "finish.glsl"
+#include "screen_trace.glsl"
+#include "water/optics.glsl"
+
+// Keep the dependent Hi-Z loads away from the large live state of the
+// secondary shading and composition kernel. Store only exact hit addresses.
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (!hasMaterials || any(greaterThanEqual(p,screen)) || any(greaterThanEqual(p,imageSize(airCrossings)))) return;
+    float z = texelFetch(depthTex,p,0).r;
+    if (z<=texelFetch(solidDepth,p,0).r) return;
+    vec4 data = texelFetch(translucentMaterial,p,0);
+    if (transparentSurfaceId(data)!=14) return;
+    vec3 pos = reconstruct(pixelUv(p),z);
+    vec3 ray = normalize(pos-eyeDisplacement());
+    vec3 geometry = decodeNormal(data.xy);
+    Lab lab = readLab(p,geometry,true);
+    if ((lab.maps&1u)!=0u) geometry = surfaceNormal(depthTex,p,pos);
+    bool inside;
+    float sigma;
+    vec3 n = interfaceNormal(pos,ray,length(pos),waterSky(eye+pos),geometry,lab,inside,sigma);
+    vec3 air = airDirection(ray,n,inside);
+    uint a = 0u;
+    if (!inside || dot(air,air)>=.5) {
+        vec3 start = pos+.012*(inside ? geometry : n);
+        vec3 d = aboveSurface(air,geometry);
+        a = screenCrossing(screenLine(start,d,false),start,d,false);
+    }
+    imageStore(airCrossings,p,uvec4(a));
+    vec3 start = pos-.01*geometry;
+    vec3 d = belowSurface(ray,n,inside,geometry);
+    uint b = screenCrossing(screenLine(start,d,true),start,d,true);
+    imageStore(bedCrossings,p,uvec4(b));
+}

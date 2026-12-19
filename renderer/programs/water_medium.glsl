@@ -25,16 +25,30 @@ vec3 waterBeamThrough(vec3 air,vec3 bent,float path,vec3 sigma) {
     return exp(-sigma*path)*waterBeam(air,bent);
 }
 
-// Integrate in-scatter along the view path. The illuminating path also
-// grows with depth. The same source function applies to raster and LOD.
-vec3 waterPath(vec3 bottom,vec3 dir,float reach,vec3 dome,vec3 local,vec3 sun,vec3 air,vec4 climate) {
+// A single interface can resolve several receivers with different optical
+// lengths. They share the incident field and the same refracted direction.
+struct WaterMedium {
+    vec3 sigma;
+    float ratio;
+    float particles;
+    vec3 light;
+};
+
+WaterMedium waterMedium(vec3 dir,vec3 dome,vec3 local,vec3 sun,vec3 air,vec4 climate) {
     vec3 bent = refractedSun(air);
     float cosine = clamp(dot(bent,dir),-1.,1.);
     float phase = .84*pow(1.16-.8*cosine,-1.5);
     float ratio = 1.+max(-dir.y,0.)*1.24;
-    vec3 sigma=waterAttenuation(climate);
-    vec3 integral = (1.-exp(-sigma*reach*ratio))/(ratio*sigma);
-    return bottom*exp(-sigma*reach) + waterParticles(climate)*integral*
-        (.23*dome+.33*lightingScale.z*local+waterScale.w*sun*(.25*phase*waterBeam(air,bent)));
+    vec3 light = .23*dome+.33*lightingScale.z*local+waterScale.w*sun*(.25*phase*waterBeam(air,bent));
+    return WaterMedium(waterAttenuation(climate),ratio,waterParticles(climate),light);
+}
+
+vec3 waterPath(vec3 bottom,float reach,WaterMedium m) {
+    vec3 integral = (1.-exp(-m.sigma*reach*m.ratio))/(m.ratio*m.sigma);
+    return bottom*exp(-m.sigma*reach) + m.particles*integral*m.light;
+}
+
+vec3 waterPath(vec3 bottom,vec3 dir,float reach,vec3 dome,vec3 local,vec3 sun,vec3 air,vec4 climate) {
+    return waterPath(bottom,reach,waterMedium(dir,dome,local,sun,air,climate));
 }
 #endif

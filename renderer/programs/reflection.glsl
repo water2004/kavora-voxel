@@ -24,10 +24,11 @@ vec3 hitRadiance(Hit hit, vec3 p, vec3 dir) {
 // distance is excluded here. No fog from a camera view is reflected.
 vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
                out float distanceToHit, out vec3 source) {
-    Hit h = trace(origin,d,limit,false);
-    bool hit = worldKind(h.data)!=0u;
     bool observed = terrain.ring.z!=0 && terrestrial;
     float local = observed ? coverage(origin) : 1.;
+    Hit h = emptyHit();
+    if (local>0.) h = trace(origin,d,limit,false);
+    bool hit = worldKind(h.data)!=0u;
     float weight = 0.;
     vec3 nearColor = vec3(0.);
     if (hit) {
@@ -54,90 +55,53 @@ vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
     return mix(farColor,nearColor,weight);
 }
 
-#include "shelf.glsl"
+#include "screen_trace.glsl"
 
-// Perspective divides map a ray to a straight NDC segment. Parameterize it
-// by the dominant pixel component, keeping reverse Z affine along the line.
-// Advance to tile boundaries only when the complete interval lies in front.
-vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
+vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay,bool prepared,uint address) {
     distanceAlongRay = 0.;
-    vec4 a = vp*vec4(pos,1.);
-    vec4 b = vp*vec4(d,0.);
-    float reach = min(transmission ? 24. : 192., (a.w-.06)/max(.00001,-b.w));
-    if (reach<.08) return vec4(0.);
-    vec4 end = a+reach*b;
-    vec3 start = a.xyz/a.w;
-    vec3 delta = end.xyz/end.w-start;
-    start.xy = (.5+.5*start.xy)*screen;
-    delta.xy *= .5*screen;
-    float lengthPx = max(abs(delta.x),abs(delta.y));
-    if (lengthPx < 1.) {
-        if (!transmission || any(lessThan(start.xy,vec2(0.))) ||
-                any(greaterThanEqual(start.xy,vec2(screen)))) return vec4(0.);
-        // A nearly axial ray stays in one pixel, even over a deep bed.
-        ivec2 p = ivec2(start.xy);
-        float z = texelFetch(solidDepth,p,0).r;
-        if (z<=0.) return vec4(0.);
-        float path = dot(reconstruct(pixelUv(p),z)-pos,d);
-        if (path<.03 || path>reach) return vec4(0.);
-        distanceAlongRay = path;
-        return vec4(texelFetch(opaqueLightTex,p,0).rgb,1.-smoothstep(.8*reach,reach,path));
+    ScreenLine line = screenLine(pos,d,transmission);
+    if (!prepared) address = screenCrossing(line,pos,d,transmission);
+    if (address==0u) return vec4(0.);
+    uint i = address-1u;
+    ivec2 tile = ivec2(i%uint(screen.x),i/uint(screen.x));
+    float closest = texelFetch(solidDepth,tile,0).r;
+    vec2 uv = pixelUv(tile);
+    vec3 hit = reconstruct(uv,closest);
+    float reach = line.reach;
+    float travel = dot(hit-pos,d);
+    if (line.lengthPx<1.) {
+        if (closest<=0. || travel<.03 || travel>reach) return vec4(0.);
+        distanceAlongRay = travel;
+        return vec4(texelFetch(opaqueLightTex,tile,0).rgb,1.-smoothstep(.8*reach,reach,travel));
     }
-    delta /= lengthPx;
-    vec2 advance = step(vec2(0.),delta.xy);
-    vec2 inv = (advance*2.-1.)/max(abs(delta.xy),vec2(1e-6));
-    float t = .65;
-    int lod = 5;
-    for (int i=0;i<(transmission ? 45 : 72);i++) {
-        vec3 cur = start+t*delta;
-        if (t>=lengthPx || any(lessThan(cur.xy,vec2(0.))) || any(greaterThanEqual(cur.xy,vec2(screen)))) break;
-        ivec2 tile = ivec2(cur.xy)>>lod;
-        vec2 exitAt = ((vec2(tile)+advance)*float(1<<lod)-start.xy)*inv;
-        float finish = min(lengthPx,min(exitAt.x,exitAt.y));
-        float closest = lod==0 ? texelFetch(solidDepth,tile,0).r : imageLoad(hierarchyImage,tile+shelf(lod)).r;
-        float zFar = min(cur.z,start.z+finish*delta.z);
-        if (closest<=zFar) {
-            t = max(t,finish)+.004;
-            lod = min(8,lod+1);
-            continue;
-        }
-        if (lod>0) {
-            lod--;
-            continue;
-        }
-        vec2 uv = pixelUv(tile);
-        vec3 hit = reconstruct(uv,closest);
-        float travel = dot(hit-pos,d);
-        distanceAlongRay = max(0.,travel);
-        float error = length(hit-(pos+travel*d));
-        float pixelWorld = length(hit)/(float(screen.y)*viewMagnification());
-        float thickness = max(.09,pixelWorld*3.5);
-        if (travel < .055 && t < 4.) {
-            t = max(t,finish)+.004;
-            continue;
-        }
-        if (travel < .03 || error>3.*thickness) break;
-        float supportWeight = 1.;
-        if (transmission) {
-            // A submerged point particle can span dozens of refracted pixels when
-            // hit by nearly tangent rays. Require a resolved depth surface.
-            vec4 support = textureGather(solidDepth,uv+.5/vec2(screen),0);
-            vec4 opposite = textureGather(solidDepth,uv-.5/vec2(screen),0);
-            float eps = closest*max(.004,.025/max(a.w,1.));
-            vec4 agreeing = vec4(lessThan(abs(support-closest),vec4(eps)))+
-                vec4(lessThan(abs(opposite-closest),vec4(eps)));
-            float tolerance = max(.035,pixelWorld*2.5);
-            supportWeight = smoothstep(3.,6.,dot(agreeing,vec4(1.)))*
-                (1.-smoothstep(.65*tolerance,1.25*tolerance,error))*
-                (1.-smoothstep(.8*reach,reach,travel));
-            if (supportWeight<=0.) break;
-        }
-        vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
-        // A valid submerged receiver stays valid through the last pixel.
-        if (transmission) return vec4(color,supportWeight);
-        float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
-        float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
-        return vec4(aerialTerrain(color,d,travel,pos.y+worldPosition.y,true),confidence);
+    distanceAlongRay = max(0.,travel);
+    float error = length(hit-(pos+travel*d));
+    float pixelWorld = length(hit)/(float(screen.y)*viewMagnification());
+    float thickness = max(.09,pixelWorld*3.5);
+    if (travel < .03 || error>3.*thickness) return vec4(0.);
+    float supportWeight = 1.;
+    if (transmission) {
+        // A submerged point particle can span dozens of refracted pixels when
+        // hit by nearly tangent rays. Require a resolved depth surface.
+        vec4 support = textureGather(solidDepth,uv+.5/vec2(screen),0);
+        vec4 opposite = textureGather(solidDepth,uv-.5/vec2(screen),0);
+        float eps = closest*max(.004,.025/max(line.w,1.));
+        vec4 agreeing = vec4(lessThan(abs(support-closest),vec4(eps)))+
+            vec4(lessThan(abs(opposite-closest),vec4(eps)));
+        float tolerance = max(.035,pixelWorld*2.5);
+        supportWeight = smoothstep(3.,6.,dot(agreeing,vec4(1.)))*
+            (1.-smoothstep(.65*tolerance,1.25*tolerance,error))*
+            (1.-smoothstep(.8*reach,reach,travel));
+        if (supportWeight<=0.) return vec4(0.);
     }
-    return vec4(0.);
+    vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
+    // A valid submerged receiver stays valid through the last pixel.
+    if (transmission) return vec4(color,supportWeight);
+    float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
+    float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
+    return vec4(aerialTerrain(color,d,travel,pos.y+worldPosition.y,true),confidence);
+}
+
+vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
+    return screenRay(pos,d,transmission,distanceAlongRay,false,0u);
 }

@@ -53,6 +53,7 @@
   "kv.stage.lighting": "Surface lighting",
   "kv.stage.gloss": "Reflection tracing",
   "kv.stage.polish": "Reflection resolve",
+  "kv.stage.water_screen": "Water screen tracing",
   "kv.stage.water": "Water and glass",
   "kv.stage.temporal": "Temporal reconstruction",
   "kv.stage.exposure": "Auto exposure",

@@ -53,6 +53,7 @@
   "kv.stage.lighting": "表面光照",
   "kv.stage.gloss": "反射追踪",
   "kv.stage.polish": "反射重建",
+  "kv.stage.water_screen": "水面屏幕空间追踪",
   "kv.stage.water": "水面与玻璃",
   "kv.stage.temporal": "时域重建",
   "kv.stage.exposure": "自动曝光",

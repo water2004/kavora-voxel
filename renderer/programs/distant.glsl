@@ -120,10 +120,16 @@ vec3 columnBed(uvec3 data,float depth,vec3 L,vec3 ambient,vec3 sun,vec4 climate)
     return bottom*bottom*incident;
 }
 
+float columnPath(uvec3 data,vec3 ray,out float depth,out vec3 dir) {
+    depth = max(.5,columnTop(data)-columnGround(data));
+    dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
+    return min(32.,depth/(-dir.y));
+}
+
 vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,vec4 climate,out float path) {
-    float depth = max(.5,columnTop(data)-columnGround(data));
-    vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
-    path = min(32.,depth/(-dir.y));
+    float depth;
+    vec3 dir;
+    path = columnPath(data,ray,depth,dir);
     vec3 bottom = columnBed(data,depth,L,ambient,sun,climate);
     return waterPath(bottom,dir,path,ambient,vec3(0.),sun,L,climate);
 }

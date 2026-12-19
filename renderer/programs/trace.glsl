@@ -38,6 +38,10 @@ struct Hit {
     float wet; // metres in water, independent of the number of cell faces crossed
 };
 
+Hit emptyHit() {
+    return Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,vec3(0.),0.);
+}
+
 // Chromatic attenuation depends on distance in the fluid, never cell count.
 vec3 transmission(Hit h) {
     return h.wet>0. ? h.trans*exp(-WATER_EXTINCTION*h.wet) : h.trans;
@@ -66,7 +70,7 @@ bool shapeHit(uvec2 v,vec3 o,vec3 inv,float end,inout Hit h) {
 // intersection point can already belong to the subsequent cell.
 Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec3 hitCell) {
     hitCell = ivec3(-1);
-    Hit h = Hit(uvec2(0),vec3(1.),vec3(0.,1.,0.),0.,vec3(0.),0.);
+    Hit h = emptyHit();
     ivec3 p = ivec3(floor(origin));
     ivec3 s = mix(ivec3(-1),ivec3(1),greaterThanEqual(d,vec3(0.)));
     vec3 inv = vec3(s)/max(abs(d),vec3(1e-20));
