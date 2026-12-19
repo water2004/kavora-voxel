@@ -86,8 +86,8 @@ public final class RenderCoordinator implements AutoCloseable {
     }
 
     public void beginFrame() {
-        if (frames != null) frames.startFrame();
         boolean enabled = VideoSettings.current().on(VideoOption.ENABLED) && DeviceProfile.of(RenderSystem.tryGetDevice()) != null;
+        if (frames != null) frames.startFrame(enabled,Minecraft.getInstance().level != null);
         world.beginFrame(enabled);
         contract = enabled ? world.host() : HostSpec.VANILLA;
         state = enabled ? State.EXTRACTING : State.IDLE;

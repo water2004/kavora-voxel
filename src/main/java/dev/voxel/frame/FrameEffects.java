@@ -23,12 +23,16 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
     private static final Logger LOG = LoggerFactory.getLogger("Kavora/Frames");
 
     record Plan(int width, int height, int reconstruction, int quality, int interpolation) {
-        static Plan current(RenderTarget target) {
+        static Plan current(RenderTarget target, DeviceProfile profile) {
             var options = VideoSettings.current();
             int sr = options.get(UPSCALER);
             int fg = options.get(FRAME_GENERATION);
+            if (!profile.supports(sr,false)) sr = 0;
+            if (!profile.supports(fg,true)) fg = 0;
             return new Plan(target.width,target.height,sr,sr == 0 ? 0 : options.get(SR_QUALITY),fg);
         }
+        Plan nativeSize() { return new Plan(width,height,0,0,0); }
+        Plan withoutGeneration() { return new Plan(width,height,reconstruction,quality,0); }
         boolean enabled() { return reconstruction != 0 || interpolation != 0; }
         boolean sameReconstruction(Plan other) {
             return other != null && width == other.width && height == other.height
@@ -76,10 +80,6 @@ record FrameEffects(Plan plan, NativeEffect retained, Entry sr, Entry fg) {
     private static Entry create(DeviceProfile profile, Plan plan, boolean interpolation, int width, int height) {
         int id = interpolation ? plan.interpolation : plan.reconstruction;
         if (id == 0) return null;
-        if (!profile.supports(id,interpolation)) {
-            LOG.warn("Unavailable provider {} for {} on this device",id,interpolation ? "FG" : "SR");
-            return null;
-        }
         VkDevice device = profile.backend().vkDevice();
         NativeEffect effect = null;
         long pool = 0;

@@ -14,6 +14,8 @@ import dev.voxel.vk.DeviceProfile;
 import dev.voxel.vk.InterpolationResolve;
 import dev.voxel.vk.StorageImage;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -42,7 +44,12 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
     private boolean resetHistory, rendered, previousRendered, acquired, reconstructed;
     private int frame;
     private Inputs views;
-    private Plan plan, wanted;
+    // Only plan describes resources currently bound to the frame. A failed
+    // request stays settled until the user changes settings or resizes.
+    private Plan plan, settled, requested;
+    private int requestFrame;
+    private final ExecutorService sessions = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("Kavora Voxel SDK sessions").factory());
     private CompletableFuture<FrameEffects> pending;
     private final DeviceProfile profile;
     private final VulkanDevice device;
@@ -72,16 +79,15 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
     }
 
     void prewarm(RenderTarget target) {
-        if (pending == null && plan == null) schedule(Plan.current(target));
+        if (pending == null && plan == null) schedule(Plan.current(target,profile));
     }
 
     boolean preparing() { return pending != null && !pending.isDone(); }
 
     private void schedule(Plan request) {
         if (!request.enabled()) return;
-        var retained = sr;
-        pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request,retained),
-                task -> Thread.ofPlatform().daemon().name("Kavora Voxel SDK preparation").start(task));
+        var retained = request.sameReconstruction(plan) ? sr : null;
+        pending = CompletableFuture.supplyAsync(() -> FrameEffects.prepare(profile,request,retained),sessions);
     }
 
     private StorageImage allocate(int w, int h, int format) {
@@ -93,63 +99,103 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
 
     boolean interpolating() { return fg != null; }
 
-    void startFrame() {
+    private void cancelPreparation() {
+        if (pending == null) return;
+        var stale = pending;
+        pending = null;
+        // Enqueued behind prepare on the same worker, also drained at close.
+        sessions.execute(() -> stale.join().discard());
+    }
+
+    void startFrame(boolean enabled, boolean hasLevel) {
+        if (!enabled || (!hasLevel && plan != null)) {
+            if (plan != null) release();
+            cancelPreparation();
+            requested = null;
+        }
         foreground.reset();
         if (batch != null) batch.startFrame();
         previousRendered = rendered;
         rendered = inputsReady = middleReady = inWorld = layerReady = false;
     }
 
-    void begin(RenderTarget target, CameraRenderState state, Matrix4f matrix) {
-        main = target;
-        var next = Plan.current(target);
-        boolean changed = !next.equals(plan) || failed;
-        if (changed && !failed && sr != null && next.sameReconstruction(plan)) {
-            releaseGeneration();
-            plan = next;
-            wanted = next.interpolation() == 0 ? null : next;
-            changed = false;
-        } else if (changed) {
-            boolean disableSr = failed && sr == null && next.equals(plan);
-            boolean disableFg = failed && fg == null && next.equals(plan);
-            release();
-            plan = next;
-            width = plan.width();
-            height = plan.height();
-            wanted = new Plan(width,height,disableSr ? 0 : plan.reconstruction(),plan.quality(),
-                    disableFg ? 0 : plan.interpolation());
+    private void nativeSize(Plan next) {
+        release();
+        plan = next.nativeSize();
+        width = plan.width();
+        height = plan.height();
+    }
+
+    private void install(FrameEffects prepared, boolean matchingGeneration) {
+        var request = prepared.plan();
+        if (!request.sameReconstruction(plan)) {
+            nativeSize(request);
+            if (prepared.sr() != null) sr = prepared.sr().submit(encoder);
+            if (sr != null) {
+                width = sr.width;
+                height = sr.height;
+                plan = request.withoutGeneration();
+                if (width != plan.width() || height != plan.height())
+                    reduced = new TextureTarget("Reconstruction world",width,height,GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
+            }
+        } else releaseGeneration();
+        var entry = prepared.fg();
+        if (entry != null) {
+            if (matchingGeneration && entry.effect().width == width && entry.effect().height == height) {
+                fg = entry.submit(encoder);
+                if (fg != null) {
+                    unpack = entry.resolve();
+                    plan = new Plan(plan.width(),plan.height(),plan.reconstruction(),plan.quality(),request.interpolation());
+                }
+            } else sessions.execute(entry::discard);
+        }
+        if (matchingGeneration) settled = request;
+        LOG.info("Active SR {} FG {} at {}x{} -> {}x{}",sr == null ? "off" : sr.name,
+                fg == null ? "off" : fg.name,width,height,plan.width(),plan.height());
+    }
+
+    // Switch at a frame boundary. Keep the old render extent until its
+    // replacement is ready, including during consecutive edits in the menu.
+    private boolean transition(Plan next) {
+        var before = plan;
+        if (plan == null || plan.width() != next.width() || plan.height() != next.height()) {
+            nativeSize(next);
+        } else if (failed) {
+            if (sr == null) nativeSize(next);
+            else releaseGeneration();
+            settled = before;
+            failed = false;
+        }
+        if (!next.equals(requested)) {
+            requested = next;
+            requestFrame = frame;
+        }
+        if (!next.enabled() && (plan.enabled() || initialized)) nativeSize(next);
+        else if (next.interpolation() == 0 && fg != null) {
+            if (sr == null) nativeSize(next);
+            else releaseGeneration();
         }
         if (pending != null && pending.isDone()) {
-            var prepared = pending.join();
+            var ready = pending.join();
             pending = null;
-            if (!prepared.plan().equals(wanted) || prepared.retained() != sr) {
-                prepared.discard();
-            } else {
-                wanted = null;
-                changed = sr == null;
-                if (prepared.sr() != null) {
-                    sr = prepared.sr().submit(encoder);
-                    if (sr != null) {
-                        width = sr.width;
-                        height = sr.height;
-                    }
-                    if (width != plan.width() || height != plan.height())
-                        reduced = new TextureTarget("Reconstruction world",width,height,GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
-                }
-                if (prepared.fg() != null) {
-                    var entry = prepared.fg();
-                    if (entry.effect().width == width && entry.effect().height == height) {
-                        fg = entry.submit(encoder);
-                        if (fg != null) unpack = entry.resolve();
-                    } else entry.discard();
-                }
-                LOG.info("Active SR {} FG {} at {}x{} -> {}x{}",sr == null ? "off" : sr.name,
-                        fg == null ? "off" : fg.name,width,height,plan.width(),plan.height());
-            }
+            boolean reuse = next.sameReconstruction(plan);
+            boolean match = next.equals(ready.plan());
+            if (next.sameReconstruction(ready.plan()) && ready.retained() == (reuse ? sr : null)
+                    && !next.equals(plan) && (match || !reuse && ready.sr() != null))
+                install(ready,match);
+            else sessions.execute(ready::discard);
         }
-        // Live resize and settings changes coalesce into one pending job.
-        // Keep rendering at native resolution until a matching job is ready.
-        if (pending == null && wanted != null) schedule(wanted);
+        if (next.equals(plan)) settled = next;
+        // Coalesce edits over one in-flight window before starting costly
+        // native initialization. Prewarming and disabling never wait on it.
+        if (pending == null && !next.equals(settled)
+                && frame - requestFrame >= VulkanCommandEncoder.MAX_SUBMITS_IN_FLIGHT) schedule(next);
+        return !plan.sameReconstruction(before);
+    }
+
+    void begin(RenderTarget target, CameraRenderState state, Matrix4f matrix) {
+        main = target;
+        boolean changed = transition(Plan.current(target,profile));
         inWorld = true;
         this.state = state;
         projection = matrix;
@@ -281,7 +327,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
         } catch (IOException error) {
             LOG.warn("Disabling {} until the settings or window size change",effect.name,error);
             failed = true;
-            encoder.queueForDestroy(effect::close);
+            retire(effect);
             return false;
         } finally {
             VulkanCommandEncoder.memoryBarrier(cmd,s);
@@ -367,12 +413,14 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
             return;
         }
         inputsReady = false;
-        int requested = VideoSettings.current().get(VideoOption.FG_MULTIPLIER);
-        int multiplier = Math.min(requested,profile.maxMultiplier(plan.interpolation()));
+        int requestedMultiplier = VideoSettings.current().get(VideoOption.FG_MULTIPLIER);
+        int multiplier = plan.interpolation() == requested.interpolation() || batch.targets().isEmpty()
+                ? Math.min(requestedMultiplier,profile.maxMultiplier(plan.interpolation()))
+                : batch.targets().size()+1;
         if (batch.targets().size() != multiplier-1) {
             batch.resize(multiplier-1);
             consecutive = false;
-            LOG.info("{} using {}x ({} intermediate frames, requested {}x)",fg.name,multiplier,multiplier-1,requested);
+            LOG.info("{} using {}x ({} intermediate frames, requested {}x)",fg.name,multiplier,multiplier-1,requestedMultiplier);
         }
         try (var s = MemoryStack.stackPush()) {
             var cmd = encoder.allocateAndBeginTransientCommandBuffer();
@@ -386,6 +434,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
                 if (!generationFence.awaitCompletion(5_000_000_000L))
                     throw new IllegalStateException("Timed out retiring interpolation inputs");
                 generationFence.close();
+                generationFence = null;
             }
             consecutive = record(fg,cmd,s,clean,generated,reset);
             // The deferred present includes view models and HUD. Keep a
@@ -434,11 +483,18 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
     }
 
     @Override public void close() {
-        if (pending != null) {
-            pending.join().discard();
-            pending = null;
-        }
+        cancelPreparation();
         release();
+        sessions.close();
+    }
+
+    private void retire(NativeEffect effect) {
+        // RenderPearl runs this callback only after GPU completion. Device
+        // shutdown can drain its final callbacks after the worker has joined.
+        encoder.queueForDestroy(() -> {
+            if (sessions.isShutdown()) effect.close();
+            else sessions.execute(effect::close);
+        });
     }
 
     private void retire(StorageImage image) {
@@ -453,7 +509,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
             generationFence.close();
             generationFence = null;
         }
-        if (fg != null) encoder.queueForDestroy(fg::close);
+        if (fg != null) retire(fg);
         if (unpack != null) encoder.queueForDestroy(unpack::close);
         unpack = null;
         if (batch != null) batch.close();
@@ -462,6 +518,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
         retire(clean);
         retire(generated);
         fg = null;
+        if (plan != null) plan = plan.withoutGeneration();
         batch = null;
         clean = generated = null;
         foreground.reset();
@@ -470,7 +527,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
 
     private void release() {
         releaseGeneration();
-        if (sr != null) encoder.queueForDestroy(sr::close);
+        if (sr != null) retire(sr);
         if (reduced != null) reduced.destroyBuffers();
         if (foregroundLayer != null) foregroundLayer.destroyBuffers();
         for (var texture : images) encoder.queueForDestroy(() -> texture.destroy(device));
@@ -481,7 +538,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
         views = null;
         rendered = false;
         initialized = failed = inWorld = false;
-        plan = null;
+        plan = settled = null;
         bytes = 0;
     }
 }
