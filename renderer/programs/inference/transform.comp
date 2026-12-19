@@ -12,7 +12,7 @@ uvec2 interpolate4(uvec2 center,uvec2 horizontal,uvec2 vertical,uvec2 diagonal) 
 void main() {
     if(inactiveLayer()) return;
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
-    if(q.x>=W||q.y>=H) return;
+    if(q.x>=W||q.y>=H || unusedTile(q)) return;
     int c=p[4], outAt=DST+pixel(q,W)*c;
     if(p[5]<0) {
         ivec2 parent=q/2;

@@ -1,10 +1,31 @@
 #include "inference/tensors.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 
+// Evaluate demand in padded network coordinates. Include all intermediate
+// texels needed by the decoder, plus the final jittered bilinear gather.
+// The full encoder, global attention and panorama seam stay intact.
+void prepareDemand(ivec2 tile) {
+    ivec2 size=ivec2(p[3],p[4]);
+    ivec2 groups=(size+7)/8;
+    ivec2 origin=tile*32-ivec2(p[6],p[7]);
+    int halo=p[15]+1;
+    ivec2 lo=max(ivec2(0),origin-halo)/8;
+    ivec2 hi=min(size-1,origin+31+halo)/8;
+    int base=14*size.x*size.y+p[13]*groups.x*groups.y;
+    uint flags=0u;
+    for(int y=lo.y;y<=hi.y;++y) {
+        for(int x=lo.x;x<=hi.x;++x)
+            flags|=values[base+y*groups.x+x];
+        if((flags&3u)==3u) break;
+    }
+    values[p[14]+tile.y*(W/32)+tile.x]=flags&3u;
+}
+
 void main() {
     if(inactiveLayer()) return;
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
     if(q.x>=W||q.y>=H) return;
+    if(q.x<W/32 && q.y<H/32) prepareDemand(q);
     ivec2 uv=q-ivec2(p[6],p[7]);
     if(p[5]!=0) {
         // The panorama has one repeated longitude at each side.

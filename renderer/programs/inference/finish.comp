@@ -22,6 +22,7 @@ void main() {
     // where unpackHalf2x16 flushes it to zero.
     uint coverage=values[6*(i+n*p[13])+2]&0xffffu;
     vec2 response=vec2(0.);
-    if(!inactiveLayer() && coverage>0u && coverage<0x7c00u) response=readOutput(q);
+    if(!inactiveLayer() && coverage>0u && coverage<0x7c00u && !unusedTile(q+ivec2(p[6],p[7])))
+        response=readOutput(q);
     values[(12+p[13])*n+i]=packHalf2x16(response);
 }

@@ -18,13 +18,10 @@ float transportPhase(vec4 medium,vec4 angles) {
     return log(1.+mix(min(phase,broad),phase,beam/(beam+diffuse)));
 }
 
-bool encodeRay(ivec2 p,int layer) {
-#ifdef CLOUD_MAP
-    ivec2 size=imageSize(environmentImage);
-#else
-    ivec2 size=imageSize(volumeImage);
-#endif
-    if(any(greaterThanEqual(p,size))) return false;
+// Coverage and visibility need not coincide: final reconstruction samples
+// neighbouring responses across the silhouette. Keep the tests separate.
+uint encodeRay(ivec2 p,int layer,ivec2 size) {
+    if(any(greaterThanEqual(p,size))) return 0u;
 #ifdef CLOUD_MAP
     vec3 ray=environmentRay(p,size);
 #else
@@ -48,21 +45,30 @@ bool encodeRay(ivec2 p,int layer) {
     values[i+3]=packHalf2x16(medium.zw);
     values[i+4]=packHalf2x16(angles.xy);
     values[i+5]=packHalf2x16(angles.zw);
-    if (medium.x<=0.) return false;
+    bool sky=true;
 #ifndef CLOUD_MAP
-    // Never crop the U-Net input at silhouettes. The depth test only
-    // decides whether an entire layer can safely skip inference.
-    if(!visibleCloudRay(p,size)) return false;
+    sky=visibleCloudRay(p,size);
 #endif
-    return true;
+    bool cloud=medium.x>0.;
+    return (sky ? 1u : 0u) | (cloud ? 2u : 0u) | (sky && cloud ? 4u : 0u);
 }
 
-shared uint visible;
+shared uint flags;
 void main() {
-    if(gl_LocalInvocationIndex==0u) visible=0u;
+#ifdef CLOUD_MAP
+    ivec2 size=imageSize(environmentImage);
+#else
+    ivec2 size=imageSize(volumeImage);
+#endif
+    if(gl_LocalInvocationIndex==0u) flags=0u;
     barrier();
     uint layer=gl_WorkGroupID.z;
-    if(encodeRay(ivec2(gl_GlobalInvocationID.xy),int(layer))) atomicOr(visible,1u);
+    uint bits=encodeRay(ivec2(gl_GlobalInvocationID.xy),int(layer),size);
+    if(bits!=0u) atomicOr(flags,bits);
     barrier();
-    if(gl_LocalInvocationIndex==0u && visible!=0u) atomicOr(layerMask,1u<<layer);
+    if(gl_LocalInvocationIndex==0u) {
+        uint tile=(layer*gl_NumWorkGroups.y+gl_WorkGroupID.y)*gl_NumWorkGroups.x+gl_WorkGroupID.x;
+        values[14*size.x*size.y+tile]=flags;
+        if((flags&4u)!=0u) atomicOr(layerMask,1u<<layer);
+    }
 }
