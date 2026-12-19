@@ -79,14 +79,19 @@ final class LabStorage {
     private static final class Tile {
         final int w,h;
         final List<Source> sources=new ArrayList<>();
-        int used,x,y;
+        int occupied,x,y;
 
         Tile(int w,int h) { this.w=w; this.h=h; }
 
         void add(Source source) {
             var map=source.map;
+            // Normal/height maps keep their native lanes, in particular alpha
+            // for the inner relief loop. Only specular maps can be swizzled.
             for (int c=0;c<4;c++) {
-                if ((map.mask & (1<<c))!=0) map.layout|=(used++)<<(2*c);
+                if ((map.mask & (1<<c))==0) continue;
+                int slot=(occupied & (1<<c))==0 ? c : Integer.numberOfTrailingZeros(~occupied);
+                map.layout|=slot<<(2*c);
+                occupied|=1<<slot;
             }
             sources.add(source);
         }
@@ -101,30 +106,35 @@ final class LabStorage {
         }
     }
 
-    // First fit decreasing, separately for every resolution. Queueing by remaining
-    // channel count keeps even large packs linear after sorting.
+    // A bucket contains all tiles with the same resolution and free lanes.
+    // Place normals first, then fill the smallest compatible holes with specular data.
     private static List<Tile> tiles(Collection<Source> sources) {
         var tiles=new ArrayList<Tile>();
-        var open=new HashMap<Long,Tile[]>();
+        record Size(int w,int h) {}
+        var open=new HashMap<Size,HashMap<Integer,ArrayDeque<Tile>>>();
         var order=new ArrayList<>(sources);
-        order.sort(Comparator.comparingInt((Source s) -> Integer.bitCount(s.map.mask)).reversed());
+        order.sort(Comparator.comparing((Source s) -> s.key.role)
+                .thenComparingInt(s -> -Integer.bitCount(s.map.mask)));
         for (var s:order) {
-            int count=Integer.bitCount(s.map.mask);
-            if (count==0) continue;
-            int w=s.map.width,h=s.map.height;
-            var free=open.computeIfAbsent((long)w<<32 | h,k -> new Tile[4]);
-            Tile tile=null;
-            for (int i=count;i<4;i++) if (free[i]!=null) {
-                tile=free[i];
-                free[i]=null;
-                break;
+            int mask=s.map.mask;
+            if (mask==0) continue;
+            var size=new Size(s.map.width,s.map.height);
+            var free=open.computeIfAbsent(size,k -> new HashMap<>());
+            int best=0;
+            for (var entry:free.entrySet()) {
+                int lanes=entry.getKey();
+                if (entry.getValue().isEmpty() || Integer.bitCount(lanes)<Integer.bitCount(mask)) continue;
+                if (s.key.role==LabMipmaps.NORMAL && (lanes & mask)!=mask) continue;
+                if (best==0 || Integer.bitCount(lanes)<Integer.bitCount(best)) best=lanes;
             }
-            if (tile==null) {
-                tile=new Tile(w,h);
+            Tile tile;
+            if (best!=0) tile=free.get(best).removeFirst();
+            else {
+                tile=new Tile(size.w,size.h);
                 tiles.add(tile);
             }
             tile.add(s);
-            if (tile.used<4) free[4-tile.used]=tile;
+            if (tile.occupied!=15) free.computeIfAbsent(15^tile.occupied,k -> new ArrayDeque<>()).addLast(tile);
         }
         tiles.sort(Comparator.comparingInt((Tile t) -> t.h).thenComparingInt(t -> t.w).reversed());
         return tiles;
@@ -132,39 +142,55 @@ final class LabStorage {
 
     private static int align(int n,int alignment) { return Math.ceilDiv(n,alignment)*alignment; }
 
-    private int arrange(List<Tile> tiles,int stride,int alignment) {
+    private static int arrange(List<Tile> tiles,int stride,int alignment,boolean place) {
         int x=0,y=0,row=0;
         for (var tile:tiles) {
             if (x+tile.w>stride) {
                 y+=row;
                 x=row=0;
             }
-            tile.place(x,y);
+            if (place) tile.place(x,y);
             x+=align(tile.w,alignment);
             row=Math.max(row,align(tile.h,alignment));
         }
         return y+row;
     }
 
-    void build(Identifier atlas,Builder builder,int limit) {
-        var tiles=tiles(builder.sources.values());
-        if (tiles.isEmpty()) return;
+    // Try widths aligned to the common tile pitch. A fractional last tile
+    // on every shelf can cost more space than all the packed lanes save.
+    private void layout(List<Tile> tiles,int limit) {
         long area=0;
-        int widest=0;
+        int widest=0,pitch=0;
         for (var tile:tiles) {
             area+=(long)tile.w*tile.h;
             widest=Math.max(widest,tile.w);
+            pitch|=tile.w;
             level=Math.max(level,tile.sources.getFirst().map.lastLevel());
         }
         int alignment=1<<level;
-        width=Math.min(limit,align(Math.max(widest,(int)Math.ceil(Math.sqrt(area))),alignment));
-        height=arrange(tiles,width,alignment);
-        if (height>limit) {
-            width=limit;
-            height=arrange(tiles,width,alignment);
+        int step=Math.max(alignment,Integer.lowestOneBit(pitch));
+        long best=Long.MAX_VALUE;
+        int side=(int)Math.ceil(Math.sqrt(area));
+        // Search near square first. Always try the device width before failing.
+        for (int stride=align(Math.max(side,widest),step);stride<=limit;stride+=step) {
+            int h=arrange(tiles,stride,alignment,false);
+            long space=(long)stride*h;
+            if (h<=limit && space<best) {
+                width=stride;
+                best=space;
+            }
+            if (best==area || (stride>=2L*side && width!=0)) break;
         }
+        if (width==0) width=limit;
+        height=arrange(tiles,width,alignment,true);
         if (widest>limit || height>limit) throw new IllegalArgumentException(
-                "LabPBR atlas "+atlas+" requires "+Math.max(widest,width)+"x"+height+", GPU limit "+limit);
+                "LabPBR requires "+Math.max(widest,width)+"x"+height+", GPU limit "+limit);
+    }
+
+    void build(Identifier atlas,Builder builder,int limit) {
+        var tiles=tiles(builder.sources.values());
+        if (tiles.isEmpty()) return;
+        layout(tiles,limit);
         // The cache contains pixels only. Never load addresses or sizes from disk.
         var hash=digest();
         hash.update((byte)level);

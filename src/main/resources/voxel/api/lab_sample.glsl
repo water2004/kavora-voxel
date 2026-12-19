@@ -15,7 +15,6 @@ struct LabSample {
 #endif
 #ifndef LAB_SINGLE
 #include "api/lab_index.glsl"
-
 #endif
 
 float labLevel(sampler2D source,vec2 dx, vec2 dy, vec2 extent) {
@@ -30,12 +29,15 @@ vec2 labCoord(vec4 rect, vec2 st, float mip) {
 
 // Low byte = four two-bit lane selectors. The next nibble marks the
 // components stored in the atlas. All other bytes come from the constant.
-vec4 labUnpack(vec4 lanes, uvec2 code) {
-    uvec4 shift=uvec4(0,2,4,6);
-    uvec4 at=(uvec4(code.x)>>shift)&3u;
-    vec4 value=vec4(lanes[at.r],lanes[at.g],lanes[at.b],lanes[at.a]);
+vec4 labChannels(vec4 value,uvec2 code) {
     bvec4 live=notEqual(code.x & uvec4(256,512,1024,2048),uvec4(0));
     return mix(unpackUnorm4x8(code.y),value,live);
+}
+
+vec4 labSwizzle(vec4 lanes, uvec2 code) {
+    uvec4 shift=uvec4(0,2,4,6);
+    uvec4 at=(uvec4(code.x)>>shift)&3u;
+    return labChannels(vec4(lanes[at.r],lanes[at.g],lanes[at.b],lanes[at.a]),code);
 }
 
 float labMapLevel(sampler2D source,vec2 dx,vec2 dy,vec2 size,uvec2 code) {
@@ -49,7 +51,7 @@ vec4 labNormal(vec4 rect, vec2 st, float level, uvec2 code) {
     if (code.x!=0u) {
         if ((code.x&0xf00u)==0u) return unpackUnorm4x8(code.y);
         vec2 uv=labCoord(rect,st,level)/textureSize(u_LabPlanes,0);
-        return labUnpack(textureLod(u_LabPlanes,uv,level),code);
+        return labChannels(textureLod(u_LabPlanes,uv,level),code);
     }
 #endif
     return textureLod(LAB_NORMAL,labCoord(rect,st,level)/textureSize(LAB_NORMAL,0),level);
@@ -59,7 +61,7 @@ vec4 labSpecular(ivec2 pos,int level,uvec2 code) {
 #ifndef LAB_SINGLE
     if (code.x!=0u) {
         if ((code.x&0xf00u)==0u) return unpackUnorm4x8(code.y);
-        return labUnpack(texelFetch(u_LabPlanes,pos,level),code);
+        return labSwizzle(texelFetch(u_LabPlanes,pos,level),code);
     }
 #endif
     return texelFetch(LAB_SPECULAR,pos,level);
@@ -69,7 +71,7 @@ vec4 labSpecular(ivec2 pos,int level,uvec2 code) {
 float labHeight(ivec2 pixel,uvec2 code) {
 #ifndef LAB_SINGLE
     // The caller only traces a map if its height range is nonzero.
-    if (code.x!=0u) return texelFetch(u_LabPlanes,pixel,0)[(code.x>>6u)&3u];
+    if (code.x!=0u) return texelFetch(u_LabPlanes,pixel,0).a;
 #endif
     return texelFetch(LAB_NORMAL,pixel,0).a;
 }
