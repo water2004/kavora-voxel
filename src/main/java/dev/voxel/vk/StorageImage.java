@@ -80,12 +80,14 @@ public record StorageImage(long image, long view, long allocation, long allocate
         barrier.subresourceRange().aspectMask(aspect).levelCount(VK_REMAINING_MIP_LEVELS).layerCount(VK_REMAINING_ARRAY_LAYERS);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barrier);
-        if (clear && aspect==VK_IMAGE_ASPECT_DEPTH_BIT) {
-            vkCmdClearDepthStencilImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,VkClearDepthStencilValue.calloc(s),
-                    barrier.subresourceRange());
-        } else if (clear) {
-            vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, VkClearColorValue.calloc(s), barrier.subresourceRange());
-        }
+        if (clear) clear(cmd,s,barrier.subresourceRange());
+    }
+
+    void clear(VkCommandBuffer cmd, MemoryStack s, VkImageSubresourceRange range) {
+        if (range.aspectMask()==VK_IMAGE_ASPECT_DEPTH_BIT)
+            vkCmdClearDepthStencilImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,VkClearDepthStencilValue.calloc(s),range);
+        else
+            vkCmdClearColorImage(cmd,image,VK_IMAGE_LAYOUT_GENERAL,VkClearColorValue.calloc(s),range);
     }
 
     public void destroy(VulkanDevice device) {

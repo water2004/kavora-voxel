@@ -188,9 +188,20 @@ final class RenderResources implements AutoCloseable {
         for (var t:targets) {
             var size=t.plan;
             var def=size.image;
-            if (size.update(reconstruct) || discard && size.publisher!=null) {
+            if (size.update(reconstruct)) {
                 if (size.publisher==null) reset=true;
                 allocate(cmd,t);
+            } else if (discard && size.publisher!=null && size.w!=0) {
+                // The frame's opening barrier covers last frame's readers.
+                // Both images are already in GENERAL and retain their views.
+                size.published=false;
+                t.current=0;
+                try (var stack=MemoryStack.stackPush()) {
+                    var range=VkImageSubresourceRange.calloc(stack)
+                            .aspectMask(def.format.depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT)
+                            .levelCount(VK_REMAINING_MIP_LEVELS).layerCount(VK_REMAINING_ARRAY_LAYERS);
+                    for (var frame:t.frames) frame.clear(cmd,stack,range);
+                }
             }
             if (spec.data.presentation.display(def.binding)) {
                 if (size.w!=plan.vars.get("outW") || size.h!=plan.vars.get("outH") || size.d!=1 || t.frames.length!=1 ||
