@@ -16,4 +16,10 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     float wetnessLevel,viewContinuous,temporalReuse,simulationDelta;
     float rayReuse,solarDelta,lightningFlash,biomeStrength;
     vec4 habitats[2];
+    ivec4 cloudWindow[4]; // snapped XZ centre, signed scroll in cells
+    vec4 cloudResidual[4]; // eye relative to centre, pitch, reciprocal
+    uint cloudSeed;
+    int cloudQuality,cloudRelight;
+    float thunderLevel;
+    vec4 weatherDrift;
 };

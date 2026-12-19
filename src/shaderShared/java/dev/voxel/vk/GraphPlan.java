@@ -26,6 +26,7 @@ public final class GraphPlan {
     public GraphPlan(RenderLayout spec) {
         this.spec=spec;
         facts("w h outW outH daylight end nether regionPages worldPages trace horizon cw ch sw sh px py sunY lightAngle ridgeAngle");
+        facts("cloudScroll cloudRelight cloudW cloudH");
         facts("stride updateMap radius weatherWidth particleRadius weatherColumns lab exports fresh distantDirty regionChanges "+
               "regionMoved voxelEpoch worldGeneration actorTriangles stateCount geometryWords changedSections surfaceInstances terrainEpoch matrix rays");
         vars.set("regionPages",spec.region.pages());

@@ -7,13 +7,14 @@ import static java.lang.Math.*;
 /** One world clock and one submitted view. Simulation state survives a camera
  * cut or resize. Only commit() advances the sky cache and reprojection anchors. */
 public final class FrameState {
-    public static final int BYTES=17*4*Float.BYTES;
+    public static final int BYTES=(17+CloudClipmap.VECTORS)*4*Float.BYTES;
     private static final double SUN_RADIUS=.0265;
     public final float[] biomeTarget={1,0,0,0,0,0,0,0};
     private final float[] climate=new float[8];
     private boolean climateReady;
     private double simulationStep;
-    private double skyWeather,wetness;
+    private final CloudClipmap clouds = new CloudClipmap();
+    private double skyWeather,wetness,storm;
     private boolean initialized;
     private double x,y,z,time,turn,travel,advance;
     private double sunX,sunY,lightX,lightY,fade;
@@ -24,18 +25,23 @@ public final class FrameState {
     private float vision,darkness,blindness;
     private boolean captured,mobile;
 
-    public void newWorld() { initialized=climateReady=false; }
+    public void newWorld(long biomeSeed) {
+        initialized=climateReady=false;
+        clouds.reset(biomeSeed);
+    }
 
     private static double follow(double value,double goal,double delta,double halfLife) {
         // Exact exponential step in game seconds. A paused world does not dry.
         return value+(goal-value)*-expm1(-log(2)*delta/halfLife);
     }
 
-    public void weather(double rain,boolean lightning,double delta) {
+    public void weather(double rain,double thunder,boolean lightning,double delta) {
         if (!initialized) {
             skyWeather=wetness=rain;
+            storm=thunder;
             initialized=true;
         } else {
+            storm=follow(storm,thunder,delta,4.);
             skyWeather=follow(skyWeather,rain,delta,rain>skyWeather?3:6);
             wetness=follow(wetness,rain,delta,rain>wetness?1.5:12);
         }
@@ -65,6 +71,9 @@ public final class FrameState {
         vars.set("w",w); vars.set("h",h); vars.set("outW",outW); vars.set("outH",outH);
         int scale=vars.get("full_clouds")!=0?1:2;
         vars.set("cw",ceilDiv(w,scale)); vars.set("ch",ceilDiv(h,scale));
+        int quality=(int)vars.get("cloud_rendering");
+        int divisor=scale==1?1:quality==0?4:quality==1?3:2;
+        vars.set("cloudW",ceilDiv(w,divisor)); vars.set("cloudH",ceilDiv(h,divisor));
         int texels=(int)vars.get("shadow_texels");
         vars.set("sw",144*texels); vars.set("sh",128*texels);
         vars.set("horizon",horizon);
@@ -158,6 +167,8 @@ public final class FrameState {
             dst.putFloat(climate[i]);
         }
         climateReady=true;
+        clouds.write(v,dst,fresh,x-9.39692620786*time,z-3.42020143326*time,
+                time,advance,storm,skyWeather-lastSky);
         dst.flip();
     }
 
@@ -166,6 +177,7 @@ public final class FrameState {
     }
 
     void commit() {
+        clouds.commit();
         lastTime=time;
         lastSky=skyWeather;
         wasFlashing=flash;

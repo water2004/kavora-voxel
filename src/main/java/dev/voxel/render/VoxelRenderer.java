@@ -165,7 +165,7 @@ public final class VoxelRenderer implements WorldRenderer {
             scene.observe(null);
             level = client.level;
             previousNanos = 0;
-            plan.frame.newWorld();
+            plan.frame.newWorld(level==null ? 0 : ((dev.voxel.mixin.BiomeSeedAccess)level.getBiomeManager()).voxel$biomeZoomSeed());
             skybox = level == null ? null : level.dimensionType().skybox();
             history = false;
         }
@@ -283,7 +283,8 @@ public final class VoxelRenderer implements WorldRenderer {
                 blind==null?0:blind.isInfiniteDuration()?1:Math.clamp(blind.getDuration()/20f,0,1),
                 particles,state.weatherRenderState.radius);
         boolean flash=skybox==Skybox.OVERWORLD && ((dev.voxel.mixin.ClientLevelAccess)level).voxel$skyFlashTime()>0;
-        frameState.weather(rain,flash,delta);
+        float thunder=skybox==Skybox.OVERWORLD ? level.getThunderLevel(state.worldPartialTicks) : 0;
+        frameState.weather(rain,thunder,flash,delta);
         frameState.view(eye.x,eye.y,eye.z,seconds,Math.IEEEremainder(prevSun-sunAngle,2*Math.PI),eye.distanceTo(prevEye),
                 camera.fogType!=previousMedium,camera.fogType==FogType.WATER,output.temporal()!=PresentationFrame.Temporal.OFF,debugView);
         frameState.dimensions(plan.vars,output.renderSize().width(),output.renderSize().height(),
