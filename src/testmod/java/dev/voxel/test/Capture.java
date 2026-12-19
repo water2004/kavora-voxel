@@ -162,6 +162,11 @@ public final class Capture {
             preparing = server.submit(() -> Scene.optics(server.overworld()));
             return;
         }
+        if (scene == Scene.REFRACTION && !built) {
+            built = true;
+            preparing = server.submit(() -> Scene.refraction(server.overworld()));
+            return;
+        }
         if (scene.name().startsWith("LAMP_") && !built) {
             built = true;
             preparing = server.submit(() -> Scene.lamps(server.overworld()));
@@ -360,7 +365,7 @@ public final class Capture {
         };
         // Optional static reference at each pose on exactly the same camera path.
         boolean followPath = scene.sweep != null || scene == Scene.DIVE || scene == Scene.PAN_METAL || scene == Scene.MOTION
-                || scene == Scene.SHOREPAN || scene == Scene.GLIDE
+                || scene == Scene.SHOREPAN || scene == Scene.REFRACTION || scene == Scene.GLIDE
                 || scene == Scene.STROLL || scene == Scene.CLOUD_GLIDE || scene == Scene.CROSSING
                 || scene == Scene.DAWN_SCAN || scene == Scene.DUSK_SCAN || scene == Scene.STARCLOCK;
         if ((followPath || ANIMATE) && (stableFrames-SAMPLES-1)%SETTLE != 0) return;
@@ -458,6 +463,9 @@ public final class Capture {
                 mc.player.snapTo(scene.x, scene.y, scene.z + 10 * t, scene.yaw, scene.pitch);
             } else if (scene == Scene.SHOREPAN) {
                 mc.player.snapTo(scene.x, scene.y, scene.z, scene.yaw + 24 * t, scene.pitch);
+            } else if (scene == Scene.REFRACTION) {
+                // Reveal the hidden bed across the leaf silhouette and the viewport edge.
+                mc.player.snapTo(scene.x + 2*t, scene.y, scene.z - 1.5*t, scene.yaw + 8*t, scene.pitch + 7*t);
             } else if (scene == Scene.MOTION) {
                 mc.player.snapTo(scene.x + 3 * t, scene.y, scene.z - 2 * t, scene.yaw + 40 * t, scene.pitch);
             }

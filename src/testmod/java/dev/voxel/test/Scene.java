@@ -59,6 +59,7 @@ enum Scene {
     DOWN(-414,200,-448,0,90,8400),
     DAYLIGHT(-398, 85, -454, 158, 14, 3200),
     WATER(-414, 65, -448, 156, 2, 8400),
+    REFRACTION(640, 199, -10, 0, 40, 4400),
     SUNRISE(-365, 65, -434, -80, 4, 23700),
     SUNSET(-372, 66, -424, 104, 4, 11950),
     NIGHT(-414, 65, -448, 156, 2, 17800),
@@ -505,6 +506,22 @@ enum Scene {
             set(level,base.offset(x,y,2),END_ROD);
         for (int y=1;y<=7;y++) for (int x=3;x<=7;x++)
             set(level,base.offset(x,y,0),SMOOTH_QUARTZ);
+    }
+
+    // The trunk and low canopy hide refracted samples of the striped bed.
+    // The same stripes leave the bottom of the frame without an occluder.
+    static void refraction(ServerLevel level) {
+        var base = new BlockPos(640, 192, 0);
+        for (int z=-12;z<=16;z++) for (int x=-16;x<=16;x++) {
+            boolean rim = Math.abs(x)==16 || z==-12 || z==16;
+            set(level,base.offset(x,0,z), (x+2*z)%5==0 ? PRISMARINE : SANDSTONE);
+            for (int y=1;y<=4;y++) set(level,base.offset(x,y,z),rim ? STONE_BRICKS : Blocks.WATER);
+        }
+        for (int y=1;y<=10;y++) set(level,base.offset(0,y,-6),OAK_LOG);
+        for (int x=-3;x<=3;x++) for (int z=-2;z<=2;z++) {
+            int r=x*x+z*z;
+            if (r>0 && r<=10) set(level,base.offset(x,r>6 ? 6 : 7,z-6),OAK_LEAVES);
+        }
     }
 
     // Fixed dark room. Only the size of a flush lava pool and its lid
