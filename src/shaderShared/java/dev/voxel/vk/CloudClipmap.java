@@ -13,6 +13,8 @@ final class CloudClipmap {
     // Matches cloud_grid.glsl. Centres in texels, not metres. Eight-texel
     // alignment keeps complete bricks on either side of a scrolling window.
     private static final int[] PITCH = {8,32,96,224};
+    // Test-only diagnostic views, selected before the warm-up of a scene.
+    private static final boolean PROBES=Boolean.getBoolean("voxel.inspectClouds");
     private static final int SIDE = 256;
     private static final int ALIGN = 8;
     static final int VECTORS = 2*PITCH.length+2;
@@ -64,7 +66,9 @@ final class CloudClipmap {
                 || abs(humidityChange)>.06 || cover!=lastCover;
         v.set("cloudScroll",scroll);
         v.set("cloudRelight",relight);
-        dst.putInt(salt).putInt((int)v.get("cloud_rendering")).putInt(relight?1:0).putFloat((float)thunder);
+        int mode=(int)v.get("cloud_rendering");
+        if (PROBES) mode|=clamp(Integer.getInteger("voxel.cloudProbe",0),0,15)<<2;
+        dst.putInt(salt).putInt(mode).putInt(relight?1:0).putFloat((float)thunder);
         // Slow synoptic flow and eddies move independently *relative* to
         // the volume. Unit cycles are wrapped before conversion to float.
         dst.putFloat((float)IEEEremainder(3.3*time/32768,1)).putFloat((float)IEEEremainder(-1.4*time/32768,1));

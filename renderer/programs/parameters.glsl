@@ -1,5 +1,5 @@
 layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
-    vec3 cloudPhase;  // wind-relative position in the low weather map
+    vec3 cloudPhase;  // wind-relative position modulo the erosion tile repeat
     float precipitationRadius;
     vec4 icePhaseUV;  // high weather origin and rotated cirrus lookup
     vec4 lightingScale; // sun, diffuse sky, lamps, indirect
@@ -19,7 +19,9 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     ivec4 cloudWindow[4]; // snapped XZ centre, signed scroll in cells
     vec4 cloudResidual[4]; // eye relative to centre, pitch, reciprocal
     uint cloudSeed;
-    int cloudQuality,cloudRelight;
+    int cloudMode,cloudRelight;
+    #define cloudQuality (cloudMode&3)
+    #define cloudProbe (cloudMode>>2)
     float thunderLevel;
     vec4 weatherDrift;
 };

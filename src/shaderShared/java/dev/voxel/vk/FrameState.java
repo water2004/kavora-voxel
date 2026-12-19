@@ -142,8 +142,8 @@ public final class FrameState {
         double dx=10.2606042998*time,dz=28.1907786236*time;
         double u=(x-1.5*dx)/20000,w=(z-1.5*dz)/20000;
         dst.clear();
-        vec(dst,IEEEremainder(x-9.39692620786*time,2560000),IEEEremainder(5*time,2000),
-                IEEEremainder(z-3.42020143326*time,2560000),radius);
+        vec(dst,IEEEremainder(x-9.39692620786*time,1000),IEEEremainder(5*time,2000),
+                IEEEremainder(z-3.42020143326*time,1000),radius);
         vec(dst,IEEEremainder(x-dx,3144000),IEEEremainder(z-dz,3144000),
                 IEEEremainder(-.737368878*u-.675490294*w,1),IEEEremainder(.675490294*u-.737368878*w,1));
         vec(dst,v.get("sun")*.01,v.get("sky_light")*.01,v.get("lamps")*.01,v.get("bounce")*.01);

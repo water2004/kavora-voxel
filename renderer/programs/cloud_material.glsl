@@ -6,7 +6,7 @@ layout(binding=152) uniform sampler3D clearanceTex;
 vec4 fetchMaterial(int level,vec2 p,float k) {
     vec2 grid=cloudGridXZ(level,p);
     vec4 mass=textureLod(structureTex,cloudUVW(level,grid,k),0.);
-    if (mass.r<.015) return vec4(0.);
+    if (mass.r<.001) return vec4(0.);
     vec2 climate=textureLod(climateTex,vec3(grid/256.,(float(level)+.5)/4.),0.).rg;
     vec3 parcel=mass.gba/mass.r;
     // Saturated parcels form first at the base of the updraft. As a
@@ -15,7 +15,7 @@ vec4 fetchMaterial(int level,vec2 p,float k) {
     float humidity=mix(climate.r,climate.g,.19+.54*vertical);
     float maturity=smoothstep(-.17,.075,humidity-parcel.z);
     float profile=mass.r*maturity;
-    return vec4(profile,parcel.x*profile,parcel.y*profile,humidity*profile);
+    return vec4(profile,parcel.x*profile,parcel.y*profile,maturity);
 }
 
 vec4 materialAt(int level,vec2 p,float k,float r) {
@@ -26,11 +26,11 @@ vec4 materialAt(int level,vec2 p,float k,float r) {
     return v;
 }
 
-// Low frequency extinction for optical depth and projected shadows.
-// Includes an estimate of material lost to sub-voxel erosion.
+// The smooth density is the profile times the parcel's density
+// multiplier. Erosion and its nonlinear transfer apply only to detailed
+// samples (Schneider, Nubis Cubed, 2023, speaker notes pp. 90, 125).
 float bulkWater(vec4 v) {
-    float p=v.r;
-    return smoothstep(.214,1.035,p)*mix(.42,1.,sqrt(saturate(v.g/max(p,.01))));
+    return v.g;
 }
 
 float macroWater(vec3 p) {

@@ -10,43 +10,68 @@ vec2 opticalDepth(int level,vec2 p,float k) {
     return vec2(48.,192.)*depth*depth;
 }
 
-// Both noise families are centred at zero so a mixed detail type does
-// not bias the mean erosion over the lifetime of a parcel.
-float grain(vec4 n,float profile,float kind) {
-    float billow=mix(n.x,n.y,.40*sqrt(sqrt(profile)))-.39;
-    float wisp=mix(n.z,n.w,profile)-.61;
-    return mix(wisp,billow,kind);
-}
+layout(binding=168) uniform sampler3D insideTex;
 
+// Schneider, Nubis Cubed (2023), notes p. 125, full up-resolution path.
+// The atlas has R/G billows, B/A wisps and positive *retention*. Reorder
+// it here to the paper's wispy/billowy erosion-channel convention.
 float detailDensity(vec4 v,vec3 p,float t,float width) {
     float profile=v.r;
-    if (profile<.026) return 0.;
+    if (profile<.001) return 0.;
     float kind=saturate(v.b/profile);
-    vec2 xz=p.xz+mod(cloudPhase.xz,1000.);
-    float h=p.y-cloudPhase.y;
-    vec3 point=vec3(xz.x+.19*p.y,xz.y-.08*p.y,h);
-    float footprint=max(.65,t*.0012);
-    float lod=log2(footprint*.256);
-    vec4 large=textureLod(billowTex,point*.002,max(0.,lod));
-    float textureValue=grain(large,profile,kind);
-    if (t<6400.) {
-        vec4 small=textureLod(billowTex,point.zyx*.009,max(0.,lod+2.17));
-        float sharp=grain(small,profile,kind);
-        float hf=abs(2.*abs(2.*mix(small.w,small.y,kind)-1.)-1.);
-        sharp+=.25*(hf*hf-.35)*(1.-smoothstep(30.,166.,t));
-        textureValue+=.21*sharp*(1.-smoothstep(2100.,6400.,t));
-    }
-    float erosion=clamp(.45-1.48*textureValue,.09,.84);
-    float fine=saturate((profile-erosion)/(1.-erosion));
     float water=saturate(v.g/profile);
-    float scale=mix(mix(.21,.48,kind),1.,sqrt(water));
-    float density=pow(fine,.36+.19*water)*scale;
-    return mix(density,bulkWater(v),smoothstep(110.,260.,width));
+    vec3 point=vec3(p.xz+cloudPhase.xz,p.y);
+    float lod=max(0.,log2(max(.0001,t*.0012)*1.28));
+    vec4 n=1.-textureLod(billowTex,point*.01,lod).barg;
+    float wisp=mix(n.r,n.g,profile);
+    float billow=.3*mix(n.b,n.a,sqrt(sqrt(profile)));
+    float erosion=mix(wisp,billow,kind);
+    float range=saturate((t-50.)*.01);
+    if (t<150.) {
+        vec2 f=abs(2.*abs(2.*n.ga-1.)-1.);
+        f*=f;
+        float detail=mix(1.-f.x*f.x,f.y,kind);
+        erosion=mix(detail,erosion,.9+.1*range);
+    }
+    // ValueErosion's body and the exact mip heuristic aren't specified.
+    // Interpret it as a clamped linear remap of [erosion, 1] onto [0, 1].
+    float fine=saturate((profile-erosion)/max(.00001,1.-erosion));
+    float scale=water*water;
+    scale*=scale;
+    float density=pow(fine*scale,mix(.3,.6,max(.00001,scale)));
+    if (t<150.) density=pow(density,mix(.5,1.,range))*mix(.666,1.,range);
+    return density;
+}
+
+float insetAt(int level,vec2 p,float k) {
+    return textureLod(insideTex,cloudUVW(level,cloudGridXZ(level,p),k),0.).r;
+}
+
+// The negative half of a narrow-band field, normalized to [-128,0] m.
+// Distances are measured in each stamp, not recomputed for their union.
+float glowDepth(vec3 p) {
+    float k=heightCell(p.y);
+    float r=length(p.xz);
+    int level=cloudLevel(r);
+    float a=insetAt(level,p.xz,k);
+    float blend=smoothstep(CLOUD_JOIN[level],CLOUD_END[level],r);
+    if (level<3 && blend>0.) a=mix(a,insetAt(level+1,p.xz,k),blend);
+    return a;
+}
+
+vec2 columnAt(vec3 p) {
+    float k=heightCell(p.y);
+    float r=length(p.xz);
+    int level=cloudLevel(r);
+    vec2 depth=opticalDepth(level,p.xz,k);
+    float blend=smoothstep(CLOUD_JOIN[level],CLOUD_END[level],r);
+    if (level<3 && blend>0.) depth=mix(depth,opticalDepth(level+1,p.xz,k),blend);
+    return depth;
 }
 
 struct Incident {
     vec3 beamLow,beamHigh,sky,ground;
-    float single,forward,back;
+    float single,forward,alignment;
 };
 
 Incident incident(vec3 d) {
@@ -58,8 +83,8 @@ Incident incident(vec3 d) {
     // angular memory much more rapidly than the first interaction.
     float phase=phaseLookup(mu,false,true);
     float forward=exp2(-4.8*(1.-mu));
-    float back=exp2(-2.2*(1.+mu));
-    return Incident(airLight(7),airLight(8),upper,ground,phase,forward,back);
+    float alignment=saturate(mu/.9);
+    return Incident(airLight(7),airLight(8),upper,ground,phase,forward,alignment);
 }
 
 float sunDensity(vec3 q,float t,float width) {
@@ -70,45 +95,36 @@ float sunDensity(vec3 q,float t,float width) {
 
 vec3 sourceFunction(Incident light,vec3 p,float rho,
                     float profile,float t,float width,bool reflection) {
+    // Only the incident component is changed in probes 3 through 6.
+    if (cloudProbe==1 || cloudProbe==2) return vec3(1.);
     vec3 sun=mainLight();
-    float local=mix(23.,78.,smoothstep(400.,4400.,t));
-    vec3 q=p+sun*local;
-    // Integrate just the first interval at the resolved erosion scale.
-    // The remaining column comes from the interleaved 3D light volume.
-    float close=rho;
-    if (!reflection && t<6700.) {
-        float fine=sunDensity(p+sun*(.20*local),t,width);
-        if (cloudQuality>0 && t<4100.) {
-            float coarse=sunDensity(p+sun*(.67*local),t,width);
-            fine=mix(fine,coarse,.58*(1.-smoothstep(2600.,4100.,t)));
-        }
-        close=mix(fine,rho,smoothstep(3800.,6700.,t));
-    }
-    float k=heightCell(q.y);
-    float r=length(q.xz);
-    int level=cloudLevel(r);
-    vec2 depth=opticalDepth(level,q.xz,k);
-    float blend=smoothstep(CLOUD_JOIN[level],CLOUD_END[level],r);
-    if (level<3 && blend>0.) depth=mix(depth,opticalDepth(level+1,q.xz,k),blend);
-    float tau=depth.x+local*close*CLOUD_EXTINCTION;
+    // Two detailed samples in front of the lookup point. These distances
+    // and the conversion between extinction and water are in game units.
+    float first=sunDensity(p+sun*5.,t,width);
+    float second=sunDensity(p+sun*16.,t,width);
+    float nearTau=CLOUD_EXTINCTION*(10.*first+14.*second);
+    float tau=nearTau+columnAt(p+sun*24.).x;
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
     vec3 beam=mix(light.beamLow,light.beamHigh,height);
-    float direct=light.single*exp(-tau);
-    // The thin outer scattering lobe is sensitive to the adjacent
-    // billow. Inside the profile the same column becomes more diffuse.
-    float band=(.082+.064*light.back+.12*light.forward)*exp(-.86*tau);
-    float interior=smoothstep(.34,.96,profile);
-    float relaxation=mix(.25,.052,light.forward*interior);
-    float diffusion=(.29+.12*light.forward)*profile*exp(-relaxation*tau);
-    float open=exp(-.32*depth.y);
-    float skylight=1.05*sqrt(max(0.,1.-profile))*open;
-    // Apply a short-range visibility term also to the skylight. A sun
-    // sample behind a second lobe sees less of the bright sky around it.
-    float aperture=exp(-.85*close-.46*rho);
-    float fill=mix(.064,.57,aperture)*(1.-.55*profile);
-    float bounce=(.11+.33*aperture)*(1.-.76*open)*(1.-.52*profile);
-    vec3 scattered=beam*(direct/(1.+.065*direct)+band+diffusion);
-    return scattered+light.sky*(skylight*aperture+fill)+light.ground*bounce;
+    vec3 power=beam*(light.single*exp(-tau));
+    if (cloudProbe==3) return power;
+
+    // Nubis Cubed notes p. 142. sun_dot remaps [0,.9], with interior
+    // distance relaxing the far end of the attenuation from .25 to .05.
+    float inward=light.alignment>0. ? glowDepth(p) : 0.;
+    float decay=mix(.25,.05,light.alignment*inward);
+    float multi=profile*exp(-decay*tau);
+    power+=beam*(.37*multi);
+    if (cloudProbe==4) return power;
+
+    // Page 150. Upward and solar columns have different origins.
+    float upper=columnAt(p).y;
+    float ambient=sqrt(max(0.,1.-profile))*exp(-upper);
+    power+=light.sky*ambient;
+    if (cloudProbe==5) return power;
+    // The game's integration of ground irradiance is separate from the
+    // slide equations. This coefficient and .37 above are calibrations.
+    return power+light.ground*(.29*(1.-.52*profile));
 }
 
 // Returns premultiplied in-scatter and opacity. Distance is an extinction
@@ -129,9 +145,9 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     Incident light=incident(d);
     vec3 energy=vec3(0.);
     float tr=1.,moment=0.;
-    float ratio=reflection?1.94:cloudQuality==0?1.28:cloudQuality==2?.76:1.;
+    float fixedJitter=gradeScale.w>.5 ? noise(floor(d.xy*vec2(screen))) : .5;
     float stop=light.forward>.87?.00045:.004;
-    for (int i=0;i<832 && t<end;i++) {
+    for (int i=0;i<4096 && t<end;i++) {
         float r=t*horizontal;
         int level=cloudLevel(r);
         float k=heightCell(y+d.y*t);
@@ -142,20 +158,22 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
             else clear=min(clear,(CLOUD_JOIN[level]-r)*invH);
             clear=min(clear,(CLOUD_END[level]-r)*invH);
         }
-        float width=ratio*(2.5+.009*t);
+        // Reference path, 2023 notes p. 174. Limit the step at a
+        // foreground occluder, and jitter only the evaluation position.
+        float width=max(1.,.08*sqrt(t));
         if (clear>width) {
             t+=clear;
             continue;
         }
         float ds=min(end-t,width);
-        float at=t+ds*jitter;
+        float at=t+ds*(t<250. ? jitter : fixedJitter);
         vec3 p=vec3(d.x*at,y+d.y*at,d.z*at);
         float radius=at*horizontal;
         int cascade=cloudLevel(radius);
         vec4 mass=materialAt(cascade,p.xz,heightCell(p.y),radius);
         t+=ds;
-        if (mass.r<.026) continue;
-        float rho=detailDensity(mass,p,at,ds);
+        if (mass.r<.001) continue;
+        float rho=cloudProbe==1 ? mass.r : detailDensity(mass,p,at,ds);
         if (rho<.0005) continue;
         float absorbed=tr*(1.-exp(-CLOUD_EXTINCTION*ds*rho));
         vec3 source=sourceFunction(light,p,rho,mass.r,at,ds,reflection);
@@ -172,7 +190,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
 
 vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
     vec4 water=traceCumulus(d,reach,jitter,reflection,meanRange);
-    if (skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
+    if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
     float t;
     vec4 ice=iceVeil(d,reach,t);
     if (ice.a<=0.) return water;
