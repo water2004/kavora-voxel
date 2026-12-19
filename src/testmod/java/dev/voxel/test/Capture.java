@@ -155,7 +155,7 @@ public final class Capture {
         if (mc.player.distanceToSqr(target) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
             if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
-            if (scene==Scene.CLOUD_THUNDER && mc.level.getThunderLevel(1)<.98f) return;
+            if (CLOUD_STUDY>=0 && Math.abs(mc.level.getThunderLevel(1)-(scene==Scene.CLOUD_THUNDER?1:0))>.02) return;
             if (!Boolean.getBoolean("voxel.clock") && mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
@@ -297,6 +297,16 @@ public final class Capture {
     public static void afterExtract(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null) return;
         Scene shot = scenes[index];
+        if (CLOUD_STUDY>=0 && shot.dimension()==net.minecraft.world.level.Level.OVERWORLD) {
+            // The weather filter integrates elapsed world ticks separately
+            // from the fixed wind clock. Feed the extracted render state a
+            // deterministic clock, leaving the server and its daylight alone.
+            // Allow the actual weather to settle before measuring each shot.
+            var state=mc.gameRenderer.gameRenderState().levelRenderState;
+            int steps=stableFrames+(shot==Scene.CLOUD_FRONT?4*motion:0);
+            state.gameTime=240000L+index*72000L+(stableFrames>0?7200L:0)+steps/3;
+            state.worldPartialTicks=(steps%3)/3f;
+        }
         if (shot==Scene.CLOUD_FRONT) {
             float t = Math.min(1f, motion / 240f);
             mc.gameRenderer.gameRenderState().levelRenderState.skyRenderState.rainBrightness = 1-t*t*(3-2*t);
@@ -346,6 +356,8 @@ public final class Capture {
             }
             LOG.info("Sampling voxel scene {} at {} ticks, rain {}", name,
                 mc.level.getOverworldClockTime(), mc.level.getRainLevel(1));
+            if (CLOUD_STUDY>=0) LOG.info("Cloud study {} at {}, yaw {}, pitch {}, FOV {}, mode {}, readback {}",
+                    name, target, scene.yaw, scene.pitch, mc.gameRenderer.mainCamera().getFov(), CLOUD_STUDY, !PROFILE_MOTION);
             System.setProperty("voxel.scene", name);
         }
         if (stableFrames <= SAMPLES) {
