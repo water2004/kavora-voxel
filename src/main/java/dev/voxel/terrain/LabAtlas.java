@@ -16,6 +16,7 @@ import org.lwjgl.system.MemoryUtil;
 /** A spatial index over live block sprites. No pixel copies or assumptions
  *  about pack resolution, namespaces, frame sizes or relative placement. */
 final class LabAtlas implements AutoCloseable {
+    private static final int ENTRY_SIZE=4; // base, normal, specular, relief
     GpuTextureView atlas;
     private final List<TextureAtlasSprite> animated = new ArrayList<>();
     GpuTextureView index;
@@ -74,7 +75,7 @@ final class LabAtlas implements AutoCloseable {
             int lastX = (x+b.contents().width()-1)/step, lastY = (y+b.contents().height()-1)/step;
             for (int v=y/step; v<=lastY; v++) for (int u=x/step; u<=lastX; u++) {
                 tiles.get(u+v*cols).add(pair);
-                texels+=3;
+                texels+=ENTRY_SIZE;
             }
         }
         // RenderPearl stages writeToTexture at 4-byte alignment. Four
@@ -88,12 +89,17 @@ final class LabAtlas implements AutoCloseable {
             int start = 1+tiles.size();
             for (var tile : tiles) {
                 table.put(start).put(tile.size()).put(0).put(0);
-                start+=3*tile.size();
+                start+=ENTRY_SIZE*tile.size();
             }
             for (var tile : tiles) for (Pair pair : tile) {
                 rect(table,pair.base,w,h);
                 rect(table,pair.normal,w,h);
                 rect(table,pair.specular,w,h);
+                if (pair.normal==null) table.put(0).put(0).put(0).put(0);
+                else {
+                    var grid=((LabMipmaps.Tag)pair.normal.contents()).voxel$relief();
+                    table.put(grid.columns()).put(grid.rows()).put(grid.top()).put(grid.bottom());
+                }
             }
             var device = RenderSystem.getDevice();
             var image = device.createTexture("LabPBR sprite index",GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,

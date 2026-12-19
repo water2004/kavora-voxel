@@ -45,7 +45,7 @@ public final class SceneCapture implements AutoCloseable {
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
         copied = false;
-        terrain.reset();
+        terrain.begin(keyLight,sunAngle);
         if (SceneShaders.targets!=null) SceneShaders.targets.reset();
         held.begin(level);
         ActorPass.INSTANCE.begin();

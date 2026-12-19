@@ -12,6 +12,9 @@ struct Lab {
 
 Lab unpainted(vec3 n) { return Lab(n,1.,uvec4(0),0u); }
 bool hasSpec(Lab m) { return (m.maps&2u)!=0u; }
+// The two low bits identify the maps. The remaining six store occlusion
+// of the key light by the height field, independent of material AO.
+float reliefVisibility(Lab m) { return 1.-float(m.maps>>2)/63.; }
 
 Lab readLab(ivec2 p, vec3 ns, bool layer) {
     if ((packFlags&16384)==0) return unpainted(ns);
@@ -25,7 +28,7 @@ Lab readLab(ivec2 p, vec3 ns, bool layer) {
 }
 
 Lab meshLab(uvec4 g, vec3 n) {
-    uint mask=(g.y>>22)&3u;
+    uint mask=(g.y>>22)&255u;
     if (mask==0u) return unpainted(n);
     vec4 data = unpackUnorm4x8(g.z);
     vec3 ns = (mask&1u)!=0u ? normalize(data.rgb*2.-1.) : n;

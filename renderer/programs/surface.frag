@@ -1,4 +1,5 @@
 
+#include "parameters.glsl"
 layout(binding=KV_BIND_ATLAS) uniform sampler2D blockAtlas;
 layout(location=0) in vec2 uv;
 layout(location=1) flat in uvec2 material;
@@ -12,18 +13,18 @@ layout(binding=KV_BIND_LAB_INDEX) uniform sampler2D u_LabIndex;
 void main() {
     vec2 size = vec2(textureSize(blockAtlas,0));
     vec2 dx = dFdx(uv)*size, dy = dFdy(uv)*size;
+    vec3 px=dFdx(relative), py=dFdy(relative);
+    if (dot(relative,relative)<1.) discard;
     vec2 coord=uv;
     uint normalAo=0u, spec=0u, meta=material.x&0x7fffffffu;
     if ((material.x&0x80000000u)!=0u) {
-        vec3 px=dFdx(relative), py=dFdy(relative);
         vec3 n=normalize(cross(px,py));
         if (dot(n,relative)>0.) n=-n;
-        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py);
+        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py,vec3(shadowState.xy,0.));
         meta |= lab.flags<<22;
         normalAo=packUnorm4x8(vec4(lab.normal*.5+.5,lab.ao));
         spec=packUnorm4x8(lab.spec);
     }
-    if (dot(relative,relative)<1.) discard;
     vec2 lo = bounds.xy, hi = bounds.zw;
     vec2 major = dot(dx,dx)>dot(dy,dy) ? dx : dy;
     float spread = max(1.,length(major));

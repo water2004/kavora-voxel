@@ -17,7 +17,7 @@ vec4 sampleFace(uint id,vec3 local,vec3 n,vec3 ray,float span,vec3 tint,out Lab 
     vec2 du = vec2(slope.x,0.), dv = vec2(0.,slope.y);
     lab = unpainted(n);
     if ((packFlags&16384)!=0 && id!=0u) {
-        LabSample m = sampleLab(uv,du,dv,n,ray,f.t,f.b);
+        LabSample m = sampleLab(uv,du,dv,n,ray,f.t,f.b,vec3(0.));
         lab = Lab(m.normal,m.ao,uvec4(round(m.spec*255.)),m.flags);
     }
     if ((lab.maps&1u)==0u)

@@ -14,6 +14,38 @@ public enum LabMipmaps {
 
     public interface Tag {
         void voxel$material(LabMipmaps role);
+        Relief voxel$relief();
+    }
+
+    /** Exact height grid shared by all frames of a sprite. Normal, AO and
+     *  colour detail do not need to have the same frequency as height. */
+    public record Relief(int columns, int rows, float top, float bottom) {
+        public static Relief measure(NativeImage image, int width, int height) {
+            int sx=width, sy=height, low=255, high=0;
+            for (int y=0; y<image.getHeight(); y++) {
+                int left=0;
+                for (int x=0; x<image.getWidth(); x++) {
+                    int a=image.getPixel(x,y)>>>24;
+                    low=Math.min(low,a);
+                    high=Math.max(high,a);
+                    // Every discontinuity must land on a cell boundary.
+                    // Frame boundaries are multiples of the initial strides.
+                    if (sx>1 && x%sx!=0 && a!=left) sx=gcd(sx,x);
+                    if (sy>1 && y%sy!=0 && a!=(image.getPixel(x,y-1)>>>24)) sy=gcd(sy,y);
+                    left=a;
+                }
+            }
+            return new Relief(width/sx,height/sy,(255-high)/255f,(255-low)/255f);
+        }
+
+        private static int gcd(int a, int b) {
+            while (b!=0) {
+                int r=a%b;
+                a=b;
+                b=r;
+            }
+            return a;
+        }
     }
 
     public NativeImage[] extend(NativeImage[] old, int level) {

@@ -2,12 +2,15 @@ package dev.voxel.terrain;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
+import org.lwjgl.system.MemoryStack;
 import java.util.function.Consumer;
 
 import java.util.IdentityHashMap;
@@ -21,6 +24,7 @@ public final class Terrain implements AutoCloseable {
     private final LabAtlas materials = new LabAtlas();
     final ActorMaterials actors = new ActorMaterials();
     private boolean captured;
+    private float lightX, lightY;
 
     public static RenderPipeline pipeline(RenderPipeline original) {
         return drawing ? (withLab ? LAB : VARIANTS).computeIfAbsent(original, Terrain::variant) : original;
@@ -46,9 +50,11 @@ public final class Terrain implements AutoCloseable {
         var targets=SceneShaders.targets;
         targets.pipeline(builder,blended ? targets.spec.targets(Stage.translucent) : targets.spec.targets(Stage.opaque),1,output,withLab);
         for (var layout : original.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
-        if (withLab) builder
-                .withShaderDefine("LAB_PBR")
-                .withBindGroupLayout(BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER).build());
+        if (withLab) {
+            var lab=BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER);
+            if (!blended) lab.withUniform("ReliefLight",UniformType.UNIFORM_BUFFER);
+            builder.withShaderDefine("LAB_PBR").withBindGroupLayout(lab.build());
+        }
         if (blended) builder.withShaderDefine("TRANSPARENT");
         else if (cutout) builder.withShaderDefine("CUTOUT");
         return builder.build();
@@ -56,7 +62,20 @@ public final class Terrain implements AutoCloseable {
 
     public boolean captured() { return captured; }
     public GpuTextureView labIndex() { return captured && SceneShaders.targets.lab ? materials.index : null; }
-    public void reset() { captured=false; }
+    public void begin(boolean keyLight,float angle) {
+        captured=false;
+        lightX=keyLight ? (float)Math.sin(angle) : 0;
+        lightY=keyLight ? (float)Math.cos(angle) : 0;
+    }
+
+    private GpuBufferSlice reliefLight() {
+        var device=RenderSystem.getDevice();
+        try (var stack=MemoryStack.stackPush()) {
+            var data=stack.malloc(16).putFloat(lightX).putFloat(lightY).putLong(0).flip();
+            return device.createCommandEncoder().transientMemory().uploadStaging(data,
+                    device.getDeviceInfo().limits().minUniformOffsetAlignment(),GpuBuffer.USAGE_UNIFORM);
+        }
+    }
 
     public void recordActors(GpuTextureView depth) {
         ActorPass.INSTANCE.writeData(depth);
@@ -79,11 +98,15 @@ public final class Terrain implements AutoCloseable {
                 .withColorAttachment(target.getColorTextureView())
                 .withDepthAttachment(target.getDepthTextureView());
         targets.attach(descriptor,solid ? targets.spec.targets(Stage.opaque) : targets.spec.targets(Stage.translucent));
+        boolean enabled=SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
+        boolean lab=enabled && targets.lab && materials.index!=null;
+        var light=solid && lab ? reliefLight() : null;
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-            drawing = SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
-            withLab = drawing && targets.lab && materials.index!=null;
+            drawing = enabled;
+            withLab = lab;
             if (withLab) pass.setUniform("u_LabIndex",materials.index,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            if (light!=null) pass.setUniform("ReliefLight",light);
             render.accept(pass);
             captured = true;
         } finally {

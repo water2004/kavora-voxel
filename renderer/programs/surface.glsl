@@ -43,7 +43,7 @@ struct Lighting {
 };
 
 Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
-                       float ao, float proximity, bool leaves, float scatter, bool secondaryRay, Highlight h) {
+                       float ao, float proximity, bool leaves, Lab lab, bool secondaryRay, Highlight h) {
     float open = light.a;
     vec3 air = mainLight();
     vec3 r = p+n*.025;
@@ -51,7 +51,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
     bool localWater = proximity>0. && worldKind(atPoint(r))==3u;
     float wet = mix(float(depth>0.),float(localWater),proximity);
     float cosine = leaves ? .23+.63*abs(dot(n,air)) : max(0.,dot(n,air));
-    float transmission = scatter*max(0.,-dot(h.normal,air));
+    float transmission = labScatter(lab)*max(0.,-dot(h.normal,air));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
     if (!inNether && cosine>0. && wet<1. && open>0.) {
@@ -62,7 +62,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         if (leaves && dot(n,air)<0.) face=-n;
 #endif
         vec3 trans=surfaceShadow(p+face*(secondaryRay ? .034 : .015),face,air,proximity,secondaryRay);
-        trans = mix(vec3(1.),trans,materialScale.x);
+        trans = mix(vec3(1.),trans*reliefVisibility(lab),materialScale.x);
         if (air.y>.04 && open>.01) trans *= cloudLight(worldPosition.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
         float shading = max(0.,dot(h.normal,air));
@@ -199,7 +199,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, out vec4 appearance
     float nv = saturate(dot(ns,v));
     float r = mat.roughness;
     Highlight h = Highlight(ns,v,mat.f0,max(1e-10,r*r*r*r));
-    Lighting field = incidentLight(p,n,incident,indirect,ao,proximity,leaves && !hasSpec(lab),labScatter(lab),secondaryRay,h);
+    Lighting field = incidentLight(p,n,incident,indirect,ao,proximity,leaves && !hasSpec(lab),lab,secondaryRay,h);
     vec3 glow = emitted(block,albedo,proximity);
     if (id>=32) glow += veins(base,id==33);
     if (id==9 && proximity<1.) {

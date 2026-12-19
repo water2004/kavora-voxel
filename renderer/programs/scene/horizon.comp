@@ -22,7 +22,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
-    float sun = mix(1.,ridgeLight(p+.027*n,L,0.),materialScale.x);
+    float sun = mix(1.,ridgeLight(p+.027*n,L,0.)*reliefVisibility(lab),materialScale.x);
     if (sun>0. && L.y>.04) sun *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);
     vec3 ambient = airDiffuse()*skyReturn(localClimate(p))*(plant ? .79 : .59+.33*ns.y);
     if (leaves) ambient *= .78;

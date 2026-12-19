@@ -14,6 +14,9 @@ layout(location=0) out vec4 albedo;
 layout(location=1) out vec4 material;
 #ifdef LAB_PBR
 uniform sampler2D u_LabIndex;
+#ifndef TRANSPARENT
+layout(std140) uniform ReliefLight { vec4 reliefLight; };
+#endif
 #define LAB_ATLAS u_BlockTex
 #include "api/lab_sample.glsl"
 layout(location=2) out vec4 details;
@@ -35,7 +38,11 @@ void main() {
     vec2 coord=atlasUV;
     bool mapped = false;
 #ifdef LAB_PBR
-    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy);
+    vec3 light=vec3(0.);
+#ifndef TRANSPARENT
+    light=reliefLight.xyz;
+#endif
+    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy,light);
     mapped = (lab.flags&1u)!=0u;
     uint spec = packUnorm4x8(lab.spec);
     uint aoFlags = uint(round(lab.ao*255.)) | (lab.flags<<8);

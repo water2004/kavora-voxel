@@ -14,12 +14,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class LabSpriteMixin implements LabMipmaps.Tag {
     @Shadow private NativeImage[] byMipLevel;
     @Unique private LabMipmaps voxel$map;
+    @Unique private LabMipmaps.Relief voxel$grid;
 
     @Override public void voxel$material(LabMipmaps map) { voxel$map = map; }
+
+    @Override public LabMipmaps.Relief voxel$relief() {
+        if (voxel$grid==null) {
+            var sprite=(SpriteContents)(Object)this;
+            voxel$grid=LabMipmaps.Relief.measure(byMipLevel[0],sprite.width(),sprite.height());
+        }
+        return voxel$grid;
+    }
 
     @Inject(method="increaseMipLevel", at=@At("HEAD"), cancellable=true)
     private void voxel$reduceData(int level, CallbackInfo ci) {
         if (voxel$map == null) return;
+        if (voxel$map == LabMipmaps.NORMAL) voxel$relief();
         byMipLevel = voxel$map.extend(byMipLevel,level);
         ci.cancel();
     }

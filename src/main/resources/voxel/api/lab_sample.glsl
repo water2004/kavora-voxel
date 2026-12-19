@@ -37,33 +37,80 @@ vec4 labNormal(vec4 rect, vec2 st, float level) {
     return textureLod(LAB_NORMAL,labCoord(rect,st,level)/textureSize(LAB_NORMAL,0),level);
 }
 
-// Walk the first height crossing and refine it to the projected pixel.
-// The maximum layer depth in LabPBR 1.3 is 1/4 texture repeat. Bound
-// work by the sprite edge and the number of resolvable texels along it.
-vec2 labParallax(vec2 st, vec2 ray, vec4 rect, float level) {
-    vec2 edge = (step(vec2(0.),ray)-st)/max(abs(ray),vec2(1e-8))*sign(ray);
-    edge = mix(edge,vec2(1.),lessThan(abs(ray),vec2(1e-8)));
-    float stop = min(1.,min(edge.x,edge.y));
-    float span = length(ray*rect.zw)*exp2(-level);
-    if (span*stop<=.5 || labNormal(rect,st,level).a>=1.) return st;
-    int steps = int(ceil(sqrt(span*stop)));
-    float lo=0., hi=0.;
-    for (int i=1; i<=steps; ++i) {
-        hi = stop*float(i)/float(steps);
-        if (hi>=1.-labNormal(rect,st+hi*ray,level).a) break;
-        lo=hi;
+#ifndef LAB_RAY
+// XY are continuous cell coordinates, Z is depth below the original face.
+// Each cell spans an exact rectangle of equal height in the normal texture.
+// Trace both the eye ray (increasing Z) and light ray (decreasing Z).
+bool labTrace(vec4 rect, vec2 grid, vec3 start, vec2 slope, float limit, bool shadow,
+              out vec3 hit, out vec2 wall, out ivec2 cell) {
+    vec2 delta=slope*grid;
+    ivec2 stepDir=ivec2(sign(delta));
+    vec2 stride=1./max(abs(delta),vec2(1e-20));
+    vec2 edge=mix(fract(start.xy),1.-fract(start.xy),greaterThanEqual(delta,vec2(0.)))*stride;
+    vec2 cellSize=rect.zw/grid;
+    float enter=0.;
+    wall=vec2(0.);
+    cell=ivec2(floor(start.xy));
+    // Monotone traversal ends at the sprite edge or the measured height bound.
+    while (all(greaterThanEqual(cell,ivec2(0))) && all(lessThan(cell,ivec2(grid)))) {
+        ivec2 pixel=ivec2(rect.xy)+ivec2((vec2(cell)+.5)*cellSize);
+        float depth=1.-texelFetch(LAB_NORMAL,pixel,0).a;
+        float leave=min(edge.x,edge.y);
+        if (shadow) {
+            if (start.z-enter>depth+1e-6) return true;
+        } else if (depth<=leave) {
+            // A raised column can be entered through its side before the ray
+            // reaches the floor of the previous cell.
+            if (depth>=enter) wall=vec2(0.);
+            float t=max(enter,depth);
+            hit=vec3(start.xy+delta*t,t);
+            return true;
+        }
+        if (leave>=limit) break;
+        bvec2 axes=lessThanEqual(edge,vec2(leave));
+        ivec2 stepCell=mix(ivec2(0),stepDir,axes);
+        cell+=stepCell;
+        wall=-vec2(stepCell);
+        edge+=mix(vec2(0.),stride,axes);
+        enter=leave;
     }
-    if (lo==hi) return st; // open edge, never sample a neighbouring sprite
-    int refine = int(ceil(log2(max(1.,(hi-lo)*span*2.))));
-    for (int i=0; i<refine; ++i) {
-        float mid = .5*(lo+hi);
-        if (mid>=1.-labNormal(rect,st+mid*ray,level).a) hi=mid;
-        else lo=mid;
-    }
-    return st+ray*(.5*(lo+hi)*smoothstep(.5,1.5,span*stop));
+    return false;
 }
 
-LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy) {
+void labRelief(inout vec2 st, vec4 rect, vec4 grid, vec2 u, vec2 v, vec3 t, vec3 b,
+               vec3 n, vec3 p, vec3 light, out vec3 side, out float shadow) {
+    side=vec3(0.);
+    shadow=0.;
+    if (grid.w<=grid.z) return;
+    float footprint=max(length(u*grid.xy),length(v*grid.xy));
+    float weight=1.-smoothstep(.5,1.5,footprint);
+    if (weight<=0.) return;
+    // LabPBR height spans a quarter of a texture repeat. Reduce displacement
+    // before tracing when the columns become smaller than a screen pixel.
+    float scale=.25*weight;
+    vec2 slope=scale*vec2(dot(t,p),dot(b,p))/max(abs(dot(p,n)),1e-7);
+    vec3 hit;
+    vec2 wall;
+    ivec2 cell;
+    if (!labTrace(rect,grid.xy,vec3(st*grid.xy,0.),slope,grid.w,false,hit,wall,cell)) return;
+
+    // Keep the true intersection for visibility. Filter colour and material
+    // on the hit side only, never across a step into the adjacent column.
+    vec2 inset=min(vec2(.5),.5*grid.xy/rect.zw);
+    st=(vec2(cell)+clamp(hit.xy-vec2(cell),inset,1.-inset))/grid.xy;
+    if (any(notEqual(wall,vec2(0.)))) side=weight*normalize(t*wall.x+b*wall.y);
+
+    float nl=dot(n,light);
+    if (nl<=0. || hit.z<=grid.z+1e-6) return;
+    vec2 sun=scale*vec2(dot(t,light),dot(b,light))/nl;
+    // Begin just outside a wall, on its visible side.
+    hit.xy+=wall*1e-4;
+    vec3 blocker;
+    if (labTrace(rect,grid.xy,hit,sun,hit.z-grid.z,true,blocker,wall,cell)) shadow=weight;
+}
+#endif
+
+LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy, vec3 light) {
     LabSample value = LabSample(n,1.,vec4(0.),0u);
 #ifdef LAB_SINGLE
     vec4 header=vec4(0.,0.,textureSize(LAB_ATLAS,0));
@@ -83,7 +130,7 @@ LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, ve
     ivec2 tile = ivec2(at/header.x);
     ivec2 list = ivec2(labEntry(1+tile.x+int(header.y)*tile.y).xy);
     for (int j=0; j<list.y; ++j) {
-        int i=list.x+j*3;
+        int i=list.x+j*4;
         vec4 base=labEntry(i);
         vec2 st=(at-base.xy)/base.zw;
         if (any(lessThan(st,vec2(0.))) || any(greaterThanEqual(st,vec2(1.)))) continue;
@@ -97,17 +144,24 @@ LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, ve
             if (abs(det)>1e-20 && min(dot(t,t),dot(b,b))>1e-30) {
                 t=normalize(t)*sign(det);
                 b=normalize(b)*sign(det); // DirectX, +V is down
+                vec3 side=vec3(0.);
+                float shadow=0.;
 #ifndef LAB_RAY
-                vec2 ray=.25*vec2(dot(t,p),dot(b,p))/max(abs(dot(p,n)),1e-7);
-                st=labParallax(st,ray,normalMap,lod);
+#ifdef LAB_SINGLE
+                vec4 grid=vec4(normalMap.zw,0.,1.);
+#else
+                vec4 grid=labEntry(i+3);
+#endif
+                labRelief(st,normalMap,grid,u,v,t,b,n,p,light,side,shadow);
                 uv=labCoord(base,st,labLevel(LAB_ATLAS,u,v,base.zw))/header.zw;
 #endif
                 vec4 data=labNormal(normalMap,st,lod);
                 vec2 xy=2.*data.rg-1.;
                 float z=sqrt(max(0.,1.-dot(xy,xy)));
-                value.normal=normalize(t*xy.x+b*xy.y+n*z);
+                vec3 mapped=t*xy.x+b*xy.y+n*z;
+                value.normal=normalize(mapped*(1.-length(side))+side);
                 value.ao=data.b;
-                value.flags=1u;
+                value.flags=1u | (uint(round(shadow*63.))<<2);
             }
         }
         if (specMap.z>0.) {
