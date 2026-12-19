@@ -390,6 +390,12 @@ public final class Capture {
                     name, target, scene.yaw, scene.pitch, mc.gameRenderer.mainCamera().getFov(), CLOUD_STUDY, !PROFILE_MOTION);
             System.setProperty("voxel.scene", name);
         }
+        if (CLOUD_STUDY>=0 && (stableFrames==1 || stableFrames==SAMPLES)) {
+            var sky=mc.gameRenderer.gameRenderState().levelRenderState.skyRenderState;
+            LOG.info("Cloud conditions {} {} sky {} angle {} rad, brightness {}, rain {}, thunder {}",
+                    name, stableFrames, sky.skybox, sky.sunAngle, sky.rainBrightness,
+                    mc.level.getRainLevel(1), mc.level.getThunderLevel(1));
+        }
         if (stableFrames <= SAMPLES) {
             // A paused clock eventually disables the environment update.
             // Advance it during measurement and land on the same instant

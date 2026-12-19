@@ -296,6 +296,12 @@ enum Scene {
     // Optional camera bank for worlds with tall terrain. The terrain
     // generator is selected by the test instance, never by the renderer.
     CLOUD_WALL(-292, 1265, -4422, 96, -33, 2200),
+    // Clear of the large cumulus volumes for ice-layer inspection.
+    CLOUD_ICE_LOOK(-292, 3380, -4422, 96, -33, 2200),
+    CLOUD_ICE_SUNSET(-292, 3380, -4422, 101, -17, 12020),
+    CLOUD_ICE_CEILING(-292, 4120, -4422, -21, -79, 7100),
+    CLOUD_ICE_SLANT(-292, 5370, -4422, -85, -5, 23150),
+    CLOUD_ICE_OVER(-292, 6830, -4422, 160, 25, 3800),
     CLOUD_CROWN(-772, 865, -3206, 144, -28, 2500),
     CLOUD_RAMPART(380, 1264, -4838, -72, -26, 9410),
     CLOUD_WESTRIDGE(380, 1264, -4838, 84, -9, 2300),
