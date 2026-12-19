@@ -293,6 +293,26 @@ enum Scene {
     CLOUD_ABUT(-402, 631, -366, 129, -7, 1800),
     CLOUD_HEIGHT(-402, 1034, -366, 118, 15, 2280),
     CLOUD_CANOPY(-402, 1680, -366, 101, 22, 9100),
+    // Optional camera bank for worlds with tall terrain. The terrain
+    // generator is selected by the test instance, never by the renderer.
+    CLOUD_WALL(-292, 1265, -4422, 96, -33, 2200),
+    CLOUD_CROWN(-772, 865, -3206, 144, -28, 2500),
+    CLOUD_RAMPART(380, 1264, -4838, -72, -26, 9410),
+    CLOUD_WESTRIDGE(380, 1264, -4838, 84, -9, 2300),
+    CLOUD_LEDGE(188, 760, -3846, 120, -33, 2100),
+    CLOUD_PIERCE(-423, 856, -3310, -137, -10, 8240, new Sweep(479, 54, -388, 22, -8)),
+    CLOUD_CLIMB(-932, 132, -3366, -160, -48, 8240, new Sweep(305, 830, -433, 42, 53)),
+    CLOUD_RISE(-772, 145, -3206, -147, -31, 8240, new Sweep(120, 850, -315, 22, 41)),
+    CLOUD_FJORD(-772, 408, -3206, -146, -13, 8240),
+    CLOUD_CHANNEL(-772, 69, -3206, -146, -10, 8240),
+    CLOUD_DISTANT(-772, 455, -3206, -146, -12, 2740),
+    CLOUD_ALPINE(380, 1264, -4838, 39, 15, 2200),
+    CLOUD_MASSIF(188, 760, -3846, 132, -9, 8240),
+    CLOUD_ICECAP(-292, 1265, -4422, -38, 13, 2560),
+    CLOUD_BASIN(-420, 364, -3980, -163, -35, 8240),
+    CLOUD_RIDGE(-290, 1270, -4455, -40, 20, 8240),
+    CLOUD_VALE(120, 740, -3740, 145, -9, 2300),
+    CLOUD_CRAG(91, 872, -4150, 131, -10, 2300),
     CLOUD_REVERSE(-402, 205, -366, -69, -17, 9090),
     CLOUD_WATER(-1471, 66, -2945, -80, 2, 1560),
     CLOUD_GRAY(-402, 122, -366, 90, -23, 3600),
@@ -438,6 +458,7 @@ enum Scene {
             !server.getWorldData().getLevelName().equals(Capture.WORLD)) {
             throw new IllegalStateException("Unexpected scene world");
         }
+        if (Boolean.getBoolean("voxel.scoutMountains")) scoutMountains(level, target);
         var rules = level.getGameRules();
         rules.set(GameRules.SPAWN_MOBS, false, server);
         rules.set(GameRules.RANDOM_TICK_SPEED, 0, server);
@@ -464,6 +485,31 @@ enum Scene {
                 set(level, new BlockPos(-356, -27, -474), SHROOMLIGHT);
                 set(level, new BlockPos(-351, -22, -469), SEA_LANTERN);
             }
+        }
+    }
+
+    // Query a dedicated test world's generator, without requesting chunks.
+    // This estimates heights only. Inspect the actual streamed terrain
+    // when placing the final camera. No mod is required by this probe.
+    private static void scoutMountains(ServerLevel level, net.minecraft.world.phys.Vec3 target) {
+        var source = level.getChunkSource();
+        var generator = source.getGenerator();
+        var state = source.randomState();
+        int step = Math.clamp(Integer.getInteger("voxel.scoutStep", 192), 4, 2048);
+        int x0 = Integer.getInteger("voxel.scoutX", (int)target.x);
+        int z0 = Integer.getInteger("voxel.scoutZ", (int)target.z);
+        int radius = Math.clamp(Integer.getInteger("voxel.scoutRadius", 16), 1, 48);
+        var log = com.mojang.logging.LogUtils.getLogger();
+        log.info("Scouting terrain at {}, {} stride {} minY {} height {}", x0, z0, step, level.getMinY(), level.getHeight());
+        for (int j=-radius;j<=radius;j++) {
+            int z=z0+j*step;
+            var line = new StringBuilder();
+            for (int i=-radius;i<=radius;i++) {
+                int h=generator.getBaseHeight(x0+i*step,z,
+                        net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG,level,state);
+                line.append(' ').append(h);
+            }
+            log.info("Elevation {}{}",z,line);
         }
     }
 

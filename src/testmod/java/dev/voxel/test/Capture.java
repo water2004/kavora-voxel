@@ -72,7 +72,8 @@ public final class Capture {
         if (scenes == null) {
             if (mc.gui.overlay() != null || mc.level != null) return;
             scenes = switch (MODE) {
-                case "chart" -> new Scene[]{Scene.MOUNTAIN};
+                case "chart" -> new Scene[]{Scene.valueOf(System.getProperty("voxel.chartView","MOUNTAIN")
+                        .toUpperCase(Locale.ROOT))};
                 case "smoke" -> new Scene[]{Scene.DAYLIGHT, Scene.WATER, Scene.TORCH};
                 case "survey" -> Arrays.copyOfRange(Scene.values(),Scene.HEADLAND.ordinal(),Scene.AERIE.ordinal()+1);
                 case "inlet" -> new Scene[]{Scene.PRISM, Scene.BAFFLE, Scene.APERTURE, Scene.CABIN,
@@ -404,7 +405,7 @@ public final class Capture {
         }
 
         int duration = switch (scene) {
-            case CLOUD_ASCENT, CLOUD_FRONT -> 300;
+            case CLOUD_ASCENT, CLOUD_FRONT, CLOUD_RISE, CLOUD_CLIMB -> 300;
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
