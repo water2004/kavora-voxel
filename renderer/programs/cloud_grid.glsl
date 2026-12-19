@@ -7,20 +7,20 @@ const float CLOUD_EXTINCTION = .178;
 // Above terrain the upper deck remains sunlit for longer. The beam
 // lookup in skyview.comp uses this same solar to lunar transition.
 vec3 cloudLight() { return solar.y<-.061 ? -solar : solar; }
-const vec4 CLOUD_JOIN = vec4(720.,2880.,8640.,21000.);
-const vec4 CLOUD_END = vec4(960.,3840.,11520.,24000.);
+const vec4 CLOUD_JOIN = vec4(1190.,3230.,8640.,21000.);
+const vec4 CLOUD_END = vec4(1650.,4260.,11520.,24000.);
 
 float cloudHeight(float cell) {
-    return CLOUD_BASE+cell*(10.+.59375*cell);
+    return CLOUD_BASE+cell*(12.+.09375*cell);
 }
 
 float heightCell(float height) {
     float dy=max(0.,height-CLOUD_BASE);
-    return 2.*dy/(10.+sqrt(100.+2.375*dy));
+    return 2.*dy/(12.+sqrt(144.+.375*dy));
 }
 
 int cloudLevel(float r) {
-    return r<960. ? 0 : r<3840. ? 1 : r<11520. ? 2 : 3;
+    return r<CLOUD_END.x ? 0 : r<CLOUD_END.y ? 1 : r<11520. ? 2 : 3;
 }
 
 // Position relative to the eye in XZ, absolute altitude in Y. Sampling
@@ -32,7 +32,7 @@ vec2 cloudGridXZ(int level,vec2 p) {
 }
 
 vec3 cloudUVW(int level,vec2 xz,float k) {
-    return vec3(xz,clamp(k,.5,63.5)+float(level*64))*(1./256.);
+    return vec3(xz,clamp(k,.5,127.5)+float(level*128))/vec3(256.,256.,512.);
 }
 
 bool cloudDirty(int level) {

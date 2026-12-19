@@ -6,7 +6,7 @@ layout(binding=91) uniform sampler3D billowTex;
 layout(binding=154) uniform sampler3D opticalTex;
 
 vec2 opticalDepth(int level,vec2 p,float k) {
-    vec3 coord=vec3(cloudGridXZ(level,p),clamp(k,1.,63.)+float(level*64))/256.;
+    vec3 coord=vec3(cloudGridXZ(level,p),clamp(k,1.,127.)+float(level*128))/vec3(256.,256.,512.);
     vec2 depth=textureLod(opticalTex,coord,0.).rg;
     return vec2(48.,192.)*depth*depth;
 }
@@ -148,7 +148,8 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     Incident light=incident(d);
     vec3 energy=vec3(0.);
     float tr=1.,moment=0.;
-    float fixedJitter=gradeScale.w>.5 ? noise(floor(d.xy*vec2(screen))) : .5;
+    float scale=(cloudQuality==2?.0032:cloudQuality==1?.0061:.0089)/viewMagnification();
+    float phase=gradeScale.w>.5 ? jitter : .5;
     float stop=light.forward>.87?.00045:.004;
     for (int i=0;i<4096 && t<end;i++) {
         float r=t*horizontal;
@@ -161,15 +162,18 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
             else clear=min(clear,(CLOUD_JOIN[level]-r)*invH);
             clear=min(clear,(CLOUD_END[level]-r)*invH);
         }
-        // Reference path, 2023 notes p. 174. Limit the step at a
-        // foreground occluder, and jitter only the evaluation position.
-        float width=reflection ? 4.+t*.017 : max(1.,.08*sqrt(t));
+        // Reference (2023 notes p. 174) remains available for measurement.
+        // Increase the interval when a step falls below the projected
+        // sample footprint. Limit the last one at a foreground occluder.
+        float width=max(1.,.08*sqrt(t));
+        if (reflection) width=4.+t*.017;
+        else if (cloudProbe==0) width=max(width,1.25+scale*t);
         if (clear>width) {
             t+=clear;
             continue;
         }
         float ds=min(end-t,width);
-        float at=t+ds*(t<250. ? jitter : fixedJitter);
+        float at=t+ds*phase;
         vec3 p=vec3(d.x*at,y+d.y*at,d.z*at);
         float radius=at*horizontal;
         int cascade=cloudLevel(radius);

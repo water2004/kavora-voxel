@@ -12,7 +12,7 @@ import static java.lang.Math.*;
 final class CloudClipmap {
     // Matches cloud_grid.glsl. Centres in texels, not metres. Eight-texel
     // alignment keeps complete bricks on either side of a scrolling window.
-    private static final int[] PITCH = {8,32,96,224};
+    private static final int[] PITCH = {14,36,96,224};
     // Test-only diagnostic views, selected before the warm-up of a scene.
     private static final boolean PROBES=Boolean.getBoolean("voxel.inspectClouds");
     private static final int SIDE = 256;

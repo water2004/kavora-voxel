@@ -11,7 +11,7 @@ vec4 fetchMaterial(int level,vec2 p,float k) {
     vec3 parcel=mass.gba/mass.r;
     // Saturated parcels form first at the base of the updraft. As a
     // frontal band moves by, higher thresholds let the crown grow or decay.
-    float vertical=smoothstep(12.,37.,k);
+    float vertical=smoothstep(15.,78.,k);
     float humidity=mix(climate.r,climate.g,.19+.54*vertical);
     float maturity=smoothstep(-.17,.075,humidity-parcel.z);
     float profile=mass.r*maturity;
@@ -40,21 +40,21 @@ float macroWater(vec3 p) {
     return bulkWater(materialAt(cloudLevel(r),p.xz,heightCell(p.y),r));
 }
 
-// Empty distance is measured between 4 x 4 x 2 *bricks*. The distance
+// Empty distance is measured between 4 x 4 x 4 *bricks*. The distance
 // transform gives a cube containing no occupied brick centres. Subtract
 // half a brick and the trilinear footprint, then intersect this smaller
 // box with the actual ray. Convert Y bounds through the inverse stretch.
 float emptyStep(int level,vec2 p,float k,vec3 invD,float dy) {
-    vec3 g=vec3(.25*cloudGridXZ(level,p),.5*k);
+    vec3 g=vec3(cloudGridXZ(level,p),k)*.25;
     ivec3 brick=ivec3(floor(g));
     ivec3 id=ivec3(brick.xy&63,clamp(brick.z,0,31)+level*32);
     float distance=round(255.*texelFetch(clearanceTex,id,0).r);
     if (distance<1.) return 0.;
     vec3 delta=abs(fract(g)-.5);
     vec2 d=(distance-.626-delta.xy)*(4.*cloudResidual[level].z)*invD.xz;
-    float cells=max(0.,2.*(distance-.751-delta.z));
-    float bound=clamp(k+dy*cells,0.,64.);
+    float cells=max(0.,4.*(distance-.626-delta.z));
+    float bound=clamp(k+dy*cells,0.,128.);
     float y=abs(cloudHeight(bound)-cloudHeight(k))*invD.y;
-    if (bound<=0. || bound>=64.) y=1e8;
+    if (bound<=0. || bound>=128.) y=1e8;
     return max(0.,min(min(d.x,d.y),y));
 }

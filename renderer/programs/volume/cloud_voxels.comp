@@ -7,7 +7,7 @@ layout(binding=149,r8) uniform writeonly image3D occupancyOut;
 
 // 8 x 8 columns, eight levels per thread. Only entering bricks evaluate
 // the fluid templates. The life cycle is evaluated later inside this hull.
-shared uint occupied[16];
+shared uint occupied[8];
 
 uint randomBits(uint x) {
     x^=x>>16;
@@ -92,11 +92,11 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
 
 void main() {
     ivec3 id=ivec3(gl_GlobalInvocationID);
-    int level=id.z>>3;
+    int level=id.z>>4;
     if (!cloudNew(id.xy,level)) return; // group uniform by eight-cell alignment
-    int first=(id.z&7)*8;
+    int first=(id.z&15)*8;
     int lane=int(gl_LocalInvocationIndex);
-    if (lane<16) occupied[lane]=0u;
+    if (lane<8) occupied[lane]=0u;
     ivec2 cell=cloudWindow[level].xy+id.xy-128;
     ivec2 block=cloudBlock(cell,level);
     vec4 field[8];
@@ -112,13 +112,13 @@ void main() {
     barrier();
     int quadrant=((id.x>>2)&1)+2*((id.y>>2)&1);
     for (int s=0;s<8;s++) {
-        imageStore(insideOut,ivec3(cell&255,level*64+first+s),vec4(inside[s]));
-        imageStore(structureOut,ivec3(cell&255,level*64+first+s),field[s]);
-        if (field[s].r>0.) atomicOr(occupied[quadrant+4*(s/2)],1u);
+        imageStore(insideOut,ivec3(cell&255,level*128+first+s),vec4(inside[s]));
+        imageStore(structureOut,ivec3(cell&255,level*128+first+s),field[s]);
+        if (field[s].r>0.) atomicOr(occupied[quadrant+4*(s/4)],1u);
     }
     barrier();
-    if (lane<16) {
+    if (lane<8) {
         ivec2 tile=((cell>>3)*2+ivec2(lane&1,(lane>>1)&1))&63;
-        imageStore(occupancyOut,ivec3(tile,level*32+first/2+lane/4),vec4(float(occupied[lane])));
+        imageStore(occupancyOut,ivec3(tile,level*32+first/4+lane/4),vec4(float(occupied[lane])));
     }
 }

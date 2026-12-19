@@ -16,7 +16,7 @@ void main() {
     vec3 origin=vec3(0.,worldPosition.y,0.)+cloudPlane(light)*q;
     vec4 tau=vec4(0.);
     float start=CLOUD_BASE;
-    for (int i=1;i<=32;i++) {
+    for (int i=1;i<=64;i++) {
         float end=cloudHeight(2.*float(i));
         float height=.5*(start+end);
         vec3 point=origin+light*((height-origin.y)/light.y);
