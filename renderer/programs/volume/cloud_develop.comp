@@ -17,7 +17,12 @@ void main() {
     int lane=int(gl_LocalInvocationIndex);
     if (lane<8) occupied[lane]=0u;
     ivec2 cell=(cloudWindow[level].xy+id.xy-128)&255;
-    vec2 air=texelFetch(climateTex,ivec3(cell,level),0).rg;
+    vec4 air=texelFetch(climateTex,ivec3(cell,level),0);
+    float front=deckFraction();
+    float storm=saturate(thunderLevel);
+    float water=layerWater(front,air.w);
+    bool bank=front>.0001 && cloudHeight(float(first+8))>air.z
+              && cloudHeight(float(first))<air.z+air.w;
     int quadrant=((cell.x>>2)&1)+2*((cell.y>>2)&1);
     barrier();
     uint mask=0u;
@@ -26,10 +31,16 @@ void main() {
         vec4 mass=texelFetch(structureTex,texel,0);
         // Moist air activates each convective shaft from the bottom.
         // Threshold and material channels were both premultiplied by P.
-        float h=smoothstep(15.,78.,float(first+s)+.5);
-        float humidity=mix(air.x,air.y,.19+.54*h);
-        float growth=smoothstep(-.17,.075,humidity-mass.w/max(.001,mass.r));
+        float growth=convectiveGrowth(float(first+s)+.5,air.xy,mass);
         vec4 field=vec4(mass.rgb,texelFetch(insideTex,texel,0).r)*growth;
+        if (bank) {
+            float z=cloudHeight(float(first+s)+.5)-air.z;
+            float inward=min(z,air.w-z);
+            float p=water*smoothstep(0.,min(168.,air.w*.43),inward);
+            float layer=p*(1.-field.r);
+            field.rgb+=layer*vec3(1.,.295+.03*weather+.025*storm,.075+.26*air.g);
+            field.a=max(field.a,front*clamp(inward/128.,0.,1.));
+        }
         imageStore(materialOut,texel,field);
         if (field.r>=.5/255.) mask|=1u<<(s>>2);
     }

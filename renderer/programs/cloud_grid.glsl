@@ -57,6 +57,23 @@ ivec2 cloudBlock(ivec2 cell,int level) {
     return cell*stride+(stride>>1);
 }
 
+// In overcast conditions the gap between convection towers fills
+// progressively with layered condensate. Keep this envelope independent
+// of the four convective families and use it in every distance band.
+float deckFraction() {
+    return max(smoothstep(.04,.86,weather),smoothstep(1.07,1.83,skyScale.x));
+}
+
+float layerWater(float front,float span) {
+    return front*(.39-.14*weather+.085*saturate(thunderLevel))*smoothstep(100.,480.,span);
+}
+
+float convectiveGrowth(float k,vec2 state,vec4 mass) {
+    float h=smoothstep(15.,78.,k);
+    float humidity=mix(state.x,state.y,.19+.54*h);
+    return smoothstep(-.17,.075,humidity-mass.w/max(.001,mass.r));
+}
+
 vec2 forecastOrigin() {
     return vec2(uvec2(cloudSeed,cloudSeed>>16)&65535u)*(1./65536.);
 }

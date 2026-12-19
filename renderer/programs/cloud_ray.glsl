@@ -130,7 +130,14 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
 
     // Page 150. The sky integral already includes the spectrum of the
     // atmosphere. Apply the overhead column before adding ground return.
-    float sky=exp(-.112*column.y);
+    float sky=exp(-mix(.112,.049,weather)*column.y);
+    // A fit to the thick-deck limit of two-stream transmission.
+    // The linear term is 3/4*(1-g) with g=.85. Suppress the thin path
+    // already represented by the directed and forward lobes.
+    float deck=deckFraction();
+    float path=column.y;
+    float diffuse=(1.-exp(-.22*path))/(1.+.1125*path);
+    power+=light.beamHigh*(deck*max(0.,cloudLight().y)*.19*diffuse);
     power+=light.sky*(sqrt(max(0.,1.-profile))*sky);
     if (cloudProbe==5) return power;
     return power+light.ground*(1.-.63*profile);

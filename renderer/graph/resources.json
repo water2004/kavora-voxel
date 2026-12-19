@@ -73,7 +73,7 @@
     {"binding": 70, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["512", "512"], "sampled": 71, "sampler": "periodic"},
     {"binding": 145, "format": "rgba8", "usage":["storage", "sampled"], "size":["256", "256", "512"], "sampled": 146, "sampler":"periodic"},
     {"binding": 167, "format": "r8", "usage":["storage", "sampled"], "size":["256", "256", "512"], "sampled": 168, "sampler":"periodic"},
-    {"binding": 147, "format": "rg8", "usage":["storage", "sampled"], "size":["256", "256", "4"], "sampled": 148, "sampler":"periodic"},
+    {"binding": 147, "format": "rgba16f", "usage":["storage", "sampled"], "size":["256", "256", "4"], "sampled": 148, "sampler":"periodic"},
     {"binding": 169, "format": "rgba8", "usage":["storage", "sampled"], "size":["256", "256", "512"], "sampled": 170, "sampler":"periodic"},
     {"binding": 149, "format": "r8", "usage":["storage"], "size":["64", "64", "128"]},
     {"binding": 150, "format": "r8", "usage":["storage", "sampled"], "size":["64", "64", "128"], "sampled": 152, "sampler":"nearest"},
