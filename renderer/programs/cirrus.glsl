@@ -86,15 +86,32 @@ vec4 iceInterval(vec3 d, float startHeight, vec2 span, vec2 salt, out float at) 
     const uvec2 skew = uvec2(53u, 71u);
     uvec2 cell = (uvec2(viewOrigin.xz) * skew) & uvec2(0x03ffffffu);
     vec2 offset = (vec2(cell) + vec2(skew) * (eye.xz + d.xz * at)) / 67108864.;
-    vec2 climateUV = icePhaseUV.zw + travel / 98304. + salt + offset;
-    vec4 front = textureLod(iceFields, vec3(climateUV, 1.), max(0., lod - 2.58496));
-    vec2 uv = icePhaseUV.xy + travel / 16384. + salt.yx + .42 * (front.ba - .5);
+    vec2 climate = icePhaseUV.zw + travel / 98304.;
+    vec4 front = textureLod(iceFields, vec3(climate + salt + offset, 1.), max(0., lod - 2.58496));
+    // Integer rotations keep both longitude wraps continuous. Regional
+    // moisture, the synoptic field and the falling crystals move separately.
+    vec2 regionUV = mat2(6., -8., 8., 6.) * climate + salt.yx + offset;
+    vec4 region = textureLod(iceFields, vec3(regionUV, 1.), lod + .74);
+    vec2 uv = icePhaseUV.xy + travel / 16384. + salt.yx
+            + .52 * (front.ba - .5) + .056 * (region.ba - .5);
     vec4 pattern = textureLod(iceFields, vec3(uv, 0.), lod);
 
+    // Add substructure only within the parent trails. Use a difference
+    // of mip levels so the contribution vanishes as it goes out of focus.
+    float fineLod = log2(max(1., area / 4.8));
+    vec3 fineUV = vec3(mat2(3., 1., -1., 3.) * uv + salt, 0.);
+    vec4 fibers = textureLod(iceFields, fineUV, fineLod);
+    vec4 mean = textureLod(iceFields, fineUV, max(fineLod, 3.45));
+    float contrast = dot(fibers - mean, vec4(.92, .53, .36, .04));
+    pattern.rgb *= clamp(1. + 1.74 * contrast, .06, 1.75);
+
     float wet = clamp(.74 * weather + .26 * thunderLevel, 0., 1.);
-    float u = mix(front.g, .50, .52 * wet);
-    float cover = clamp(front.r + .25 * (pattern.a - .5) + .13 * wet
-                        + .22 * (skyScale.x - 1.), 0., .93);
+    float kind = .34 + 1.26 * (front.g - .31) + .53 * (region.g - .31);
+    float u = mix(clamp(kind, 0., 1.), .5, .42 * wet);
+    float local = .46 * (pattern.a - .519) + .30 * (region.r - .651);
+    float cover = clamp(.642 + local + .80 * (front.r - .651)
+                        + .136 * wet + .21 * (skyScale.x - 1.), 0., .94);
+
     vec3 weights = max(vec3(1. - 2. * u, 1. - abs(2. * u - 1.), 2. * u - 1.), vec3(0.));
     vec2 response = vec2(1.9 - 1.8 * cover, .84 * min(1., 2. * cover * cover * cover));
     float column = iceColumn(dot(weights, pattern.rgb), response);

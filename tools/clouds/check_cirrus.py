@@ -1,6 +1,6 @@
 """Single-threaded CPU checks for bake_cirrus.py output and cirrus.glsl math.
 
-Usage: python tools/clouds/check_cirrus.py renderer/sky/clouds/cirrus.gz[.gz]
+Usage: python tools/clouds/check_cirrus.py renderer/sky/clouds/cirrus.gz
 No GPU work. Does not compile or exercise the renderer.
 """
 import argparse
@@ -25,7 +25,12 @@ def check_fields(blob):
             if not level:
                 image = pixels.astype(np.float32)
                 averages = image.mean(axis=(0, 1), dtype=np.float64)
-                assert np.all((averages > 40) & (averages < 184))
+                if layer == 0:
+                    # Finite curved fronts leave room between adjacent trails.
+                    sparse = np.mean(image[:, :, :3] < 10, axis=(0, 1))
+                    assert np.all((sparse > .20) & (sparse < .80)), sparse
+                    assert np.all(image[:, :, :3].max(axis=(0, 1)) > 200)
+                assert np.all((averages > 28) & (averages < 184))
                 # Compare the two wrap transitions to typical adjacent-pixel deltas.
                 for axis in (0, 1):
                     wrap = np.abs(image.take(0, axis) - image.take(-1, axis)).mean(0)
@@ -38,6 +43,69 @@ def check_fields(blob):
                 assert abs(averages - pixels.mean(axis=(0, 1))).max() <= 1.
             previous = pixels
     assert offset == len(blob)
+
+
+def check_opacity(blob):
+    """Compare column distributions at the zenith. Zero wind and seed.
+    Use the original camera resolution of 1080 lines, nominal 1.4 aperture.
+    """
+    layers = []
+    offset = 0
+    for _ in range(2):
+        chain = []
+        for level in range(11):
+            n = 1024 >> level
+            field = np.frombuffer(blob, np.uint8, count=n*n*4, offset=offset)
+            chain.append(field.reshape(n, n, 4).astype(np.float32) / 255.)
+            offset += n*n*4
+        layers.append(chain)
+
+    def sample(layer, pos, lod):
+        def lookup(level):
+            tile = layers[layer][level]
+            n = len(tile)
+            cell = pos*n - .5
+            index = np.floor(cell).astype(np.int64)
+            u, v = (cell - index)[:, :, None]
+            x, z = index
+            p = (tile[z % n, x % n] * (1.-u) + tile[z % n, (x+1) % n] * u)
+            q = (tile[(z+1) % n, x % n] * (1.-u) + tile[(z+1) % n, (x+1) % n] * u)
+            return p * (1.-v) + q * v
+
+        lo = int(lod)
+        a = lookup(lo)
+        return a if lod == lo else a + (lookup(lo + 1) - a) * (lod - lo)
+
+    rng = np.random.Generator(np.random.PCG64(72394))
+    x, z = rng.uniform(-3.e7, 3.e7, (2, 262144))
+    local = np.stack((.8*x + .6*z, -.6*x + .8*z))
+    offset_uv = np.stack((53*x, 71*z)) / 67108864.
+    climate = local / 98304.
+    front = sample(1, climate + offset_uv, 0.)
+    region = sample(1, np.array([[6, 8], [-8, 6]]) @ climate + offset_uv, .74)
+    uv = local / 16384. + .52*(front[:, 2:].T-.5) + .056*(region[:, 2:].T-.5)
+    pattern = sample(0, uv, 0.)
+    fine_uv = np.array([[3, -1], [1, 3]]) @ uv
+    lod = math.log2(1.4*(5504.-63.)/1080./4.8)
+    residual = sample(0, fine_uv, lod) - sample(0, fine_uv, 3.45)
+    modulation = np.clip(1. + 1.74*(residual @ [.92, .53, .36, .04]), .06, 1.75)
+    pattern[:, :3] *= modulation[:, None]
+    kind = np.clip(.34 + 1.26*(front[:, 1]-.31) + .53*(region[:, 1]-.31), 0., 1.)
+    cover = .642 + .46*(pattern[:, 3]-.519) + .30*(region[:, 0]-.651) + .80*(front[:, 0]-.651)
+    previous = 0.
+    for wet in (0., .74, 1.):
+        u = kind + .42*wet*(.5-kind)
+        c = np.clip(cover + .136*wet, 0., .94)
+        weights = np.maximum(0., np.stack((1.-2.*u, 1.-abs(2.*u-1.), 2.*u-1.), 1))
+        assert np.allclose(weights.sum(1), 1.)
+        shape = np.clip((weights * pattern[:, :3]).sum(1), 0., 1.)
+        tau = .84 * np.minimum(1., 2.*c**3) * shape**(1.9 - 1.8*c)
+        alpha = -np.expm1(-tau)
+        assert previous < alpha.mean() < .50
+        assert .10 < (alpha < .02).mean() < .70
+        previous = alpha.mean()
+        print(f"wet {wet:.2f} mean tau {tau.mean():.4f}, zenith alpha {alpha.mean():.4f}, "
+              f"alpha < 2% {(alpha < .02).mean():.2%}, alpha > 50% {(alpha > .50).mean():.2%}")
 
 
 def interval(height, slope, a, b):
@@ -57,7 +125,7 @@ def check_intervals():
                    5570., 5623.999, 5624., 5624.001, 5900., 8000., 12000.):
         h = (origin - 5384.) / 240.
         for y in (-1., -.44, -.10, -.03, -.01, -.001, 0., .001, .01, .03, .10, .44, 1.):
-            for reach in (.01, 11., 87., 120., 239., 328., 1110., 1700., 5399., 24576.):
+            for reach in (.01, 11., 87., 120., 239., 328., 1110., 1700., 5399., 24576., 64000., 102400.):
                 begin, end = 0., reach
                 if y:
                     a, b = sorted(((5384.-origin)/y, (5624.-origin)/y))
@@ -119,7 +187,10 @@ if __name__ == '__main__':
     parser.add_argument('path', type=Path)
     path = parser.parse_args().path
     blob = path.read_bytes()
-    check_fields(gzip.decompress(blob) if path.suffix == '.gz' else blob)
+    if path.suffix == '.gz':
+        blob = gzip.decompress(blob)
+    check_fields(blob)
+    check_opacity(blob)
     check_intervals()
     check_period()
     check_phase()
