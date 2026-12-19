@@ -29,7 +29,7 @@ vec4 materialAt(int level,vec2 p,float k,float r) {
 // Low frequency extinction for optical depth and projected shadows.
 // Includes an estimate of material lost to sub-voxel erosion.
 float bulkWater(vec4 v) {
-    return saturate((v.r-.22)*1.35)*(.24+.76*v.g);
+    return saturate((v.r-.30)*1.43)*(.17+.83*v.g*v.g);
 }
 
 float macroWater(vec3 p) {
