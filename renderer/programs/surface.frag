@@ -13,6 +13,7 @@ layout(location=3) flat in vec4 bounds;
 layout(location=2) in vec3 relative;
 layout(location=0) out uvec4 gbuffer;
 layout(binding=KV_BIND_LAB_INDEX) uniform usampler2D u_LabIndex;
+layout(binding=KV_BIND_LAB_PLANES) uniform sampler2D u_LabPlanes;
 #define LAB_ATLAS blockAtlas
 #include "api/lab_sample.glsl"
 

@@ -1,6 +1,7 @@
 package dev.voxel.mixin;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.voxel.terrain.LabMaterial;
 import dev.voxel.terrain.LabMipmaps;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,25 +15,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class LabSpriteMixin implements LabMipmaps.Tag {
     @Shadow private NativeImage[] byMipLevel;
     @Unique private LabMipmaps voxel$map;
-    @Unique private LabMipmaps.Relief voxel$grid;
-    @Unique private int voxel$index;
+    @Unique private LabMaterial voxel$surface;
 
-    @Override public void voxel$material(LabMipmaps map) { voxel$map = map; }
-    @Override public void voxel$materialIndex(int id) { voxel$index=id; }
-    @Override public int voxel$materialIndex() { return voxel$index; }
-
-    @Override public LabMipmaps.Relief voxel$relief() {
-        if (voxel$grid==null) {
-            var sprite=(SpriteContents)(Object)this;
-            voxel$grid=LabMipmaps.Relief.measure(byMipLevel[0],sprite.width(),sprite.height());
-        }
-        return voxel$grid;
-    }
+    @Override public void voxel$role(LabMipmaps map) { voxel$map = map; }
+    @Override public void voxel$material(LabMaterial surface) { voxel$surface=surface; }
+    @Override public LabMaterial voxel$material() { return voxel$surface; }
 
     @Inject(method="increaseMipLevel", at=@At("HEAD"), cancellable=true)
     private void voxel$reduceData(int level, CallbackInfo ci) {
         if (voxel$map == null) return;
-        if (voxel$map == LabMipmaps.NORMAL) voxel$relief();
         byMipLevel = voxel$map.extend(byMipLevel,level);
         ci.cancel();
     }

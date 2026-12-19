@@ -14,6 +14,7 @@ layout(location=0) out vec4 albedo;
 layout(location=1) out vec4 material;
 #ifdef LAB_PBR
 uniform usampler2D u_LabIndex;
+uniform sampler2D u_LabPlanes;
 layout(location=7) flat in int labId;
 #ifndef TRANSPARENT
 layout(std140) uniform ReliefLight { vec4 reliefLight; };

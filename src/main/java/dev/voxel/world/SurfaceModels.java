@@ -1,6 +1,6 @@
 package dev.voxel.world;
 
-import dev.voxel.terrain.LabMipmaps;
+import dev.voxel.terrain.LabMaterial;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -62,7 +62,7 @@ final class SurfaceModels {
         var sprite = q.materialInfo().sprite();
         quads.putFloat(sprite.getU0()).putFloat(sprite.getV0()).putFloat(sprite.getU1()).putFloat(sprite.getV1());
         quads.putInt(meta | q.direction().get3DDataValue()<<19);
-        quads.putInt(((LabMipmaps.Tag)sprite.contents()).voxel$materialIndex());
+        quads.putInt(LabMaterial.of(sprite.contents()).index());
     }
 
     private Face[] bake(BlockState state) {

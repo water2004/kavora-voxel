@@ -22,7 +22,7 @@ public final class SceneCapture implements AutoCloseable {
      * black, with reversed depth initially copied from the opaque scene. */
     public record Layers(GpuTextureView opaqueDepth, GpuTextureView opaqueColor,
                          GpuTextureView forwardDepth, GpuTextureView forwardColor,
-                         GpuTextureView actorDepth, GpuTextureView labIndex, SceneTargets attachments,
+                         GpuTextureView actorDepth, GpuTextureView labIndex, GpuTextureView labPlanes, SceneTargets attachments,
                          GpuTextureView handColor,GpuTextureView handDepth) {}
 
     private TextureTarget opaque, forward;
@@ -91,7 +91,7 @@ public final class SceneCapture implements AutoCloseable {
         var hands=ActorPass.INSTANCE.hands.layer();
         return new Layers(copied && opaqueDepth ? opaque.getDepthTextureView() : null, copied && opaqueColor ? opaque.getColorTextureView() : null,
                 split ? forward.getDepthTextureView() : null, split ? forward.getColorTextureView() : null,
-                copied ? ActorPass.INSTANCE.sun.depth() : null, terrain.labIndex(),
+                copied ? ActorPass.INSTANCE.sun.depth() : null, terrain.labIndex(), terrain.labPlanes(),
                 terrain.captured() || hands!=null ? SceneShaders.targets : null,
                 hands==null ? null : hands.getColorTextureView(), hands==null ? null : hands.getDepthTextureView());
     }

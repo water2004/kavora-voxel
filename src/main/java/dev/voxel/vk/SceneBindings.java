@@ -35,6 +35,7 @@ final class SceneBindings {
         texture(Input.handDepth,Layers::handDepth,true,"nearest");
         texture(Input.actorDepth,Layers::actorDepth,true,"nearest");
         texture(Input.labIndex,Layers::labIndex,false,"nearest");
+        texture(Input.labPlanes,Layers::labPlanes,false,"mipmapped");
         texture(Input.atlas,l -> Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS)
             .getTextureView(),false,"mipmapped");
         if (spec.reads(Input.distant)) regions.add(new Region(spec.slot(Input.distant),local,surface-local));

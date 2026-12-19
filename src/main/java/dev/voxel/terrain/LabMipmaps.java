@@ -5,18 +5,16 @@ import dev.voxel.settings.VideoOption;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.util.Arrays;
 
-/** Mip zero and all animation frames stay in the original stitched sprite.
- *  These channels store linear data, including at zero alpha. */
+/** Linear LabPBR data, including RGB values at zero alpha. */
 public enum LabMipmaps {
     NORMAL, SPECULAR;
 
     public static final boolean ENABLED = VideoSettings.startup().on(VideoOption.LAB_PBR);
 
     public interface Tag {
-        void voxel$material(LabMipmaps role);
-        Relief voxel$relief();
-        void voxel$materialIndex(int id);
-        int voxel$materialIndex();
+        void voxel$role(LabMipmaps role);
+        void voxel$material(LabMaterial surface);
+        LabMaterial voxel$material();
     }
 
     /** Exact height grid shared by all frames of a sprite. Normal, AO and

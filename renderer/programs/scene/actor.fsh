@@ -7,6 +7,7 @@ layout(location=3) out vec4 details;
 #define LAB_ATLAS Sampler0
 #ifndef LAB_SINGLE
 uniform usampler2D u_LabIndex;
+uniform sampler2D u_LabPlanes;
 #endif
 #ifdef LAB_HAS_N
 uniform sampler2D u_LabNormal;

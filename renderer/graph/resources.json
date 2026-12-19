@@ -20,6 +20,7 @@
     "distant": {"source":"terrain.octree","binding":46},
     "models": {"source":"terrain.instances","binding":84},
     "labIndex": {"source":"game.labIndex","missing":"zero","binding":87},
+    "labPlanes": {"source":"game.labPlanes","missing":"zero","binding":142},
     "labSolid": {"source":"attachment.mappedSurface","missing":"zero","binding":88},
     "labTranslucent": {"source":"attachment.mappedGlass","missing":"zero","binding":89},
     "acceleration": {"source":"ray.scene","binding":98},

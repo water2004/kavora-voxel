@@ -2,7 +2,7 @@ package dev.voxel.world;
 
 import dev.voxel.mixin.BlockAtlasAccess;
 import dev.voxel.mixin.SpriteAccess;
-import dev.voxel.terrain.LabMipmaps;
+import dev.voxel.terrain.LabMaterial;
 import dev.voxel.terrain.Surface;
 
 import net.minecraft.client.Minecraft;
@@ -15,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.AtlasIds;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -31,7 +30,6 @@ import net.minecraft.world.phys.AABB;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
-import java.util.Map;
 
 /** Stable state handles for a single baked model set. The same handle
  * identifies a state's registry data, material rule and geometry ranges.
@@ -47,11 +45,7 @@ final class BlockCatalog {
     private final ArrayList<Source> sources = new ArrayList<>();
     private final boolean needSources;
     private record Source(int color, int level, float power) {}
-    private final Map<Identifier,TextureAtlasSprite> sprites;
-    final boolean hasSpecular;
-    private record Flux(double r, double g, double b) {}
-    private static final Flux ABSENT = new Flux(0,0,0);
-    private final IdentityHashMap<TextureAtlasSprite,Flux> lights = new IdentityHashMap<>();
+    private final boolean hasSpecular;
 
     BlockCatalog(WorldInputs inputs) {
         materials = new BlockMaterials(inputs.rules);
@@ -59,8 +53,8 @@ final class BlockCatalog {
         geometry = inputs.geometry;
         needSources = inputs.heldLights;
         var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        sprites = ((BlockAtlasAccess)atlas).voxel$sprites();
-        hasSpecular = LabMipmaps.ENABLED && sprites.keySet().stream().anyMatch(id -> id.getPath().endsWith("_s"));
+        hasSpecular = ((BlockAtlasAccess)atlas).voxel$sprites().values().stream()
+                .anyMatch(sprite -> LabMaterial.of(sprite.contents()).hasSpecular());
         handle(Blocks.AIR.defaultBlockState());
     }
 
@@ -89,44 +83,6 @@ final class BlockCatalog {
     int emission(BlockState state) {
         if (!hasSpecular || state.isAir()) return state.getLightEmission();
         return emission(handle(state));
-    }
-
-    // Integrate colour and the LabPBR mask together, once per sprite.
-    // A mip of the mask paired with a single albedo texel can sample the
-    // wick instead of the flame. Match frame UVs even for unequal pack
-    // resolutions. The world field uses a steady mean over the sheets.
-    private Flux flux(TextureAtlasSprite sprite) {
-        var base = sprite.contents();
-        var companion = sprites.get(base.name().withSuffix("_s"));
-        if (companion == null) return ABSENT;
-        var mask = companion.contents();
-        var spec = ((SpriteAccess)mask).voxel$originalImage();
-        var image = ((SpriteAccess)base).voxel$originalImage();
-        int sw = mask.width(), sh = mask.height(), bw = base.width(), bh = base.height();
-        int sx = spec.getWidth() / sw, bx = image.getWidth() / bw;
-        int sc = sx * (spec.getHeight() / sh), bc = bx * (image.getHeight() / bh);
-        int width = Math.max(sw, bw), height = Math.max(sh, bh), frames = Math.max(sc, bc);
-        double red = 0, green = 0, blue = 0;
-        for (int frame = 0; frame < frames; frame++) {
-            int su = frame % sx * sw, sv = frame % sc / sx * sh;
-            int bu = frame % bx * bw, bv = frame % bc / bx * bh;
-            for (int y = 0; y < height; y++) {
-                int sy = sv + (int)((y + .5) * sh / height);
-                int by = bv + (int)((y + .5) * bh / height);
-                for (int x = 0; x < width; x++) {
-                    int a = spec.getPixel(su + (int)((x + .5) * sw / width), sy) >>> 24;
-                    if (a == 0 || a == 255) continue;
-                    int c = image.getPixel(bu + (int)((x + .5) * bw / width), by);
-                    double weight = (c >>> 24) / 255. * (a / 254.);
-                    int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-                    red += r * r * weight;
-                    green += g * g * weight;
-                    blue += b * b * weight;
-                }
-            }
-        }
-        double area = 255. * 255. * width * height * frames;
-        return new Flux(red / area, green / area, blue / area);
     }
 
     private void append(BlockState state, BlockMaterials.Entry rule) {
@@ -165,10 +121,10 @@ final class BlockCatalog {
         if (faces!=null && !state.isAir()) for (var q:faces) {
             var sprite=q==null ? fallback : q.materialInfo().sprite();
             int factor=q==null ? 0xffffff : tint(state,q);
-            var flux=lights.computeIfAbsent(sprite,this::flux);
-            red+=flux.r*(factor&255)/255.;
-            green+=flux.g*(factor>>8&255)/255.;
-            blue+=flux.b*(factor>>16&255)/255.;
+            var flux=LabMaterial.of(sprite.contents()).flux();
+            red+=flux.r()*(factor&255)/255.;
+            green+=flux.g()*(factor>>8&255)/255.;
+            blue+=flux.b()*(factor>>16&255)/255.;
         }
         if (needSources) {
             double peak=Math.max(red, Math.max(green,blue));

@@ -15,13 +15,15 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.lwjgl.system.MemoryUtil;
 
-/** A spatial index over live block sprites. No pixel copies or assumptions
- *  about pack resolution, namespaces, frame sizes or relative placement. */
+/** Render-thread views of the stitched albedo, packed planes and their shared UV index. */
 final class LabAtlas implements AutoCloseable {
-    private static final int ENTRY_SIZE=4; // base, normal, specular, relief
+    private static final int ENTRY_SIZE=5; // base, normal, specular, relief, plane selectors
     GpuTextureView atlas;
     private final List<TextureAtlasSprite> animated = new ArrayList<>();
     GpuTextureView index;
+    private GpuTextureView planes;
+
+    GpuTextureView planes() { return planes!=null ? planes : atlas; }
 
     void prepare(TextureAtlas blocks) {
         if (blocks.getTextureView()!=atlas) {
@@ -29,18 +31,22 @@ final class LabAtlas implements AutoCloseable {
             atlas = blocks.getTextureView();
             var sprites = ((BlockAtlasAccess)blocks).voxel$sprites();
             var maps = new ArrayList<Pair>();
-            sprites.forEach((id,base) -> {
-                var n = sprites.get(id.withSuffix("_n"));
-                var s = sprites.get(id.withSuffix("_s"));
-                int material=((LabMipmaps.Tag)base.contents()).voxel$materialIndex();
-                if (material!=0 && (n!=null || s!=null)) {
-                    maps.add(new Pair(base,n,s,material));
-                    track(base);
-                    track(n);
-                    track(s);
-                }
-            });
-            if (!maps.isEmpty()) build(maps);
+            for (var base:sprites.values()) {
+                var material=LabMaterial.of(base.contents());
+                if (material.index()==0) continue;
+                track(base);
+                var n=material.normal;
+                var s=material.specular;
+                var normal=n==null || n.live()==null ? null : sprites.get(n.live());
+                var specular=s==null || s.live()==null ? null : sprites.get(s.live());
+                track(normal);
+                track(specular);
+                maps.add(new Pair(base,normal,specular,material));
+            }
+            if (!maps.isEmpty()) {
+                planes=maps.getFirst().material.storage.upload();
+                build(maps);
+            }
         }
         animate();
     }
@@ -57,12 +63,26 @@ final class LabAtlas implements AutoCloseable {
         if (sprite!=null && sprite.contents().isAnimated()) animated.add(sprite);
     }
 
-    private record Pair(TextureAtlasSprite base, TextureAtlasSprite normal, TextureAtlasSprite specular, int id) {}
+    private record Pair(TextureAtlasSprite base, TextureAtlasSprite normal, TextureAtlasSprite specular, LabMaterial material) {}
 
     private static void rect(IntBuffer buffer, TextureAtlasSprite sprite, int w, int h) {
         if (sprite==null) buffer.put(0).put(0).put(0).put(0);
         else buffer.put(Math.round(sprite.getU0()*w)).put(Math.round(sprite.getV0()*h))
                 .put(sprite.contents().width()).put(sprite.contents().height());
+    }
+
+    private static void channel(IntBuffer buffer, LabMaterial.MapData source, TextureAtlasSprite live, int w,int h) {
+        if (source==null || source.stored()==null) rect(buffer,live,w,h);
+        else {
+            var map=source.stored();
+            buffer.put(map.x).put(map.y).put(map.width).put(map.height);
+        }
+    }
+
+    private static void selectors(IntBuffer buffer, LabMaterial.MapData source) {
+        var map=source==null ? null : source.stored();
+        if (map==null) buffer.put(0).put(0);
+        else buffer.put(map.layout).put(map.constants);
     }
 
     // The root contains one address per tile. Only tiles crossed by a
@@ -98,9 +118,9 @@ final class LabAtlas implements AutoCloseable {
             int x=Math.round(b.getU0()*w), y=Math.round(b.getV0()*h);
             int x1=x+b.contents().width(), y1=y+b.contents().height();
             for (int v=y/tile; v*tile<y1; v++) for (int u=x/tile; u*tile<x1; u++) {
-                insert(cells,u+v*cols,tile,x-u*tile,y-v*tile,x1-u*tile,y1-v*tile,pair.id);
+                insert(cells,u+v*cols,tile,x-u*tile,y-v*tile,x1-u*tile,y1-v*tile,pair.material.index());
             }
-            last=Math.max(last,pair.id);
+            last=Math.max(last,pair.material.index());
         }
         // Addresses are in RGBA texels. Slot zero denotes an unpaired sprite.
         int directory=1+last*ENTRY_SIZE;
@@ -112,14 +132,16 @@ final class LabAtlas implements AutoCloseable {
             IntBuffer table=bytes.asIntBuffer();
             table.put(tile).put(cols).put(directory).put(0);
             for (var pair:maps) {
-                table.position(4*(1+(pair.id-1)*ENTRY_SIZE));
+                table.position(4*(1+(pair.material.index()-1)*ENTRY_SIZE));
                 rect(table,pair.base,w,h);
-                rect(table,pair.normal,w,h);
-                rect(table,pair.specular,w,h);
-                if (pair.normal!=null) {
-                    var grid=((LabMipmaps.Tag)pair.normal.contents()).voxel$relief();
-                    table.put(grid.columns()).put(grid.rows()).put(grid.top()).put(grid.bottom());
-                }
+                var material=pair.material;
+                channel(table,material.normal,pair.normal,w,h);
+                channel(table,material.specular,pair.specular,w,h);
+                var grid=material.relief;
+                if (grid!=null) table.put(grid.columns()).put(grid.rows()).put(grid.top()).put(grid.bottom());
+                else table.position(table.position()+4);
+                selectors(table,material.normal);
+                selectors(table,material.specular);
             }
             table.position(directory*4).put(cells.elements(),0,cells.size());
             var device = RenderSystem.getDevice();
@@ -147,6 +169,12 @@ final class LabAtlas implements AutoCloseable {
             index.close();
             texture.close();
             index = null;
+        }
+        if (planes!=null) {
+            var texture=planes.texture();
+            planes.close();
+            texture.close();
+            planes=null;
         }
         animated.clear();
         atlas = null;

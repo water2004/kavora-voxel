@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 
 /** Resolve newly encountered actor views between passes. TextureManager
- *  owns standalone resources. The renderer only owns atlas indices. */
+ *  owns standalone resources. The renderer owns atlas indices and packed maps. */
 final class ActorMaterials implements AutoCloseable {
     enum Mode { DISABLED, CLEAR, ATLAS, NORMAL, SPECULAR, BOTH }
     record Inputs(Mode mode, List<Texture> uniforms) {}
@@ -60,8 +60,12 @@ final class ActorMaterials implements AutoCloseable {
                     sprites.prepare(atlas);
                     atlases.add(sprites);
                 }
-                if (sprites.index!=null) inputs = new Inputs(Mode.ATLAS,List.of(new Texture(
-                        "u_LabIndex",sprites.index,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))));
+                if (sprites.index!=null) {
+                    var cache=RenderSystem.getSamplerCache();
+                    inputs=new Inputs(Mode.ATLAS,List.of(
+                            new Texture("u_LabIndex",sprites.index,cache.getClampToEdge(FilterMode.NEAREST)),
+                            new Texture("u_LabPlanes",sprites.planes(),cache.getClampToEdge(FilterMode.NEAREST,true))));
+                }
             } else if (texture instanceof ReloadableTexture file) {
                 inputs = standalone(file.resourceId());
             }

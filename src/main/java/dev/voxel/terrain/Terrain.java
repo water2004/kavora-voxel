@@ -51,7 +51,8 @@ public final class Terrain implements AutoCloseable {
         targets.pipeline(builder,blended ? targets.spec.targets(Stage.translucent) : targets.spec.targets(Stage.opaque),1,output,withLab);
         for (var layout : original.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
         if (withLab) {
-            var lab=BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER);
+            var lab=BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("u_LabPlanes",UniformType.COMBINED_IMAGE_SAMPLER);
             if (!blended) lab.withUniform("ReliefLight",UniformType.UNIFORM_BUFFER);
             builder.withShaderDefine("LAB_PBR").withBindGroupLayout(lab.build());
         }
@@ -62,6 +63,7 @@ public final class Terrain implements AutoCloseable {
 
     public boolean captured() { return captured; }
     public GpuTextureView labIndex() { return captured && SceneShaders.targets.lab ? materials.index : null; }
+    GpuTextureView labPlanes() { return labIndex()==null ? null : materials.planes(); }
     public void begin(boolean keyLight,float angle) {
         captured=false;
         lightX=keyLight ? (float)Math.sin(angle) : 0;
@@ -104,8 +106,12 @@ public final class Terrain implements AutoCloseable {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             drawing = enabled;
             withLab = lab;
-            if (withLab) pass.setUniform("u_LabIndex",materials.index,
-                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            if (withLab) {
+                var cache=RenderSystem.getSamplerCache();
+                var filter=net.caffeinemc.mods.sodium.client.SodiumClientMod.options().quality.pixelFilteringMode;
+                pass.setUniform("u_LabIndex",materials.index,cache.getClampToEdge(FilterMode.NEAREST));
+                pass.setUniform("u_LabPlanes",materials.planes(),cache.getClampToEdge(filter,true));
+            }
             if (light!=null) pass.setUniform("ReliefLight",light);
             render.accept(pass);
             captured = true;

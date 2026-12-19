@@ -2,6 +2,7 @@
 // the same tangent frame for off-screen hits and 1 m column fallback.
 // An unresolved column without a material ID keeps its measured mean.
 layout(binding=KV_BIND_LAB_INDEX) uniform usampler2D u_LabIndex;
+layout(binding=KV_BIND_LAB_PLANES) uniform sampler2D u_LabPlanes;
 #define LAB_ATLAS blockAtlas
 #define LAB_RAY
 #include "api/lab_sample.glsl"

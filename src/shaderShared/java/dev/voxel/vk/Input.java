@@ -24,6 +24,7 @@ public record Input(String path,Port port) {
     public static final Input shadowView=define("shadow.view",Port.uniform);
     public static final Input actorDepth=define("shadow.depth",Port.sampler);
     public static final Input labIndex=define("game.labIndex",Port.sampler);
+    public static final Input labPlanes=define("game.labPlanes",Port.sampler);
     public static final Input cells=define("world.cells",Port.buffer);
     public static final Input states=define("world.states",Port.buffer);
     public static final Input blockGeometry=define("world.geometry",Port.buffer);
@@ -52,7 +53,7 @@ public record Input(String path,Port port) {
 
     boolean captured() {
         return this==opaqueColor || this==opaqueDepth || this==forwardColor || this==forwardDepth ||
-                this==handColor || this==handDepth || this==actorDepth || this==labIndex || path.startsWith("attachment.");
+                this==handColor || this==handDepth || this==actorDepth || this==labIndex || this==labPlanes || path.startsWith("attachment.");
     }
 
     static boolean standard(Input input) { return fixed.containsKey(input.path); }
