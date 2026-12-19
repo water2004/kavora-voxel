@@ -41,6 +41,17 @@ public final class Capture {
     private static int stop, savedDistance;
     private static Vec3 target;
     private static final int CLOUD_STUDY = Integer.getInteger("voxel.cloudStudy", -1);
+    // Repeat a fixed pose at the same cloud clock and jitter phase. The
+    // shots remain independent of normal performance measurements.
+    private static final int[] PROBES = System.getProperty("voxel.cloudProbes","").isBlank() ?
+            new int[0] : Arrays.stream(System.getProperty("voxel.cloudProbes").split(","))
+                    .mapToInt(Integer::parseInt).toArray();
+    private static int probe;
+
+    private static void selectProbe() {
+        if (PROBES.length>0) System.setProperty("voxel.cloudProbe",Integer.toString(PROBES[probe]));
+    }
+
     private static final boolean ANIMATE = CLOUD_STUDY>=0 || Boolean.getBoolean("voxel.animate");
     private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
     // Keep every simulation step, but allow motion profiling without PNG readbacks.
@@ -88,6 +99,7 @@ public final class Capture {
             savedDistance = mc.options.renderDistance().get();
             int distance = Integer.getInteger("voxel.distance", CHART ? 18 : savedDistance);
             mc.options.renderDistance().set(Math.clamp(distance, 4, 32));
+            selectProbe();
             launch(mc);
             return;
         }
@@ -365,7 +377,8 @@ public final class Capture {
         // Start matched camera paths at the same jitter phase, independent
         // of how long terrain loading and shader compilation took.
         if (stableFrames==0 && !dev.voxel.KavoraVoxel.RENDERER.capturePhaseReady()) return;
-        String name = scene.name().toLowerCase(Locale.ROOT);
+        String name = scene.name().toLowerCase(Locale.ROOT)
+                + (PROBES.length>0 ? "_p"+PROBES[probe] : "");
         if (stableFrames++ == 0) {
             if (scene.name().startsWith("SCOPE")) {
                 if (!mc.player.isScoping()) throw new IllegalStateException("Spyglass released before capture");
@@ -529,7 +542,12 @@ public final class Capture {
         if (sequence && PROFILE_MOTION) clearMotionLabel = true;
         breakFrame = -1;
         if (sequence && CLOUD_STUDY<0) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
-        index++;
+        if (probe+1<PROBES.length) probe++;
+        else {
+            probe=0;
+            index++;
+        }
+        selectProbe();
         if (index==scenes.length && PROFILE_MOTION) drainFrames=8;
         if (scene==Scene.HAND_WALK) {
             mc.options.keyUp.setDown(false);
