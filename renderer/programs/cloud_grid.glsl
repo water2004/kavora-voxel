@@ -77,3 +77,31 @@ float convectiveGrowth(float k,vec2 state,vec4 mass) {
 vec2 forecastOrigin() {
     return vec2(uvec2(cloudSeed,cloudSeed>>16)&65535u)*(1./65536.);
 }
+
+// Distant liquid uses the last snap origin. One column is twice as
+// wide as in the fourth ring. An eight-cell shift remains exact.
+ivec2 farCell(ivec2 local) {
+    return (cloudWindow[3].xy>>1)+local-256;
+}
+
+ivec2 farBlock(ivec2 cell) {
+    return (cell*2+1)*int(cloudResidual[3].z);
+}
+
+bool farNew(ivec2 local) {
+    ivec2 shift=cloudWindow[3].zw;
+    // A saturated CPU shift may denote a much larger teleport.
+    return any(greaterThanEqual(abs(shift),ivec2(256))) ||
+           any(greaterThanEqual(uvec2(local+(shift>>1)),uvec2(512)));
+}
+
+// Fill only the portion of the sample not already occupied by a plume.
+// Keep the condensate and type premultiplied by the new coverage.
+void addDeck(inout vec4 field,vec4 air,float k,float front,float water) {
+    float z=cloudHeight(k)-air.z;
+    float inward=min(z,air.w-z);
+    float p=water*smoothstep(0.,min(168.,air.w*.43),inward);
+    float layer=p*(1.-field.r);
+    field.rgb+=layer*vec3(1.,.295+.03*weather+.025*saturate(thunderLevel),.075+.26*air.g);
+    field.a=max(field.a,front*clamp(inward/128.,0.,1.));
+}

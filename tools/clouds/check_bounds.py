@@ -60,6 +60,9 @@ def constants(root):
     assert len(PITCH) == len(JOIN) == len(END) == 4 and 0 < CAP <= 32
     assert re.search(r"ALIGN\s*=\s*8;", java) and re.search(r"SIDE\s*=\s*256;", java)
     work = {p["name"]: p.get("work") for p in json.loads(read("renderer/graph/passes.json"))}
+    assert work["cloud_distant"] == ["64", "64", "2"]
+    assert work["cloud_horizon"] == ["64", "64"]
+    assert "109000.*invH" in ray and "CLOUD_JOIN.w*invH" in ray
     assert work["cloud_light"] == ["16", "16", "4"]
     assert work["cloud_develop"] == ["32", "32", "64"]
     assert work["cloud_distance_y"] == ["8", "8", "4"]
@@ -130,6 +133,35 @@ def compressed_distance(rng):
             got = line([row[x] for row in x_pass], z)
             ref = min(CAP, min(max(wrap(u-x), wrap(v-z), abs(w-k)) for u, v, w in occupied))
             assert got == ref, (x, z, k, got, ref)
+
+
+def distant_columns():
+    # Optical integration must never wrap a tap to a different world
+    # column. The last origin can be four material cells from the eye.
+    pitch = 2 * PITCH[-1]
+    assert 109000. + 4*PITCH[-1] + .5*pitch < 256*pitch
+    for eye in (-29999983.75, -12261., -896., -1., 0., 896., 24561877.25):
+        centre, residual = snap(eye, PITCH[-1])
+        assert centre % 8 == 0
+        for j in range(512):
+            cell = (centre >> 1) + j - 256
+            block = (2*cell + 1)*PITCH[-1]
+            uv = ((centre >> 1) & 511) + f(f(f(block-eye)+residual)*f(1./pitch))
+            assert (floor(uv) & 511) == (cell & 511)
+            assert abs(uv - floor(uv) - .5) < .0001
+    for move in (*range(-320, 321, 8), -100000, 100000):
+        recorded = min(256, max(-256, move))
+        for j in range(512):
+            old = j + (move >> 1)
+            entering = abs(recorded) == 256 or ((j + (recorded >> 1)) & 0xffffffff) >= 512
+            assert entering or 0 <= old < 512
+            if abs(move) < 256:
+                assert entering == (not 0 <= old < 512)
+    # Interleaving in absolute coordinates survives the four-cell
+    # movement of the outer ring when its parent scrolls by eight.
+    for j in range(-17, 16):
+        for first in range(8):
+            assert sum((j & 7) == ((i*5) & 7) for i in range(first, first+8)) == 1
 
 
 def optical_tiles():
@@ -442,6 +474,7 @@ if __name__ == "__main__":
     compressed_distance(Random(args.seed))
     clipmap()
     optical_tiles()
+    distant_columns()
     sequencing(Random(args.seed))
     print("R8 transform, toroidal shifts, workgroups and optical updates OK")
     over = rays(Random(args.seed), args.rays, args.join_pad)

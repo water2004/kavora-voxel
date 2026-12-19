@@ -145,7 +145,7 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
 
 // Returns premultiplied in-scatter and opacity. Distance is an extinction
 // centroid, not the midpoint of the deck. Empty pixels have distance zero.
-vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
     meanRange=0.;
     float y=worldPosition.y;
     if (skyScale.x<0. || reach<=0.) return vec4(0.);
@@ -241,8 +241,65 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     return vec4(airPerspective(energy/alpha,d,meanRange)*alpha,alpha);
 }
 
+layout(binding=174) uniform sampler3D outerTex;
+
+// Keep marching the original ray beyond the detailed rings. The two
+// representations overlap between 21 and 24 km. Only a true sky ray
+// can travel past the sentinel used by the half-float depth guides.
+vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+    float horizontal=length(d.xz);
+    float invH=1./max(.00001,horizontal);
+    float y=worldPosition.y;
+    float nearReach=min(reach,CLOUD_END.w*invH);
+    vec4 nearLayer=traceInterior(d,nearReach,jitter,reflection,meanRange);
+    if (nearLayer.a>.992 || skyScale.x<0.) return nearLayer;
+    float t=CLOUD_JOIN.w*invH;
+    float end=min(109000.*invH,reach==CLOUD_SKY ? 115000. : reach);
+    if (d.y!=0.) {
+        float a=(CLOUD_BASE-y)/d.y;
+        float b=(CLOUD_BASE+CLOUD_EXTENT-y)/d.y;
+        t=max(t,min(a,b));
+        end=min(end,max(a,b));
+    } else if (y<CLOUD_BASE || y>CLOUD_BASE+CLOUD_EXTENT) return nearLayer;
+    if (end<=t) return nearLayer;
+    Incident light=incident(d);
+    vec3 beam=mix(light.beamLow,light.beamHigh,.34);
+    vec2 shift=cloudResidual[3].xy;
+    vec2 origin=vec2((cloudWindow[3].xy>>1)&511);
+    float pitch=cloudResidual[3].w*.5;
+    float tr=1.,moment=0.,irradiance=0.;
+    float phase=gradeScale.w>.5 ? jitter : .5;
+    for (int i=0;i<180 && t<end;i++) {
+        float ds=min(end-t,min(335.+.012*t,148./max(.001,abs(d.y))));
+        float at=t+ds*phase;
+        float z=y+at*d.y;
+        float k=heightCell(z);
+        vec2 grid=origin+(shift+d.xz*at)*pitch;
+        vec3 q=vec3(grid,clamp(k*.125,.5,15.5))/vec3(512.,512.,16.);
+        vec2 v=textureLod(outerTex,q,0.).rg;
+        float a=smoothstep(CLOUD_JOIN.w,CLOUD_END.w,at*horizontal)*v.r;
+        float height=8.*(12.+.1875*k);
+        float absorb=tr*(1.-pow(1.-min(.9999,a),ds/height));
+        moment+=absorb*at;
+        irradiance+=absorb*v.g/max(.0001,v.r);
+        tr-=absorb;
+        t+=ds;
+        if (tr<.015) break;
+    }
+    float opacity=1.-tr;
+    if (opacity<.0001) return nearLayer;
+    float sun=irradiance/opacity;
+    float range=moment/opacity;
+    vec3 color=light.sky*(.46+.54*sun)+light.ground*.6+
+               beam*(.033+(.095+.81*light.single)*sun);
+    float amount=(1.-nearLayer.a)*opacity*(1.-smoothstep(68000.,108000.,range*horizontal));
+    float alpha=nearLayer.a+amount;
+    meanRange=min(CLOUD_SKY,(nearLayer.a*meanRange+amount*range)/max(.00001,alpha));
+    return vec4(nearLayer.rgb+amount*airPerspective(color,d,range),alpha);
+}
+
 vec4 traceDecks(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
-    vec4 water=traceCumulus(d,min(CLOUD_RANGE,reach),jitter,reflection,meanRange);
+    vec4 water=traceCumulus(d,reach,jitter,reflection,meanRange);
     if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
     float t;
     vec4 ice=iceVeil(d,reach,t);

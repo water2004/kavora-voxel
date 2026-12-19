@@ -22,7 +22,7 @@ from pathlib import Path
 GROUPS = {
     "sky": ["skyview"],
     "weather": ["cloud_noise", "cloud_spectrum", "cloud_weather", "cloud_climate"],
-    "volume": ["cloud_profile", "cloud_voxels", "cloud_develop"],
+    "volume": ["cloud_profile", "cloud_voxels", "cloud_develop", "cloud_distant", "cloud_horizon"],
     "distance": ["cloud_distance_y", "cloud_distance_x", "cloud_distance_z"],
     "light": ["cloud_light"],
     "shadow": ["cloud_shadow", "cloud_rows", "cloud_columns"],

@@ -52,6 +52,13 @@ class TimingTest(unittest.TestCase):
                          dict(first=103, skipped=0, start=103, last=105, count=3))
         self.assertEqual(report.timeline([moving])["cloud"], [55000, 35000, 45000])
 
+    def test_distant_cloud_costs_are_charged(self):
+        for row in self.rows:
+            row.update(cloud_distant_ms=.3, cloud_horizon_ms=.2)
+        stats = report.summarize(self.parse()["test_motion"])
+        self.assertEqual(stats["cloud"][0], 5.)
+        self.assertEqual(stats["update"][0], 1.)
+
     def test_per_frame_sum_precedes_percentiles(self):
         for i, row in enumerate(self.rows):
             row["cloud_trace_ms"] = 10 if i == 3 else 0

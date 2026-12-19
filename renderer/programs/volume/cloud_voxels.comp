@@ -1,8 +1,14 @@
 #include "cloud_grid.glsl"
 #include "cloud_bounds.glsl"
 layout(binding=144) uniform sampler3D thermals;
+#ifdef OUTER
+layout(binding=171,rgba8) uniform writeonly image3D remoteStructure;
+const float HEIGHT_SCALE=8.;
+#else
+const float HEIGHT_SCALE=1.;
 layout(binding=145,rgba8) uniform writeonly image3D structureOut;
 layout(binding=167,r8) uniform writeonly image3D insideOut;
+#endif
 
 // One thread per column, eight levels at a time. Only entering
 // bricks evaluate the fluid templates.
@@ -26,8 +32,8 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
     int period=1<<shift;
     ivec2 cell=b>>shift;
     vec2 point=vec2(b&(period-1))-.5*float(period);
-    float bottom=cloudHeight(float(first)+.5);
-    float top=cloudHeight(float(first)+7.5);
+    float bottom=cloudHeight((float(first)+.5)*HEIGHT_SCALE);
+    float top=cloudHeight((float(first)+7.5)*HEIGHT_SCALE);
     int family=shift-9;
     if (family==0 && bottom>560.) return;
     if (family==1 && bottom>1500.) return;
@@ -69,7 +75,7 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
         float lod=clamp(log2(.76*cloudResidual[level].z*max(96./box.x,64./box.y)),0.,3.);
         vec3 safe=vec3(4./96.,4./64.,4./96.);
         for (int s=0;s<8;s++) {
-            float h=(cloudHeight(float(first+s)+.5)-floorY)/box.z;
+            float h=(cloudHeight((float(first+s)+.5)*HEIGHT_SCALE)-floorY)/box.z;
             if (h<=0. || h>=1.) continue;
             vec3 st=vec3(uv+.5,h);
             vec3 tc=(tile+clamp(st,safe,1.-safe))*vec3(.25,.25,.5);
@@ -90,11 +96,19 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
 
 void main() {
     ivec3 id=ivec3(gl_GlobalInvocationID);
+#ifdef OUTER
+    if (!farNew(id.xy)) return;
+    int level=3;
+    int first=id.z*8;
+    ivec2 cell=farCell(id.xy);
+    ivec2 block=farBlock(cell);
+#else
     int level=id.z>>4;
     if (!cloudNew(id.xy,level)) return; // group uniform by eight-cell alignment
     int first=(id.z&15)*8;
     ivec2 cell=cloudWindow[level].xy+id.xy-128;
     ivec2 block=cloudBlock(cell,level);
+#endif
     vec4 field[8];
     float inside[8];
     for (int i=0;i<8;i++) {
@@ -106,8 +120,12 @@ void main() {
     bank(block,12,first,level,field,inside);
     bank(block,9,first,level,field,inside);
     for (int s=0;s<8;s++) {
+#ifdef OUTER
+        imageStore(remoteStructure,ivec3(cell&511,first+s),field[s]);
+#else
         ivec3 texel=ivec3(cell&255,level*128+first+s);
         imageStore(insideOut,texel,vec4(inside[s]));
         imageStore(structureOut,texel,field[s]);
+#endif
     }
 }

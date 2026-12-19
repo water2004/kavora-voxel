@@ -18,6 +18,8 @@
   {"name": "cloud_weather", "once": true, "program": {"stages": {"compute": "volume/cloud_weather.comp"}}, "work": ["512", "1"]},
   {"name": "cloud_climate", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute": "volume/cloud_climate.comp"}}, "work": ["32", "32", "4"]},
   {"name": "cloud_voxels", "when": "daylight&&clouds&&cloudScroll", "program": {"stages": {"compute": "volume/cloud_voxels.comp"}}, "work": ["32", "32", "64"]},
+  {"name": "cloud_distant", "when": "daylight&&clouds&&cloudScroll", "defines": ["OUTER"], "program": {"stages": {"compute":"volume/cloud_voxels.comp"}}, "work": ["64","64","2"]},
+  {"name": "cloud_horizon", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute":"volume/cloud_horizon.comp"}}, "work": ["64","64"]},
   {"name": "cloud_develop", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute": "volume/cloud_develop.comp"}}, "work": ["32", "32", "64"]},
   {"name": "cloud_distance_y", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "defines":["VERTICAL"], "program": {"stages": {"compute": "volume/cloud_distance.comp"}}, "work": ["8", "8", "4"]},
   {"name": "cloud_distance_x", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "defines":["HORIZONTAL"], "program": {"stages": {"compute": "volume/cloud_distance.comp"}}, "work": ["8", "8", "128"]},

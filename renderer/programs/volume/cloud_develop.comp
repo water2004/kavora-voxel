@@ -19,7 +19,6 @@ void main() {
     ivec2 cell=(cloudWindow[level].xy+id.xy-128)&255;
     vec4 air=texelFetch(climateTex,ivec3(cell,level),0);
     float front=deckFraction();
-    float storm=saturate(thunderLevel);
     float water=layerWater(front,air.w);
     bool bank=front>.0001 && cloudHeight(float(first+8))>air.z
               && cloudHeight(float(first))<air.z+air.w;
@@ -33,14 +32,7 @@ void main() {
         // Threshold and material channels were both premultiplied by P.
         float growth=convectiveGrowth(float(first+s)+.5,air.xy,mass);
         vec4 field=vec4(mass.rgb,texelFetch(insideTex,texel,0).r)*growth;
-        if (bank) {
-            float z=cloudHeight(float(first+s)+.5)-air.z;
-            float inward=min(z,air.w-z);
-            float p=water*smoothstep(0.,min(168.,air.w*.43),inward);
-            float layer=p*(1.-field.r);
-            field.rgb+=layer*vec3(1.,.295+.03*weather+.025*storm,.075+.26*air.g);
-            field.a=max(field.a,front*clamp(inward/128.,0.,1.));
-        }
+        if (bank) addDeck(field,air,float(first+s)+.5,front,water);
         imageStore(materialOut,texel,field);
         if (field.r>=.5/255.) mask|=1u<<(s>>2);
     }
