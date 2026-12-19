@@ -96,7 +96,7 @@ vec2 quadUv(uint q,uint i) {
 }
 vec4 quadSprite(uint q) { return uintBitsToFloat(geometryData(q+20u)); }
 uvec4 quadFace(uint q) { return geometryData(q+24u); } // normal, cull (6=none), tint index, RGB
-uvec2 quadColor(uint q) { return geometryData(q+28u).xy; } // sprite mean, sprite group
+uvec2 quadColor(uint q) { return geometryData(q+28u).xy; } // sprite mean, surface tag (5 bits) and sprite group
 #endif
 // Consume a bit of a nonempty XZY occupancy mask.
 int worldTakeBit(inout uvec2 mask) {

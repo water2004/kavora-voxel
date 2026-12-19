@@ -14,7 +14,7 @@ layout(std430,binding=KV_INPUT_WORLD_CELLS) readonly buffer World {
 // element count). State identity and block identity are registry indices.
 struct BlockStateData {
     uvec4 identity; // state, block, flags, emitted light level
-    uvec4 color;    // map, dye (0xffffffff if absent), particle mean, sprite group
+    uvec4 color;    // map, dye (0xffffffff if absent), particle mean, surface tag (5 bits) and sprite group
     uvec4 rule;     // material id, emission RGB override or -1, power bits, attribute row
     uvec4 shapes;   // outline, collision
     uvec4 mesh;     // quad range, fluid registry index, fluid amount

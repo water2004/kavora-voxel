@@ -38,6 +38,7 @@ import java.util.Map;
  * The CPU keeps only the summaries consumed by optional held lights. */
 final class BlockCatalog {
     private static final Direction[] FACES = Direction.values();
+    private final Surface surfaces = new Surface();
     final BlockStateModelSet models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
     private final IdentityHashMap<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
     private final IdentityHashMap<BlockState,Integer> handles = new IdentityHashMap<>();
@@ -193,7 +194,7 @@ final class BlockCatalog {
         var out=states.append(128);
         out.putInt(Block.getId(state)).putInt(BuiltInRegistries.BLOCK.getId(state.getBlock()))
                 .putInt(flags).putInt(state.getLightEmission());
-        out.putInt(rgb).putInt(dye).putInt(averageFor(fallback)).putInt(Surface.faceGroup(fallback.contents().name()));
+        out.putInt(rgb).putInt(dye).putInt(averageFor(fallback)).putInt(surfaces.faceData(state,fallback));
         out.putInt(rule.id()).putInt(rule.tint()).putFloat(rule.power()).putInt(rule.row());
         out.putInt(outline).putInt((collision-outline)/6).putInt(collision).putInt((words()-collision)/6);
         out.putInt(begin).putInt((end-begin)/32).putInt(BuiltInRegistries.FLUID.getId(fluid.getType())).putInt(fluid.getAmount());
@@ -233,7 +234,7 @@ final class BlockCatalog {
         var sprite=info.sprite();
         bounds(out,sprite);
         out.putInt(q.direction().get3DDataValue()).putInt(cull).putInt(info.tintIndex()).putInt(tint(state,q));
-        out.putInt(averageFor(sprite)).putInt(Surface.faceGroup(sprite.contents().name())).putInt(0).putInt(0);
+        out.putInt(averageFor(sprite)).putInt(surfaces.faceData(state,sprite)).putInt(0).putInt(0);
     }
 
     private static float area(BakedQuad quad) {

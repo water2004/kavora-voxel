@@ -107,7 +107,7 @@ void main() {
             if (area>best[f]) { best[f]=area; faces[f]=q; }
         }
     }
-    uint tint=0xffffffu, tintMask=0u, glow=0u, grey=255u;
+    uint tint=0xffffffu, tintMask=0u, glow=0u, grey=255u, tags=0u;
     uvec3 albedo=uvec3(0);
     for (int f=0;f<6;f++) {
         uint q=faces[f];
@@ -124,7 +124,9 @@ void main() {
             uv=quadSprite(q);
             color=quadColor(q);
         }
-        if (color.y!=0u && (glow==0u || glow>>6==color.y)) glow|=(color.y<<6)|(1u<<f);
+        tags|=(color.y&31u)<<(5*f);
+        uint group=color.y>>5;
+        if (group!=0u && (glow==0u || glow>>6==group)) glow|=(group<<6)|(1u<<f);
         if ((f&1)==0) model.uv[f>>1].xy=packSpriteRect(uv);
         else model.uv[f>>1].zw=packSpriteRect(uv);
         uvec3 base=(uvec3(color.x)>>uvec3(0,8,16))&255u;
@@ -141,7 +143,7 @@ void main() {
     uint emitter=kind==KV_THIN?2u:kind==KV_SOLID?1u:0u;
     model.info=uvec4(rgb|(grey<<24),tint|(tintMask<<24)|(emitter<<30),flags|(level<<28),
                      albedo.r|(albedo.g<<8)|(albedo.b<<16)|(glow<<24));
-    model.shape=uvec4(state.shapes.xy,floatBitsToUint(max(vec2(0),-state.offset.xy)));
+    model.shape=uvec4(state.shapes.xy,tags,state.mesh.x/32u);
     if (kind<=KV_LEAVES || (kind==KV_THIN && state.identity.w==0u)) model.shape.y=0u;
     model.detail.xy=uvec2(kind|(sheets!=0u?HAS_SHEETS:0u)|(molten?AREA_LIGHT:0u)|(level<<10),sheets);
     palette[id]=model;

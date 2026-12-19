@@ -1,10 +1,15 @@
 // Actor metadata keeps its own 8-bit skylight and zero low nibble.
 // Solid block metadata uses 6 bits of sky, one recoverable axis flag and
 // the high material bit. Translucent geometry keeps a full material byte.
-int solidSurfaceId(vec4 data) {
-    int code = surfaceId(data) | ((int(round(data.w*255.)) & 1)<<4);
+int opaqueSurfaceId(int code) {
     // Disambiguate the two opaque sprite tags from water and actors.
     return code==16 ? 32 : code==14 ? 33 : code;
+}
+int solidSurfaceId(vec4 data) {
+    return opaqueSurfaceId(surfaceId(data) | ((int(round(data.w*255.)) & 1)<<4));
+}
+bool foliageReceiver(int id,uvec2 block) {
+    return id==2 || id==10 || (id==0 && (worldKind(block)==4u || worldKind(block)==7u));
 }
 int transparentSurfaceId(vec4 data) {
     return surfaceId(data)==0 ? 0 : materialByte(data)&31;

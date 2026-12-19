@@ -10,7 +10,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Per-worker caches of block and sprite classifications for the G-buffer. */
+/** Per-worker caches of block and sprite classifications shared by raster and world geometry. */
 public final class Surface {
     private static final SceneSpec.Surfaces EMPTY = new SceneSpec.Surfaces();
     private static volatile SceneSpec.Surfaces current = EMPTY;
@@ -38,20 +38,30 @@ public final class Surface {
 
     public int quadBits(int fallback, TextureAtlasSprite sprite) {
         if (sprite==null || rules==null) return fallback;
-        for (int kept:rules.keepBlock) if (kept==(fallback>>>3)) return fallback;
-        var id=sprite.contents().name();
+        return surfaceTag(fallback>>>3,spriteData(sprite.contents().name()))<<3;
+    }
+
+    /** Low five bits match the terrain vertex. The upper bits identify luminous texels. */
+    public int faceData(BlockState state, TextureAtlasSprite sprite) {
+        int fallback=bits(state)>>>3;
+        int data=spriteData(sprite.contents().name());
+        return (data&~31) | surfaceTag(fallback,data);
+    }
+
+    private int surfaceTag(int fallback,int data) {
+        for (int kept:rules.keepBlock) if (kept==fallback) return fallback;
+        int tag=data&31;
+        return tag==0 ? fallback : tag;
+    }
+
+    private int spriteData(Identifier id) {
         Integer found=sprites.get(id);
         if (found==null) {
             Rule rule=spriteRule(rules,id);
-            found=rule==null ? 0 : rule.value()<<3;
+            found=rule==null ? 0 : (rule.group()<<5) | rule.value();
             sprites.put(id,found);
         }
-        return found==0 ? fallback : found;
-    }
-
-    public static int faceGroup(Identifier sprite) {
-        Rule rule=spriteRule(current,sprite);
-        return rule==null ? 0 : rule.group();
+        return found;
     }
 
     private static Rule spriteRule(SceneSpec.Surfaces rules,Identifier id) {

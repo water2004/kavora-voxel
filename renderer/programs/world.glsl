@@ -7,7 +7,7 @@ struct Optical {
     uvec4 info;     // radiance tint, face tints, orientation/flags/emission, diffuse
     uvec4 uv[3];
     uvec4 detail;   // cell properties, cutout count, side overlay UV
-    uvec4 shape;    // outline range, offset limits
+    uvec4 shape;    // outline range, six 5-bit face tags, first sheet reference
 };
 #ifndef BUILD_MODELS
 #define MODEL_ACCESS readonly
@@ -86,10 +86,11 @@ uint modelEmitterKind(uint id) {
     return shape==2u ? KV_THIN : shape==1u ? KV_SOLID : KV_PARTIAL;
 }
 int modelSheetCount(uint id) { return int(palette[id].detail.y); }
-vec2 modelSheetOffsets(uint id) { return uintBitsToFloat(palette[id].shape.zw); }
+uint modelSurfaceTag(uint id,int face) { return (palette[id].shape.z>>(5*face))&31u; }
+vec2 modelSheetOffsets(uint id) { return max(vec2(0),-worldStates[id].offset.xy); }
 struct ModelSheet { vec4 segment; vec2 height; bool tinted; vec2 a; vec2 b; };
 ModelSheet modelSheet(uint id,int i) {
-    uint ref=sheetRefs[worldStates[id].mesh.x/32u+uint(i)];
+    uint ref=sheetRefs[palette[id].shape.w+uint(i)];
     uint q=stateQuad(id,ref>>2u);
     uint j=ref&3u;
     vec3 a=quadPosition(q,j), b=quadPosition(q,(j+1u)&3u), c=quadPosition(q,(j+2u)&3u);
