@@ -1,33 +1,23 @@
 // Evaluate a secondary hit without screen color, view fog, or any recursive specular term.
-vec3 secondary(Hit hit, vec3 p, vec3 dir) {
+vec3 hitRadiance(Hit hit, vec3 p, vec3 dir) {
     vec3 point = p + dir*hit.t;
     float span = pixelSpan(length(point-eye))*inversesqrt(max(.001,abs(dot(hit.normal,dir))));
-    bool thin = worldHasSheets(hit.data);
+    uint model = worldModel(hit.data);
     vec3 albedo = hit.sheet;
     Lab lab=unpainted(hit.normal);
-    if (!thin) {
+    if (!worldHasSheets(hit.data)) {
         vec3 local=fract(point-.001*hit.normal);
-        vec4 texel = surfaceTexel(hit.data,local,hit.normal,span);
-        lab=faceLab(worldModel(hit.data),faceIndex(hit.normal),local,hit.normal,dir,span);
+        vec4 texel = sampleFace(model,local,hit.normal,dir,span,modelColorMultiplier(model),lab);
         albedo = mix(worldAlbedo(hit.data),texel.rgb,smoothstep(.08,.6,texel.a));
     }
-    if (!hasSpec(lab) && worldAreaSource(hit.data)) return transmission(hit)*molten(albedo*albedo);
-    vec3 bounce;
-    float ao;
-    vec4 incident = sampleLight(point+.499*hit.normal,hit.normal,bounce,ao,false);
-    Highlight h=Highlight(lab.normal,-dir,vec3(0.),0.);
-    Lighting field = incidentLight(hit.data,point,hit.normal,incident,bounce,ao*lab.ao,1.,
-            !hasSpec(lab) && (thin || worldKind(hit.data)==4u),labScatter(lab),true,h);
-    if (hasSpec(lab)) {
-        vec3 paint=albedo*albedo;
-        DryMaterial m=labFinish(lab,paint,dryMaterial(1,paint));
-        vec3 k=reflectedFraction(lobe(dot(lab.normal,-dir),m.roughness),m.f0);
-        return transmission(hit)*((1.-m.metallic)*(1.-k)*paint*field.total+k*field.ambient+labEmission(lab,paint));
-    }
-    uint family = veinType(worldModel(hit.data),hit.normal);
-    vec3 glow = family==0u ? vec3(0.) : veins(albedo,family==3u);
-    albedo *= albedo;
-    return transmission(hit)*(albedo*field.total+materialScale.z*(emitted(hit.data,albedo,1.)+glow));
+    int tag = int(modelSurfaceTag(model,faceIndex(hit.normal)));
+    int id = worldAreaSource(hit.data) ? 15 : opaqueSurfaceId(tag);
+    uvec2 outside = atPoint(point+.025*hit.normal);
+    vec4 fallback = vec4(0.,0.,0.,skyAccess(outside));
+    SurfaceHit receiver = SurfaceHit(point,hit.normal,albedo,lab,hit.data,id,1.,fallback);
+    vec4 appearance;
+    float film;
+    return shadeSurface(receiver,-dir,true,appearance,film);
 }
 
 // Continue a local traversal into observed surface intervals. The eye
@@ -44,7 +34,7 @@ vec3 offscreen(vec3 origin, vec3 d, float open, float sigma, int limit,
         weight = observed ? min(local,coverage(origin+d*h.t))*
             (1.-smoothstep(.74,1.,h.t/float(limit))) : 1.;
         if (weight>0.) {
-            nearColor = aerialTerrain(secondary(h,origin,d),d,h.t,origin.y+float(viewOrigin.y),true);
+            nearColor = aerialTerrain(transmission(h)*hitRadiance(h,origin,d),d,h.t,origin.y+float(viewOrigin.y),true);
             if (weight>=1.) {
                 source = vec3(1.,.27,.01);
                 distanceToHit = h.t;
@@ -142,11 +132,12 @@ vec4 screenRay(vec3 pos,vec3 d,bool transmission,out float distanceAlongRay) {
                 (1.-smoothstep(.8*reach,reach,travel));
             if (supportWeight<=0.) break;
         }
+        vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
+        // A valid submerged receiver stays valid through the last pixel.
+        if (transmission) return vec4(color,supportWeight);
         float edge = .5-max(abs(uv.x-.5),abs(uv.y-.5));
         float confidence = smoothstep(0.,.056,edge)*(1.-smoothstep(thickness,3.*thickness,error));
-        vec3 color = texelFetch(opaqueLightTex,tile,0).rgb;
-        if (!transmission) color = aerialTerrain(color,d,travel,pos.y+worldPosition.y,true);
-        return vec4(color,confidence*supportWeight);
+        return vec4(aerialTerrain(color,d,travel,pos.y+worldPosition.y,true),confidence);
     }
     return vec4(0.);
 }

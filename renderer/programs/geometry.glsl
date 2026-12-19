@@ -3,6 +3,9 @@ vec3 difference(sampler2D depths,vec3 center, ivec2 p, ivec2 stepPx) {
     ivec2 b = clamp(p-stepPx,ivec2(0),screen-1);
     vec3 v = reconstruct(pixelUv(a),texelFetch(depths,a,0).r)-center;
     vec3 w = center-reconstruct(pixelUv(b),texelFetch(depths,b,0).r);
+    // A clamped neighbour coincides with the center at the viewport edge.
+    if (a==p) return w;
+    if (b==p) return v;
     return dot(v,v)<dot(w,w) ? v : w;
 }
 

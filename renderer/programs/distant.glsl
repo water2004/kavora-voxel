@@ -22,9 +22,7 @@ vec3 terrainAlbedo(TerrainHit hit,vec3 p,vec3 ray,out Lab lab) {
     float pitch = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float span = length(p-eye)*pitch*inversesqrt(max(.06,abs(dot(hit.n,ray))));
     vec3 uv = fract(p-hit.n*.0005);
-    int face = faceIndex(hit.n);
-    vec4 texel = blockFace(id,face,uv,span,tint);
-    lab=faceLab(id,face,uv,hit.n,ray,span);
+    vec4 texel = sampleFace(id,uv,hit.n,ray,span,tint,lab);
     float coverage = smoothstep(.04,.6,texel.a);
     // At grazing angles most canopy footprints include alpha holes.
     // Preserve the mean colour measured on covered texels.
@@ -111,19 +109,23 @@ float columnAmbient(vec3 p,vec3 n) {
     return mix(1.,max(.42,1.-occlusion),materialScale.y);
 }
 
-// One shallow-water model for persistent terrain and for a bottom
-// beyond the screen and the local volume. It includes both water paths.
+// Column queries only know the bed colour and depth. Both the refracted
+// footprint and a distant water pixel illuminate that receiver identically.
+vec3 columnBed(uvec3 data,float depth,vec3 L,vec3 ambient,vec3 sun,vec4 climate) {
+    vec3 bent = refractedSun(L);
+    vec3 sigma = waterAttenuation(climate);
+    vec3 incident = ambient*exp(-sigma*(depth*1.24));
+    incident += sun*bent.y*waterBeamThrough(L,bent,depth/bent.y,sigma);
+    vec3 bottom = terrainColor(data.y>>16);
+    return bottom*bottom*incident;
+}
+
 vec3 columnBody(uvec3 data,vec3 ray,vec3 L,vec3 ambient,vec3 sun,vec4 climate,out float path) {
     float depth = max(.5,columnTop(data)-columnGround(data));
     vec3 dir = refract(vec3(ray.x,-abs(ray.y),ray.z),vec3(0.,1.,0.),WATER_ETA);
     path = min(32.,depth/(-dir.y));
-    vec3 bent = refractedSun(L);
-    vec3 sigma=waterAttenuation(climate);
-    vec3 incident = ambient*exp(-sigma*(depth*1.24));
-    incident += sun*bent.y*exp(-sigma*(depth/bent.y))*waterBeam(L,bent);
-    vec3 bottom = terrainColor(data.y>>16);
-    return bottom*bottom*incident*exp(-sigma*path)
-        + waterScatter(dir,path,ambient,vec3(0.),sun,L,climate);
+    vec3 bottom = columnBed(data,depth,L,ambient,sun,climate);
+    return waterPath(bottom,dir,path,ambient,vec3(0.),sun,L,climate);
 }
 
 // A single environment reflection also closes the path at secondary
@@ -289,9 +291,8 @@ vec3 glaze(Glazing glass,vec3 origin,vec3 ray,vec3 background,bool reflected) {
     float mu=saturate(-dot(n,ray));
     float span=pixelSpan(glass.t)*inversesqrt(max(.001,mu));
     vec3 local=fract(p-.006*n);
-    int face=faceIndex(n);
-    vec4 texel=blockFace(glass.id,face,local,span,vec3(1.));
-    Lab lab=faceLab(glass.id,face,local,n,ray,span);
+    Lab lab;
+    vec4 texel=sampleFace(glass.id,local,n,ray,span,vec3(1.),lab);
     vec3 ns=visibleNormal(n,lab.normal,-ray);
     mu=saturate(-dot(ns,ray));
     vec3 paint=texel.rgb*texel.rgb;

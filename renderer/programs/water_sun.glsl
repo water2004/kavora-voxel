@@ -3,7 +3,7 @@
 // Trace toward the bent solar beam until it reaches an exit face.
 // In this dimension the sun lies in XY. A horizontal entry approximation
 // keeps the refracted direction in this plane even at cell crossings.
-float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
+float beamLength(vec3 p,vec3 d,out vec3 tint) {
     tint = vec3(1.);
     ivec3 cell = ivec3(floor(p));
     ivec2 stepDir = ivec2(d.x<0. ? -1 : 1,1);
@@ -13,7 +13,7 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
     float entered = 0.;
     for (int i=0;i<140;i++) {
         if (any(greaterThanEqual(uvec3(cell),uvec3(extent)))) break;
-        int layers = worldFlatLayers(cell,detailed);
+        int layers = worldFlatLayers(cell,true);
         ivec2 brick = cell.xy & ~3;
         if (layers>=0 && layers<=4) {
             if (cell.y>=brick.y+layers) return entered;
@@ -36,7 +36,7 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
         if (type==2u || type==0u) return -1.;
         if (type!=3u) return entered;
         precise vec2 t = (vec2(cell.xy+edge)-p.xy)*inv;
-        if (detailed && worldHasSheets(data)) {
+        if (worldHasSheets(data)) {
             // Thin kelp can cut a beam without sealing a whole cubic metre.
             // Skip the first few cm to avoid intersecting the receiver.
             Hit leaf;
@@ -53,12 +53,12 @@ float beamLength(vec3 p,vec3 d,bool detailed,out vec3 tint) {
 
 // The shadow atlas accumulates extinction along the straight air beam.
 // Query it at the interface. Only the bent segment below it absorbs water.
-vec3 waterSunlight(vec3 p,vec3 air,vec3 bent,bool detailed,out float path) {
+vec3 waterSunlight(vec3 p,vec3 air,vec3 bent,vec3 sigma,out float path) {
     vec3 tint;
-    path = beamLength(p,bent,detailed,tint);
+    path = beamLength(p,bent,tint);
     if (path<0.) return vec3(0.);
     vec3 q = p+bent*(path+.012);
     vec3 trans = columnVisibility(q,air);
     if (air.y>.04) trans *= cloudLight(worldPosition.xyz+(q-eye),air,secondsNow,weather);
-    return tint*trans*waterBeamThrough(air,bent,path);
+    return tint*trans*waterBeamThrough(air,bent,path,sigma);
 }

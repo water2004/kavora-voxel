@@ -37,7 +37,8 @@ bool sheetHit(uvec2 v,ivec3 cell,vec3 origin,vec3 d,float end,inout Hit h) {
         float span = pixelSpan(length(origin-eye+t*d));
         float lod = atlasMip(abs(a-b)/scale,span);
         vec2 margin = min(abs(a-b)*.5,.51*exp2(ceil(lod))/size);
-        vec2 uv = clamp(mix(a,b,f),min(a,b)+margin,max(a,b)-margin);
+        vec2 uv = filteredTexel(mix(a,b,f)*size,abs(a-b)*size*span/scale)/size;
+        uv = clamp(uv,min(a,b)+margin,max(a,b)-margin);
         vec4 texel = textureLod(blockAtlas,uv,lod);
         if (texel.a<.5) continue;
         nearest = t;

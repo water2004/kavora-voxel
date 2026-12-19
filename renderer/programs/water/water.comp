@@ -25,14 +25,13 @@ vec3 transmittedBed(vec3 bottom,vec3 at,vec3 dir,float reach,float open,vec4 cli
     if (grid>0.) visibility = mix(visibility,unpackUnorm4x8(directCells[gridIndex(q)].x).rgb,grid);
     vec3 dome = irradianceAt(cell,vec3(0.,1.,0.),open);
     vec3 local = lampEstimate(cell)*coverage(at);
-    return bottom*exp(-waterAttenuation(climate)*reach)
-        + waterScatter(dir,reach,dome,local,directLight()*visibility,sunlight,climate);
+    return waterPath(bottom,dir,reach,dome,local,directLight()*visibility,sunlight,climate);
 }
 
 // Lookup by the refracted footprint, not the block under the entry point.
 // Walk the height field only for unresolved rays. A tilted interface
 // still has at most ceil(32*sqrt(2))+1 cells on a 32 m path.
-vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,out float travel) {
+vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,vec4 climate,out float travel) {
     ivec2 col = ivec2(floor(q.xz))+viewOrigin.xz;
     ivec2 stepDir = mix(ivec2(-1),ivec2(1),greaterThanEqual(dir.xz,vec2(0.)));
     vec2 inv = 1./max(abs(dir.xz),vec2(1e-7));
@@ -57,27 +56,26 @@ vec3 columnRefraction(vec3 q,vec3 dir,uvec3 data,vec3 sun,out float travel) {
         enter = end;
         data = next;
     }
-    float depth = -dir.y*travel;
-    vec3 light = mainLight();
-    vec3 bent = refractedSun(light);
-    vec3 incident = .92*airDiffuse()*exp(-WATER_EXTINCTION*(1.24*depth));
-    incident += sun*bent.y*waterBeamThrough(light,bent,depth/bent.y);
-    vec3 base = terrainColor(data.y>>16);
-    return base*base*incident;
+    return columnBed(data,-dir.y*travel,mainLight(),.92*airDiffuse()*skyReturn(climate),sun,climate);
 }
 
-vec3 registeredBed(vec3 bottom,vec3 at) {
+// Reuse a camera sample only when its *own* depth agrees with the hit.
+// A filtered colour can otherwise pull a foreground trunk onto the bed.
+vec4 registeredBed(vec3 at) {
     vec4 pt = vp*vec4(at,1.);
-    vec2 uv = .5+.5*pt.xy/pt.w;
-    if (pt.w>.01 && all(lessThan(abs(uv-.5),vec2(.499)))) {
-        vec3 surface = reconstruct(uv,textureLod(solidDepth,uv,0.).r);
-        float match = 1.-smoothstep(.06,.42,length(surface-at));
-        bottom = mix(bottom,textureLod(opaqueLightTex,uv,0.).rgb,match);
-    }
-    return bottom;
+    if (pt.w<=0. || any(greaterThanEqual(abs(pt.xy),vec2(pt.w)))) return vec4(0.);
+    ivec2 pixel = ivec2((.5+.5*pt.xy/pt.w)*screen);
+    if (any(greaterThanEqual(pixel,screen))) return vec4(0.);
+    float z = texelFetch(solidDepth,pixel,0).r;
+    if (z<=0.) return vec4(0.);
+    vec3 surface = reconstruct(pixelUv(pixel),z);
+    float error = length(surface-at)/max(1e-6,pixelSpan(length(at)));
+    float match = 1.-smoothstep(1.,2.,error);
+    return vec4(texelFetch(opaqueLightTex,pixel,0).rgb,match);
 }
 
-vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,vec3 tint,out float parallax) {
+vec3 waterSurface(vec2 uv,vec4 backdrop,vec3 pos,vec3 ray,float dist,float open,
+                  vec3 geometry,Lab lab,vec3 tint,out float parallax) {
     parallax = 1.;
     float sigma;
     // Use the interface normal pointing into air for waves, offsets
@@ -141,7 +139,8 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     float range = max(length(pos.xz),abs(pos.y))/max(48.,terrainDistance);
     float handoff = smoothstep(.68,.98,range);
     float screenPath;
-    vec4 wetRay = screenRay(pos-.012*geometry,dir,true,screenPath);
+    vec3 start = pos-.01*geometry;
+    vec4 wetRay = screenRay(start,dir,true,screenPath);
     float edge = 0.;
     vec3 farBody = vec3(0.);
     float farPath = 0.;
@@ -177,30 +176,41 @@ vec3 waterSurface(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,Lab lab,
     vec3 body = vec3(0.);
     if (wetRay.a>0.) body = transmittedBed(wetRay.rgb,q,dir,screenPath,open,climate);
     if (wetRay.a<.999) {
-        // The entry, the hit and the length budget all bound the local
-        // path. Fade *before* the walk can fall off any one of them.
-        vec3 from = q-.01*geometry;
+        // Prefer a true refracted hit. If the local world runs out, keep
+        // the original opaque receiver behind this water pixel when possible.
+        vec3 from = eye+start;
+        float straight = 0.;
+        if (!inside && backdrop.a>0.) {
+            vec3 delta = reconstruct(uv,backdrop.a)-pos;
+            if (dot(delta,ray)>0. && dot(delta,geometry)<0.) straight = length(delta);
+        }
         vec3 fallback = vec3(0.);
         float travel = 0., support = 0.;
-        if (local>0. || farPath<=0.) {
+        if (local>0. || (straight==0. && farPath<=0.)) {
             Hit h = trace(from,dir,20,false);
-            if (worldKind(h.data)!=0u) {
+            if (worldLoaded(h.data) && h.t>0.) {
                 travel = h.t;
                 support = min(local,coverage(from+dir*h.t))*(1.-smoothstep(15.,20.,h.t));
-                if (farPath<=0.) support = 1.;
+                if (straight==0. && farPath<=0.) support = 1.;
                 if (support>0.) {
-                    h.wet = 0.;
-                    vec3 bottom = registeredBed(secondary(h,from,dir),pos+dir*h.t);
-                    fallback = transmittedBed(bottom,q,dir,h.t,open,climate);
+                    vec4 camera = registeredBed(start+dir*h.t);
+                    vec3 bottom = camera.rgb;
+                    if (camera.a<1.) bottom = mix(hitRadiance(h,from,dir),bottom,camera.a);
+                    // Only glass transmittance here. transmittedBed integrates the water once.
+                    fallback = transmittedBed(h.trans*bottom,q,dir,h.t,open,climate);
                 }
             }
         }
         if (support<1.) {
             float depth = 32.;
             vec3 bottom = vec3(0.);
-            if (farPath>0.) {
-                bottom = columnRefraction(q,dir,water,sun,depth);
-                bottom = registeredBed(bottom,pos+dir*depth);
+            if (straight>0.) {
+                depth = straight;
+                bottom = backdrop.rgb;
+            } else if (farPath>0.) {
+                bottom = columnRefraction(q,dir,water,sun,climate,depth);
+                vec4 camera = registeredBed(pos+dir*depth);
+                bottom = mix(bottom,camera.rgb,camera.a);
             }
             fallback = mix(transmittedBed(bottom,q,dir,depth,open,climate),fallback,support);
             travel = mix(depth,travel,support);
@@ -360,7 +370,7 @@ void main() {
             uvec2 above = atPoint(q+vec3(0,.4,0));
             float support = worldKind(above)==0u ? 0. : coverage(q);
             vec3 tint=base.rgb*base.rgb;
-            hdr = waterSurface(pos,ray,dist,mix(1.,skyAccess(above),support),n,lab,tint,parallax);
+            hdr = waterSurface(uv,vec4(opaque.rgb,opaqueZ),pos,ray,dist,mix(1.,skyAccess(above),support),n,lab,tint,parallax);
             hdr+=labEmission(lab,tint);
         } else if (!throughPane) {
             // Composite one thin transmitting surface over the lit opaque background.

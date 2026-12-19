@@ -51,7 +51,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
             vec3 previous = energy(lobes[3*gridIndex(old)+face][side]);
             ambient = mix(ambient,previous,probeCoverage(vec3(adjacent)+.5-(eye-viewDelta)));
         }
-        vec3 flux = ambient+lightingScale.z*lampIrradiance(adjacent,n,false);
+        vec3 flux = ambient+lightingScale.z*lampIrradiance(adjacent,n);
         bool submerged = worldKind(outside)==3u;
         float cosine = max(0.,dot(n,submerged ? refractedSun(lightDir) : lightDir));
         if (cosine>.0 && (open>.0 || submerged)) {

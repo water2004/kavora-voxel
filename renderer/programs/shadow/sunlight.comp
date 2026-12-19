@@ -11,11 +11,12 @@ void main() {
     uvec2 data = worldLoad(cell);
     float open = skyAccess(data);
     vec3 trans = vec3(0.);
+    vec3 p = vec3(cell)+.5;
     if (worldKind(data)==3u) {
         float path;
-        trans = waterSunlight(vec3(cell)+.5,mainLight(),refractedSun(mainLight()),true,path);
+        vec3 sigma = waterAttenuation(localClimate(p));
+        trans = waterSunlight(p,mainLight(),refractedSun(mainLight()),sigma,path);
     } else if (open>.0 && worldKind(data)!=2u) {
-        vec3 p = vec3(cell)+.5;
         vec3 dir = mainLight();
         trans = columnVisibility(p,dir);
         if (dir.y>.04 && any(greaterThan(trans,vec3(.01)))) {
@@ -27,7 +28,7 @@ void main() {
         vec3 local = energy(entry.y);
         vec3 first = lampMoment(entry)*luminance(local);
         vec3 unused = vec3(0.);
-        local += movingLight(vec3(cell)+.5,vec3(0.),true,diffuseOnly(),unused,first);
+        local += movingLight(p,vec3(0.),true,diffuseOnly(),unused,first);
         entry = packDirect(trans,local,first);
     } else {
         entry.x = (entry.x&0xff000000u)|packUnorm4x8(vec4(trans,0.));

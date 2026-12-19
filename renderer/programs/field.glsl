@@ -115,11 +115,14 @@ vec3 cosineResponse(uvec2 entry,vec3 n) {
     float gain = 1.-min(length(moment),1.)+4.*max(0.,dot(moment,n))/max(1.,length(moment));
     return energy(entry.y)*gain;
 }
-vec3 lampIrradiance(ivec3 cell,vec3 n,bool stationary) {
-    vec3 local = cosineResponse(lampAt(cell),n);
+vec3 lampIrradiance(ivec3 cell,vec3 n,vec3 local) {
     ivec3 q = cell-gridBase();
-    if (stationary || !hasMovingLights || !inGrid(q)) return local;
+    if (!hasMovingLights || !inGrid(q)) return local;
     return mix(local,cosineResponse(directCells[gridIndex(q)],n),gridCoverage(q));
+}
+
+vec3 lampIrradiance(ivec3 cell,vec3 n) {
+    return lampIrradiance(cell,n,cosineResponse(lampAt(cell),n));
 }
 
 // 2 m stationary diffuse probes overlap the moving 1 m six-lobe cache.

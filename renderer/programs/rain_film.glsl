@@ -1,5 +1,6 @@
 #ifndef GROUND_FILM_GLSL
 #define GROUND_FILM_GLSL
+#include "noise.glsl"
 
 // Oriented low points in the paving, with analytic world-space slope.
 // The clip origin advances in 16 m steps. A 4096 m wrap and dyadic axes
@@ -25,7 +26,6 @@ vec3 pavingHollows(vec2 q) {
     return vec3(mix(cols.x,cols.y,w.y),slope*axis);
 }
 
-#ifdef PRIMARY_SURFACE
 // A downhill step drains the edge. A raised lip or neighbouring covered
 // column ends the open pool. Never move water across a height-map boundary.
 float poolSupport(vec2 p,ivec2 cell,int height) {
@@ -43,7 +43,7 @@ float poolSupport(vec2 p,ivec2 cell,int height) {
     return support;
 }
 
-float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMaterial mat) {
+float moisten(vec3 p,vec3 n,int id,uvec2 block,float cover,inout vec3 albedo,inout DryMaterial mat) {
     if (!terrestrial || id==0 || id==16 || id==15 || id==7 || n.y<-.01) return 0.;
     // The retained water film outlasts the last visible drops.
     float level = saturate(mistScale.z*wetnessLevel);
@@ -52,7 +52,6 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     ivec3 cell = ivec3(floor(p+n*(top ? -.025 : .025)));
     ivec2 hit = worldPrecipitation(cell.xz);
     if (hit.y!=1 || cell.y+(top ? 1 : 0)<hit.x) return 0.;
-    float cover = coverage(p);
     if (cover<=0.) return 0.;
     float pore = mat.porosity;
     float wet = level*(1.65-.65*level)*cover*(top ? 1. : .33);
@@ -99,7 +98,6 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,inout vec3 albedo,inout DryMateri
     mat.roughness = mix(dampR,min(dampR,poolR),pool);
     return film;
 }
-#endif
 
 // The same receiver normal drives the finite-light highlights, the half-rate
 // incident ray and the full-resolution Fresnel term. Slope events are taken

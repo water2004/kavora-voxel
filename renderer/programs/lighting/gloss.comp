@@ -4,7 +4,6 @@
 #include "surface.glsl"
 #include "distant.glsl"
 #include "reflection.glsl"
-#include "rain_film.glsl"
 
 // The sky image is dead after HORIZON. Reuse it to trace a half-rate
 // incident field before applying the receiver's material at full resolution.
