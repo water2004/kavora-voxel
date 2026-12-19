@@ -28,7 +28,7 @@ def constants(root):
         return tuple(map(float, match[1].split(",")))
 
     global PITCH, JOIN, END, CAP, SHRINK, BASE, EXTENT, BATCH, JOIN_PAD, STEP_PAD, WIND, MASK
-    global SETTLE, VERTICAL_LIMIT
+    global SETTLE, VERTICAL_LIMIT, OPT_PAD
     java = read("src/shaderShared/java/dev/voxel/vk/CloudClipmap.java")
     grid = read("renderer/programs/cloud_grid.glsl")
     frame = read("renderer/programs/frame.glsl")
@@ -53,6 +53,9 @@ def constants(root):
     assert "if(d.y!=0.)" in ray and "heightCell(p.y)" in ray
     assert "clear>2.*width" in ray and "t+=max(ds,skip)" in ray and "ceil(log2(" in ray
     BATCH = int(re.search(r"slice\s*=\s*\((\d+)\s*\*\s*frameNumber", light)[1])
+    OPT_PAD, = numbers(light, r"nearBox=max\(vec2\(0\.\),a-([\d.]+)")
+    assert "opticalSupport(local+cloudWindow[level].zw,level)" in light
+    assert "a+"+str(OPT_PAD) in light and 6. <= OPT_PAD < 7.
     CAP = int(re.search(r"CAP\s*=\s*(\d+)", distance)[1])
     assert len(PITCH) == len(JOIN) == len(END) == 4 and 0 < CAP <= 32
     assert re.search(r"ALIGN\s*=\s*8;", java) and re.search(r"SIDE\s*=\s*256;", java)
@@ -127,6 +130,56 @@ def compressed_distance(rng):
             got = line([row[x] for row in x_pass], z)
             ref = min(CAP, min(max(wrap(u-x), wrap(v-z), abs(w-k)) for u, v, w in occupied))
             assert got == ref, (x, z, k, got, ref)
+
+
+def optical_tiles():
+    # In split mode eight lanes share one column. A 2x4 tile of columns
+    # must not alias a neighbour, and every vertical pair has one writer.
+    seen = bytearray(128 * 128)
+    for frame in range(8):
+        part = (BATCH*frame) & 7
+        for gx in range(16):
+            for gy in range(16):
+                for col in range(8):
+                    x = (gx*2 + (col & 1))*4 + (part & 3)
+                    z = (gy*4 + (col >> 1))*2 + (part >> 2)
+                    seen[x + 128*z] += 1
+    assert min(seen) == max(seen) == 1
+    for col in range(8):
+        pairs = [row + i*8 for row in range(8) for i in range(4)]
+        assert sorted(pairs) == list(range(32))
+        for k in pairs:
+            j = 2*(31-k)+1
+            # Both neighbouring optical samples and all their trilinear
+            # taps in altitude fit into the same four-cell brick.
+            assert {t//4 for t in (2*j-2, 2*j-1, 2*j, 2*j+1)} == {31-k}
+
+    # Conservative support includes the camera's +/-4 texel residual
+    # and the full +/-2 texel trilinear footprint. Check an independent
+    # circle-versus-rectangle oracle in block units.
+    for level, pitch in enumerate(PITCH):
+        r_in = JOIN[level-1] if level else 0.
+        r_out = END[level]
+        covered = set()
+        for x in range(0, 256, 2):
+            for z in range(0, 256, 2):
+                u, v = abs(x-127), abs(z-127)
+                near = hypot(max(0., u-6), max(0., v-6))*pitch
+                far = hypot(u+6, v+6)*pitch
+                supported = (hypot(max(0., u-OPT_PAD), max(0., v-OPT_PAD)) <= r_out/pitch
+                             and hypot(u+OPT_PAD, v+OPT_PAD) >= r_in/pitch)
+                assert near > r_out or far < r_in or supported
+                if supported:
+                    covered.add((x, z))
+        # During a scroll a reachable texel might be old but previously
+        # outside optical support. It must be scheduled immediately too.
+        for dx, dz in ((8, -8), (0, 16), (-24, -16), (24, 24)):
+            previous = {(x-dx, z-dz) for x, z in covered}
+            for x, z in covered - previous:
+                u, v = abs(x+dx-127), abs(z+dz-127)
+                new = not (0 <= x+dx < 256 and 0 <= z+dz < 256)
+                assert new or hypot(max(0., u-OPT_PAD), max(0., v-OPT_PAD)) > r_out/pitch \
+                    or hypot(u+OPT_PAD, v+OPT_PAD) < r_in/pitch
 
 
 def clipmap():
@@ -388,6 +441,7 @@ if __name__ == "__main__":
         args.join_pad = JOIN_PAD
     compressed_distance(Random(args.seed))
     clipmap()
+    optical_tiles()
     sequencing(Random(args.seed))
     print("R8 transform, toroidal shifts, workgroups and optical updates OK")
     over = rays(Random(args.seed), args.rays, args.join_pad)
