@@ -1,0 +1,25 @@
+#include "cloud_grid.glsl"
+layout(binding=71) uniform sampler2D cloudWeatherTex;
+layout(binding=147,rg8) uniform writeonly image3D climateOut;
+
+// Use three differently oriented spectra. Reduce the phase with integer
+// arithmetic before converting to float, including for negative positions.
+void main() {
+    ivec3 p=ivec3(gl_GlobalInvocationID);
+    int level=p.z;
+    ivec2 cell=cloudWindow[level].xy+p.xy-128;
+    ivec2 b=cloudBlock(cell,level);
+    vec2 origin=forecastOrigin();
+    vec2 uv=vec2(b&32767)*(1./32768.)+origin;
+    ivec2 a=ivec2(7*b.x-11*b.y,11*b.x+7*b.y);
+    vec2 front=vec2(a&1048575)*(1./1048576.)+origin.yx;
+    vec4 air=textureLod(cloudWeatherTex,uv+weatherDrift.xy,0.);
+    vec4 region=textureLod(cloudWeatherTex,front-weatherDrift.zw,0.);
+    vec4 cells=textureLod(cloudWeatherTex,uv.yx+weatherDrift.zw,0.);
+    float moisture=.57*air.x+.43*region.x+.13*cells.z;
+    float convection=.61*air.y+.39*cells.y+.16*region.w;
+    float cover=.48*(skyScale.x-1.);
+    moisture+=cover+weather*.37+thunderLevel*.11;
+    convection+=.6*cover+.19*weather+.36*thunderLevel;
+    imageStore(climateOut,ivec3(cell&255,level),vec4(moisture,convection,0.,0.));
+}

@@ -1,0 +1,51 @@
+#include "cloud_grid.glsl"
+
+// Exact truncated chessboard distance in brick space. Min and max
+// distribute, so one 3D minimum can be computed by three 1D filters.
+// The torus can add a closer neighbour at the border, never remove one.
+layout(binding=149,r8) uniform readonly image3D occupancy;
+layout(binding=150,r8) uniform image3D clearance;
+layout(binding=151,r8) uniform image3D horizontal;
+const int CAP=10;
+
+#ifdef VERTICAL
+void main() {
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    if (!cloudDirty(id.z)) return;
+    int base=id.z*32;
+    uint column=0u;
+    for (int k=0;k<32;k++)
+        if (imageLoad(occupancy,ivec3(id.xy,base+k)).r>0.) column|=1u<<k;
+    for (int k=0;k<32;k++) {
+        int below=findMSB(column<<(31-k));
+        int above=findLSB(column>>k);
+        int d=min(31-below,above<0?CAP:above);
+        imageStore(clearance,ivec3(id.xy,base+k),vec4(min(CAP,d)/255.));
+    }
+}
+#else
+float neighbour(ivec3 id,int i) {
+#ifdef HORIZONTAL
+    id.x=(id.x+i)&63;
+    return imageLoad(clearance,id).r;
+#else
+    id.y=(id.y+i)&63;
+    return imageLoad(horizontal,id).r;
+#endif
+}
+void main() {
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    if (!cloudDirty(id.z>>5)) return;
+    float d=neighbour(id,0);
+    for (int i=1;i<CAP;i++) {
+        float offset=float(i)/255.;
+        if (d<=offset) break;
+        d=min(d,max(offset,min(neighbour(id,i),neighbour(id,-i))));
+    }
+#ifdef HORIZONTAL
+    imageStore(horizontal,id,vec4(d));
+#else
+    imageStore(clearance,id,vec4(d));
+#endif
+}
+#endif

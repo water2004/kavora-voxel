@@ -1,0 +1,41 @@
+#include "cloud_material.glsl"
+layout(binding=153,rg8) uniform writeonly image3D opticalOut;
+
+// Store sqrt(optical depth / 48), not radiance. Directional scattering
+// can then use the same long paths in the view, reflections and at night.
+void main() {
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    int level=id.z;
+    ivec2 local=2*id.xy;
+    ivec2 cell=cloudWindow[level].xy+local-128;
+    int phase=(cell.x/2+3*(cell.y/2)+frameNumber)&7;
+    if (phase!=0 && cloudRelight==0 && !cloudNew(local,level)) return;
+    vec2 p=(vec2(local)-127.)*cloudResidual[level].z-cloudResidual[level].xy;
+    vec3 light=mainLight();
+    float upper=0.;
+    for (int j=31;j>=0;j--) {
+        ivec3 tile=ivec3((cell>>2)&63,j+level*32);
+        float h=cloudHeight(float(2*j+1));
+        float dk=cloudHeight(float(2*j+2))-cloudHeight(float(2*j));
+        float mass=bulkWater(fetchMaterial(level,p,float(2*j+1)));
+        float opacity=mass*CLOUD_EXTINCTION*dk;
+        float tau=0.;
+        if (texelFetch(clearanceTex,tile,0).r<1.75/255.) {
+            // Geometric intervals retain nearby self-shadowing. The
+            // fragment adds the omitted short interval at full detail.
+            float a=0.;
+            float stepLength=18.+cloudResidual[level].z*.38;
+            for (int i=0;i<13;i++) {
+                float d=a+.45*stepLength;
+                vec3 q=vec3(p.x,h,p.y)+d*light;
+                if (q.y>CLOUD_BASE+CLOUD_EXTENT || tau>32.) break;
+                tau+=macroWater(q)*(stepLength*CLOUD_EXTINCTION);
+                a+=stepLength;
+                stepLength*=1.46;
+            }
+        }
+        vec2 depth=vec2(tau,upper+.5*opacity);
+        imageStore(opticalOut,ivec3((cell>>1)&127,j+level*32),vec4(sqrt(depth/48.),0.,0.));
+        upper+=opacity;
+    }
+}
