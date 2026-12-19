@@ -276,6 +276,22 @@ enum Scene {
     CLOUDDUSK(-402, 104, -366, 107, -17, 12200),
     RIDGELIGHT(-1471, 90, -2945, -79, -10, 23380),
     HIGHNOON(-402, 320, -366, -68, -18, 4550),
+    // Same observer and sky clock across renderers. Cloud height is never
+    // derived from the camera, even in the vertical traverse.
+    CLOUD_PLAIN(-402, 92, -366, -50, -55, 3800),
+    CLOUD_TOWER(-402, 150, -366, 136, -12, 9250),
+    CLOUD_FOOT(-402, 245, -366, 111, -20, 8900),
+    CLOUD_SIDE(-402, 455, -366, 111, -4, 8900),
+    CLOUD_LOFT(-402, 805, -366, 111, 27, 8900),
+    CLOUD_CREST(112, 211, -38, 90, 4, 2100),
+    CLOUD_SADDLE(112, 276, -38, 20, 23, 2100),
+    CLOUD_SHADOW(112, 278, -38, 42, 45, 4400),
+    CLOUD_WATER(-1471, 66, -2945, -80, 2, 1560),
+    CLOUD_GRAY(-402, 122, -366, 90, -23, 3600),
+    CLOUD_THUNDER(-402, 122, -366, -90, -22, 2500),
+    CLOUD_ASCENT(-402, 145, -366, 105, -34, 8900, new Sweep(-200, 710, -60, 8, 61)),
+    CLOUD_DRIFT(112, 214, -38, 90, 0, 2100, new Sweep(-110, 25, 0, 25, -7)),
+    CLOUD_FRONT(-402, 122, -366, -90, -22, 2500),
     CLOUD_RIM(-402, 122, -366, -90, -28, 1550),
     CLOUD_PAN(-402, 122, -366, -94, -28, 1550, new Sweep(0, 0, 0, 8, 0)),
     CLOUD_FACE(-402, 122, -366, 90, -18, 1550),
@@ -387,7 +403,7 @@ enum Scene {
 
     boolean raining() {
         return switch (this) {
-            case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS, RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, CLOUD_RAIN, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
+            case PUDDLES, COBBLES, FOIL, PAVEMENT, BOARDS, RAIN, RAINWALK, LANTERNS, STILLRAIN, GALE, CLOUD_RAIN, CLOUD_THUNDER, RAINDECK, RIPPLES, RAINSHINE, RAINLIGHT, STORM, SHELTER, DOWNPOUR, EAVES, AWNING, SNOWFALL, SCUD -> true;
             default -> false;
         };
     }
@@ -421,7 +437,7 @@ enum Scene {
         var clock = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         server.clockManager().setPaused(clock, !Boolean.getBoolean("voxel.clock"));
         server.clockManager().setTotalTicks(clock, time);
-        server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), false);
+        server.setWeatherParameters(raining() ? 0 : 100000, 100000, raining(), this==CLOUD_THUNDER);
         player.setGameMode(this==HAND_WALK ? GameType.SURVIVAL : this == TORCH_BREAK || held() ? GameType.CREATIVE : GameType.SPECTATOR);
         if (this == TORCH_BREAK || held()) {
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);

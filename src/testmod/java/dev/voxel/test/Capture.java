@@ -39,7 +39,8 @@ public final class Capture {
     private static final int GRID_X = 7, GRID_Z = 5;
     private static int stop, savedDistance;
     private static Vec3 target;
-    private static final boolean ANIMATE = Boolean.getBoolean("voxel.animate");
+    private static final int CLOUD_STUDY = Integer.getInteger("voxel.cloudStudy", -1);
+    private static final boolean ANIMATE = CLOUD_STUDY>=0 || Boolean.getBoolean("voxel.animate");
     private static final int SETTLE = Math.clamp(Integer.getInteger("voxel.settle", 1), 1, 128);
     // Keep every simulation step, but allow motion profiling without PNG readbacks.
     private static final boolean PROFILE_MOTION = Boolean.getBoolean("voxel.profileMotion");
@@ -79,7 +80,7 @@ public final class Capture {
             };
             lastStep = System.nanoTime();
             mc.options.pauseOnLostFocus = false;
-            if (!CloudComparison.MODE.isEmpty()) mc.getFramerateLimitTracker().setFramerateLimit(260);
+            if (CLOUD_STUDY>=0 || !CloudComparison.MODE.isEmpty()) mc.getFramerateLimitTracker().setFramerateLimit(260);
             savedDistance = mc.options.renderDistance().get();
             int distance = Integer.getInteger("voxel.distance", CHART ? 18 : savedDistance);
             mc.options.renderDistance().set(Math.clamp(distance, 4, 32));
@@ -115,6 +116,15 @@ public final class Capture {
             }
             // Traverse the seeded world in contiguous strips with the real
             // spectator. Never request or load chunks through a server API.
+            if (CLOUD_STUDY>=0) {
+                if (System.getProperty("voxel.fixedTime")==null || !CloudComparison.MODE.isEmpty())
+                    throw new IllegalArgumentException("Cloud study needs fixedTime and a single renderer");
+                dev.voxel.KavoraVoxel.RENDERER.preview(java.util.Map.of(
+                        "clouds", 1, "cloud_rendering", CLOUD_STUDY,
+                        "full_clouds", Boolean.getBoolean("voxel.fullClouds") ? 1 : 0,
+                        "cover", scene==Scene.CLOUD_GRAY ? 185 : Integer.getInteger("voxel.cover",100),
+                        "auto_exposure", 0, "exposure", Integer.getInteger("voxel.ev",0)));
+            }
             if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(0));
             target = new Vec3(scene.x,scene.y,scene.z);
             if (CHART && stop < GRID_X*GRID_Z) {
@@ -145,6 +155,7 @@ public final class Capture {
         if (mc.player.distanceToSqr(target) > 1) return;
         if (scene.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
             if (Math.abs(mc.level.getRainLevel(1) - (scene.raining() ? 1 : 0)) > 0.02) return;
+            if (scene==Scene.CLOUD_THUNDER && mc.level.getThunderLevel(1)<.98f) return;
             if (!Boolean.getBoolean("voxel.clock") && mc.level.getOverworldClockTime() != scene.time) return;
         }
         int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
@@ -286,6 +297,10 @@ public final class Capture {
     public static void afterExtract(Minecraft mc) {
         if (scenes == null || index >= scenes.length || mc.level == null) return;
         Scene shot = scenes[index];
+        if (shot==Scene.CLOUD_FRONT) {
+            float t = Math.min(1f, motion / 240f);
+            mc.gameRenderer.gameRenderState().levelRenderState.skyRenderState.rainBrightness = 1-t*t*(3-2*t);
+        }
         // Keep the camera fixed. STARCLOCK isolates celestial drift at night.
         // The horizon scans also exercise the handoff between sun and moon.
         float angle;
@@ -334,6 +349,10 @@ public final class Capture {
             System.setProperty("voxel.scene", name);
         }
         if (stableFrames <= SAMPLES) {
+            // A paused clock eventually disables the environment update.
+            // Advance it during measurement and land on the same instant
+            // before the first PNG, independent of elapsed wall time.
+            if (CLOUD_STUDY>=0) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset((stableFrames-SAMPLES)/60f);
             if (!CloudComparison.MODE.isEmpty()) {
                 String file=CloudComparison.sample(name,stableFrames-1,SAMPLES/4);
                 if (file!=null) {
@@ -357,6 +376,7 @@ public final class Capture {
         }
 
         int duration = switch (scene) {
+            case CLOUD_ASCENT, CLOUD_FRONT -> 300;
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;
@@ -384,7 +404,7 @@ public final class Capture {
                 breakFrame = -1;
             }
         }
-        if ((!sequence || !PROFILE_MOTION) && (scene!=Scene.LOD_RETURN || motion%60==0) && (scene!=Scene.HAND_WALK || motion%6==0)) {
+        if ((!PROFILE_MOTION || (!sequence && CLOUD_STUDY<0)) && (scene!=Scene.LOD_RETURN || motion%60==0) && (scene!=Scene.HAND_WALK || motion%6==0)) {
             PENDING.incrementAndGet();
             String file = sequence ? String.format(Locale.ROOT, "%s-%03d.png", name, motion) : name + ".png";
             if (Boolean.getBoolean("voxel.interpolation")) interpolatedFile = file;
@@ -409,7 +429,7 @@ public final class Capture {
         }
         if (sequence && ++motion < duration) {
             if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(scene.offset(motion));
-            if ((!followPath && !ANIMATE) || SETTLE == 1) mc.getFramerateLimitTracker().setFramerateLimit(60);
+            if (CLOUD_STUDY<0 && ((!followPath && !ANIMATE) || SETTLE == 1)) mc.getFramerateLimitTracker().setFramerateLimit(60);
             mc.getFramerateLimitTracker().onInputReceived();
             float t = motion / (float)(duration-1);
             if (scene==Scene.HAND_WALK) {
@@ -479,7 +499,7 @@ public final class Capture {
         if (ANIMATE) dev.voxel.KavoraVoxel.RENDERER.setCaptureOffset(0);
         if (sequence && PROFILE_MOTION) System.setProperty("voxel.scene", "warmup");
         breakFrame = -1;
-        if (sequence) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
+        if (sequence && CLOUD_STUDY<0) mc.getFramerateLimitTracker().setFramerateLimit(mc.options.framerateLimit().get());
         index++;
         if (scene==Scene.HAND_WALK) {
             mc.options.keyUp.setDown(false);
