@@ -20,10 +20,16 @@ float detailDensity(vec4 v,vec3 p,float t,float width) {
     float water=saturate(v.g/profile);
     vec3 point=vec3(p.xz+cloudPhase.xz,p.y);
     float lod=log2(1.+t*.00058);
-    vec4 n=textureLod(billowTex,point*.01,lod);
+    // Whole turns per kilometre keep the wrapped XZ material phase
+    // continuous. The two skewed bases decorrelate shoulders and filaments.
+    vec3 coord=mat3(7.,-3.,0.,3.,7.,0.,-1.35,1.2,7.616)*point*.001;
+    vec4 n=textureLod(billowTex,coord,max(0.,lod-.39));
     float wisp=mix(n.r,n.g,profile);
     float billow=.3*mix(n.b,n.a,sqrt(sqrt(profile)));
-    float erosion=mix(wisp,billow,kind);
+    vec3 large=mat3(3.,1.,0.,-1.,3.,0.,.6,-.5,3.2)*point*.001;
+    vec4 broad=textureLod(billowTex,large,max(0.,lod-1.6));
+    float shell=mix(.88*mix(broad.r,broad.g,profile),.52*mix(broad.b,broad.a,sqrt(profile)),kind);
+    float erosion=min(.999,mix(mix(wisp,billow,kind),shell,.38)*mix(1.13,1.86,kind));
     float range=saturate((t-50.)*.01);
     if (t<150.) {
         vec2 f=abs(2.*abs(2.*n.ga-1.)-1.);
@@ -52,7 +58,7 @@ vec2 columnAt(vec3 p) {
 
 struct Incident {
     vec3 beamLow,beamHigh,sky,ground;
-    float single,forward,alignment;
+    float single,forward,alignment,multiple;
 };
 
 // The broad sun lobe, forward peak and weak return lobe form a
@@ -65,10 +71,13 @@ Incident incident(vec3 d) {
     float silver=.3916*pow(1.6084-1.56*mu,-1.5);
     float backward=.84*pow(1.16+.8*mu,-1.5);
     float phase=.07957747*(.72*wide+.19*silver+.09*backward);
-    vec3 upper=airLight(4)*lightingScale.y*vec3(.80,.96,1.14);
+    vec3 upper=airLight(4)*lightingScale.y;
+    // Map the g=.2 HG lobe from its back and forward extrema onto
+    // the calibrated secondary scattering gain.
+    float secondary=1.76+.46*(wide-.55555556)*.75789474;
     vec3 bounce=vec3(.17,.154,.123)*(.80*airDiffuse()+directLight()*max(0.,mainLight().y));
     return Incident(airLight(7)*lightingScale.x,airLight(8)*lightingScale.x,
-                    upper,.46*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9));
+                    upper,.46*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9),secondary);
 }
 
 float sunDensity(vec3 q,float t,float width) {
@@ -93,19 +102,25 @@ vec3 sourceFunction(Incident light,vec3 p,float rho,
     }
     float height=saturate((p.y-CLOUD_BASE)/CLOUD_EXTENT);
     vec3 beam=mix(light.beamLow,light.beamHigh,height);
+    // Our correction for the difference between the low frequency P*W
+    // integral and the nonlinear, eroded density near the interface.
+    tau*=1.54;
     vec3 power=beam*(1.34*light.single*exp(-tau));
     if (cloudProbe==3) return power;
 
     // Page 142. Scattering is progressively more probable inside
     // the profile. Deep, sunward paths attenuate as slowly as exp(-.05 t).
     float decay=mix(.25,.05,light.alignment*inward);
-    float multi=profile*exp(-decay*tau);
-    power+=beam*((1.76+.46*light.alignment*light.alignment)*multi);
+    float size=mix(.89,.53,smoothstep(0.,.33,inward));
+    float multi=profile*exp(-decay*tau*size);
+    float damp=clamp(rho/(profile+.0001),.18,1.24);
+    float gain=light.multiple*mix(.74,1.,light.alignment)*mix(1.,damp,.67);
+    power+=beam*(gain*multi);
     if (cloudProbe==4) return power;
 
-    // Page 150 gives the probability and overhead attenuation. A weak
-    // horizon term and diffuse ground return supplement the sky integral.
-    float sky=.95*exp(-.112*column.y)+.255*sqrt(max(0.,1.-rho));
+    // Page 150. The sky integral already includes the spectrum of the
+    // atmosphere. Apply the overhead column before adding ground return.
+    float sky=exp(-.112*column.y);
     power+=light.sky*(sqrt(max(0.,1.-profile))*sky);
     if (cloudProbe==5) return power;
     return power+light.ground*(1.-.63*profile);

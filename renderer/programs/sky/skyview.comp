@@ -55,14 +55,18 @@ vec3 skyIntegral(float h, float mu, float azimuth, float sy, float rain) {
 
 // Solar attenuation averaged over the finite vertical extent of the square
 // sun. The partial horizon cut is integrated before sampling the lit interval.
-vec3 beamAt(float h, float mu, float rain) {
+vec3 clearBeam(float h, float mu, float rain) {
     float halfY = SUN_RADIUS*sqrt(max(1e-5,1.-mu*mu));
     float lo = max(tangentMu(h),mu-halfY);
     float hi = mu+halfY;
     if (lo>=hi) return vec3(0.);
     vec3 beam = vec3(0.);
     for (int i=0;i<8;++i) beam += clearPath(h,mix(lo,hi,(float(i)+.5)/8.),rain);
-    return beam*((hi-lo)/(2.*halfY*8.))*(1.-.93*rain);
+    return beam*((hi-lo)/(2.*halfY*8.));
+}
+
+vec3 beamAt(float h, float mu, float rain) {
+    return clearBeam(h,mu,rain)*(1.-.93*rain);
 }
 
 #define BAKE_CIRRUS
@@ -115,7 +119,11 @@ void prepareLight(float h, float sy, float rain) {
         float z = .001*(CLOUD_BASE-63.+(i==8u ? CLOUD_EXTENT : 0.));
         bool moon = sy<-.061;
         vec3 flux = moon ? FLUX_M*smoothstep(.061,.13,-sy) : FLUX_S*smoothstep(-.061,-.051,sy);
-        imageStore(skyViewOut,ivec2(i,0),vec4(beamAt(z,moon ? -sy : sy,rain)*flux,1.));
+        // Surface overcast attenuation already includes the storm above
+        // the observer. Inside the deck, its resolved optical column
+        // accounts for most of that loss, particularly on its upper face.
+        float veil = 1. - (i==8u ? .22 : .81)*rain;
+        imageStore(skyViewOut,ivec2(i,0),vec4(clearBeam(z,moon ? -sy : sy,rain)*flux*veil,1.));
     }
     iceBeams(i,sy,rain);
     if (i==5u) {
