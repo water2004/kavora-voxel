@@ -70,6 +70,8 @@ float viewMagnification() {
     return max(1.,.70020754/max(.01,length(inverseVP[1].xyz)));
 }
 
+// A reserved, exactly representable half-float in the two depth guides.
+const float CLOUD_SKY = 64000.;
 const float CLOUD_PITCH = 32.;
 const float CLOUD_BASE = 96.;
 const float CLOUD_EXTENT = 3072.;

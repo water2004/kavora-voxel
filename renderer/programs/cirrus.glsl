@@ -127,6 +127,10 @@ vec4 iceVeil(vec3 d, float reach, out float distance) {
     distance = 0.;
     if (skyScale.x < 0. || reach <= 0.) return vec4(0.);
     float y = worldPosition.y - (ICE_ELEVATION - .5 * ICE_DEPTH);
+    // The trip to the ice is independent of the support of the water
+    // clipmap. Keep every real obstacle, including distant terrain.
+    const float horizon = 102400.;
+    if (reach == CLOUD_SKY) reach = horizon;
     vec2 span = vec2(0., reach);
     if (abs(d.y) > 1.e-7) {
         vec2 ends = (vec2(0., ICE_DEPTH) - y) / d.y;
@@ -152,7 +156,7 @@ vec4 iceVeil(vec3 d, float reach, out float distance) {
     if (gas.a < .0001) return vec4(0.);
     distance = moment / gas.a;
     gas.rgb = airPerspective(gas.rgb / gas.a, d, distance) * gas.a;
-    return gas;
+    return gas * (1. - smoothstep(42000., horizon, distance));
 }
 #endif
 #endif

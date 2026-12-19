@@ -36,7 +36,7 @@ void main() {
     }
     // Retain geometry tags. Only pixels truly ending at infinity should
     // hand their cloud motion to the final TAA / external reconstruction.
-    if (bg.a<0. && stop>=23999. && layer.a>.01 && t>0.) {
+    if (bg.a<0. && stop==CLOUD_SKY && layer.a>.01 && t>0.) {
         float covered=luminance(layer.rgb);
         float portion=covered/max(.00001,covered+luminance(bg.rgb)*(1.-layer.a));
         float m=4096.*portion*layer.a/max(t,1.);

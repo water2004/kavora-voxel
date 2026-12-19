@@ -6,8 +6,8 @@ float cloudEndpoint(ivec2 pixel,float tag) {
     float front=texelFetch(depthTex,pixel,0).r;
     if (front>z && hasMaterials && transparentSurfaceId(texelFetch(translucentMaterial,pixel,0))==14)
         z=front;
-    if (z>0.) return min(24000.,length(reconstruct(pixelUv(pixel),z)-eyeDisplacement()));
-    return tag>=5.?clamp(tag-5.,0.,24000.):24000.;
+    if (z>0.) return min(CLOUD_SKY-32.,length(reconstruct(pixelUv(pixel),z)-eyeDisplacement()));
+    return tag>=5.?clamp(tag-5.,0.,CLOUD_SKY-32.):CLOUD_SKY;
 }
 
 vec2 cloudOffset() {

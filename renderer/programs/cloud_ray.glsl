@@ -177,7 +177,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
 }
 
 vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
-    vec4 water=traceCumulus(d,reach,jitter,reflection,meanRange);
+    vec4 water=traceCumulus(d,min(CLOUD_RANGE,reach),jitter,reflection,meanRange);
     if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
     float t;
     vec4 ice=iceVeil(d,reach,t);
@@ -185,6 +185,6 @@ vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanR
     bool behind=meanRange>0. && t>meanRange;
     vec4 sum=behind ? water+(1.-water.a)*ice : ice+(1.-ice.a)*water;
     float iceWeight=ice.a*(behind?1.-water.a:1.);
-    meanRange=mix(meanRange,t,iceWeight/max(.0001,sum.a));
+    meanRange=min(CLOUD_SKY,mix(meanRange,t,iceWeight/max(.0001,sum.a)));
     return sum;
 }
