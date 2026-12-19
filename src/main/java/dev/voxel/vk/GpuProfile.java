@@ -20,6 +20,9 @@ import static org.lwjgl.vulkan.VK12.*;
 final class GpuProfile extends VulkanQueryPool {
     private static final int SLOT_COUNT = VulkanCommandEncoder.MAX_SUBMITS_IN_FLIGHT + 1;
     private final int marks, passCount;
+    private final GraphPlan plan;
+    private final boolean voxelCloud;
+    private Schedule schedule;
     private final boolean summary;
     private final VulkanDevice device;
     private final PrintWriter csv;
@@ -83,6 +86,8 @@ final class GpuProfile extends VulkanQueryPool {
                        GraphPlan plan, boolean summary) {
         super(device, SLOT_COUNT * ((summary?1:plan.timeline.size())+9));
         this.summary=summary;
+        this.plan=plan;
+        voxelCloud=plan.timeline.contains("cloud_trace");
         passCount=plan.timeline.size();
         marks=(summary?1:passCount)+9;
         this.device = device;
@@ -96,7 +101,9 @@ final class GpuProfile extends VulkanQueryPool {
         else for (String stage:plan.timeline) csv.print(stage+"_ms,");
         csv.println("copy_ms,late_world_ms,frame_generation_ms,hud_ms,defer_present_ms,after_ms,upload_bytes,hybrid_bytes,vma_local_allocated_bytes,vma_local_reserved_bytes,"
             + "driver_local_usage_bytes,driver_local_budget_bytes,isolated,"
-            + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks");
+            + "cpu_local_ms,cpu_distant_ms,distant_upload_bytes,pending_chunks,"
+            + "trace_w,trace_h,layer_w,layer_h,sky_stride,matrix_batch,map_update,"
+            + "clip_scroll,clip_relight,graph_fresh,executed_passes");
     }
 
     void begin() {
@@ -152,7 +159,36 @@ final class GpuProfile extends VulkanQueryPool {
         }
     }
 
+    // Snapshot while recording: plan and its operations will already describe
+    // another frame by the time the queue retires this one. A tiny timestamp
+    // interval is not sufficient to distinguish a skipped pass from a dispatch.
+    private record Schedule(int traceW, int traceH, int layerW, int layerH,
+                            int stride, int matrix, int updateMap, int scroll,
+                            int relight, int fresh, boolean[] executed) {
+        void appendTo(StringBuilder line) {
+            line.append(',').append(traceW).append(',').append(traceH)
+                .append(',').append(layerW).append(',').append(layerH)
+                .append(',').append(stride).append(',').append(matrix).append(',').append(updateMap)
+                .append(',').append(scroll).append(',').append(relight).append(',').append(fresh);
+            // One bit per graph pass in header order, between upload_ms and copy_ms.
+            line.append(",p");
+            for (boolean ran : executed) line.append(ran ? '1' : '0');
+        }
+    }
+
+    private Schedule snapshot() {
+        var v = plan.vars;
+        var ran = new boolean[summary ? 0 : plan.operations.length];
+        for (int i = 0; i < ran.length; i++) ran[i] = plan.operations[i].executed;
+        return new Schedule((int)v.get(voxelCloud ? "cloudW" : "cw"),
+            (int)v.get(voxelCloud ? "cloudH" : "ch"), (int)v.get("cw"), (int)v.get("ch"),
+            (int)v.get("stride"), (int)v.get("matrix"), (int)v.get("updateMap"),
+            voxelCloud ? (int)v.get("cloudScroll") : -1, voxelCloud ? (int)v.get("cloudRelight") : -1,
+            (int)v.get("fresh"), ran);
+    }
+
     void record(int w, int h, int uploaded, long persistent) {
+        if (base >= 0) schedule = snapshot();
         this.width = w;
         this.height = h;
         this.uploaded = uploaded;
@@ -183,7 +219,7 @@ final class GpuProfile extends VulkanQueryPool {
         }
         var row = new Row(sequence, System.currentTimeMillis(), System.getProperty("voxel.scene", "game"),
             width, height, interval, System.nanoTime() - cpuBegin, uploaded, persistent,
-            localTime, distantTime, distantBytes, pending);
+            localTime, distantTime, distantBytes, pending, schedule);
         encoder.queueForDestroy(() -> {
             inFlight[slot] = false;
             if (!closed) write(offset, row);
@@ -191,7 +227,8 @@ final class GpuProfile extends VulkanQueryPool {
     }
 
     private record Row(int id, long ms, String scene, int width, int height, long interval, long record,
-                       int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending) {}
+                       int uploadBytes, long ownedBytes, long localTime, long distantTime, int distantBytes, int pending,
+                       Schedule schedule) {}
 
     private void write(int offset, Row row) {
         var ticks = getValues(offset, marks);
@@ -235,7 +272,9 @@ final class GpuProfile extends VulkanQueryPool {
             .append(',').append(heapUsage).append(',').append(heapBudget).append(',').append(isolated);
         millis(row.localTime * 1e-6);
         millis(row.distantTime * 1e-6);
-        csv.println(line.append(',').append(row.distantBytes).append(',').append(row.pending));
+        line.append(',').append(row.distantBytes).append(',').append(row.pending);
+        row.schedule.appendTo(line);
+        csv.println(line);
         if (row.id % 32 == 0) csv.flush();
     }
 
