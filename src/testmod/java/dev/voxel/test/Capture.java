@@ -157,6 +157,11 @@ public final class Capture {
                 if (mc.level.getChunkSource().getChunkNow(x, z) == null) return;
             }
         }
+        if (scene.name().startsWith("GRASS_") && !built) {
+            built = true;
+            preparing = server.submit(() -> scene.grass(server.overworld()));
+            return;
+        }
         if (scene == Scene.PIGMENT && !built) {
             built = true;
             preparing = server.submit(() -> Scene.optics(server.overworld()));

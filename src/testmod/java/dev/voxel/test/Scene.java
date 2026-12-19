@@ -20,6 +20,10 @@ import static net.minecraft.world.level.block.Blocks.*;
 
 /** Camera positions are player feet in the normal 26.3 world with seed 57. */
 enum Scene {
+    GRASS_TOP(112, 199.35, -38, 0, 90, 2850),
+    GRASS_FRONT(112, 196.88, -39.25, 0, 0, 2850),
+    GRASS_OBLIQUE(111.31, 199.17, -39.20, -30, 52, 2850),
+    GRASS_ORE(110.60, 200.18, -39.31, -32, 47, 2850),
     // Register the test wall with PIGMENT before viewing its distant mesh.
     PIGMENT(.37, 199, -39, 0, 0, 7400),
     TINT(.37, 199, -83, 0, 0, 7400),
@@ -506,6 +510,23 @@ enum Scene {
             set(level,base.offset(x,y,2),END_ROD);
         for (int y=1;y<=7;y++) for (int x=3;x<=7;x++)
             set(level,base.offset(x,y,0),SMOOTH_QUARTZ);
+    }
+
+    // Height-map steps viewed head-on, at an angle and next to metallic pixels.
+    void grass(ServerLevel level) {
+        for (int x=104; x<=120; x++) for (int z=-46; z<=-28; z++) {
+            boolean cut = this==GRASS_FRONT && x>=109 && x<=115 && z>=-41 && z<-38;
+            set(level,new BlockPos(x,197,z),DIRT);
+            set(level,new BlockPos(x,198,z),cut ? AIR : GRASS_BLOCK);
+            boolean tuft = this==GRASS_ORE && x>=106 && x<=118 && z>=-42 && z<=-32 &&
+                    (x*3+z*7)%5==0 && (Math.abs(x-112)>1 || z>=-36);
+            set(level,new BlockPos(x,199,z),tuft ? SHORT_GRASS : AIR);
+        }
+        if (this==GRASS_ORE) {
+            set(level,new BlockPos(112,199,-38),DIAMOND_ORE);
+            set(level,new BlockPos(112,199,-37),Blocks.TNT);
+            set(level,new BlockPos(111,199,-38),SCULK_SHRIEKER);
+        }
     }
 
     // The trunk and low canopy hide refracted samples of the striped bed.
