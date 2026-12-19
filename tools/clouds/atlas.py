@@ -28,21 +28,43 @@ def ramp(value, lo, hi):
 
 
 def properties(q, lift, spacing, base):
-    """P, PW, PK and inward distance. Model before filtering, in source space."""
+    """Encode P, PW, PK and distance in the original isotropic CFD grid.
+
+    P follows distance to the wet interface. W measures local condensed
+    water relative to the surrounding air. K favours updrafts reaching
+    outward-facing shoulders. The transfer functions are our calibration.
+    """
     wet = q > 0.12
     signed = nd.distance_transform_edt(wet) - nd.distance_transform_edt(~wet)
     signed = np.float32(signed - 0.5 * np.sign(signed))
     signed = nd.gaussian_filter(signed, 0.38)
-    liquid = np.sqrt(np.clip((q - 0.01) / 0.98, 0, 1))
-    metres = spacing * (signed + np.clip((q - 0.12) * 2, -0.3, 0.5))
+    signed += np.clip((q - 0.12) * 2, -0.3, 0.5)
+    # This profile measures a few local cells in every family. A physical
+    # metre cap is only applied below for the wide in-scattering volume.
+    core = ramp(signed, -1.5, 3.55) ** 1.7
+    # Preserve the original support of dilute, exterior cells. The
+    # inward distance is already nonzero for every q above 0.012.
     scale = np.clip(spacing / 14, 0.4, 1.6)
-    profile = ramp(metres, -28 * scale, 106 * scale) * (0.5 + 0.5 * liquid)
-    profile *= ramp(q, 0.002, 0.066)
-    # The young rising lobes are billowy. Slow air, frayed bases and
-    # detrained edges approach the curled, wispy channel.
+    fringe = ramp(spacing * signed, -28 * scale, 106 * scale)
+    fringe *= 0.5 + 0.5 * np.sqrt(np.clip((q - 0.01) / 0.98, 0, 1))
+    blend = ramp(q, 0.012, 0.045)
+    profile = (fringe + blend * (core - fringe)) * ramp(q, 0.002, 0.066)
+
+    # Separate the concentration in a parcel from the thickness of its
+    # host plume. The regularizer avoids amplifying nearly dry wisps.
+    mean = nd.gaussian_filter(q, 2.0)
+    concentration = q / (q + mean + 0.03)
+    water = 0.14 + 0.345 * ramp(concentration, 0.235, 0.72)
+
+    # The solver stores velocity on positive Y faces. Average both faces
+    # of a cell. The top normal of a rising lobe faces decreasing liquid.
+    vy = 0.5 * (lift + np.roll(lift, 1, axis=0))
+    gy, gz, gx = np.gradient(nd.gaussian_filter(q, 1.35))
+    normal_y = -gy / np.sqrt(gx * gx + gy * gy + gz * gz + 0.005**2)
+    advance = np.maximum(vy, 0) * (0.72 + 0.56 * normal_y)
     y = np.arange(len(q), dtype=np.float32)[:, None, None]
-    kind = ramp(lift, 0.84, 2.08) * ramp(y - base, 2, 13)
-    water = 0.23 + 0.26 * liquid + 0.14 * kind + 0.035 * np.tanh(lift)
+    kind = ramp(advance, 0.78, 1.95) * ramp(y - base, 1.0, 8.0)
+
     inward = nd.distance_transform_edt(q > 0.012).astype(np.float32)
     depth = np.clip((inward - 0.5) * (spacing / 128), 0, 1)
     return tuple(np.float32(x) for x in (profile, profile * water, profile * kind, depth))
