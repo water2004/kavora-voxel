@@ -35,6 +35,9 @@ vec3 historyCubic(vec2 uv) {
 #include "mobile.glsl"
 #include "forward.glsl"
 
+layout(binding=161) uniform sampler2D lastClouds;
+layout(binding=166) uniform sampler2D currentClouds;
+
 // Between the sky (-1) and the actor depth interval (<= -2).
 const float FORWARD_HISTORY = -1.5;
 
@@ -109,6 +112,36 @@ void main() {
         if (motion.actor!=wasActor) keep = 0.;
         else if (motion.actor) keep *= (motion.tracked ? .94 : .24)*(1.-smoothstep(.025,.12,depthError));
 
+        // A moving translucent foreground can unveil detail much faster
+        // than the motion of the background. Read coverage at the prior
+        // position of the background. Require some camera translation
+        // before treating a change in cloud coverage as parallax.
+        float reveal=smoothstep(.018,.24,translation);
+        if (reveal>0. && terrestrial && skyScale.x>=0. && debugView==0 && !immersed &&
+                !motion.actor && !wasActor && coverage==0. && previousFrameAvailable!=0) {
+            vec4 oldCloud=textureLod(lastClouds,oldUV,0.);
+            vec4 cloud=texelFetch(currentClouds,p,0);
+            float a=abs(oldCloud.a-cloud.a);
+            float L=luminance(oldCloud.rgb);
+            float M=luminance(cloud.rgb);
+            float delta=max(a,.31*abs(L-M)/(.045+L+M));
+            float reactive=reveal*smoothstep(.018,.14,delta);
+            float reuse=0.;
+            if (reactive>0. && !motion.liquid && current.w!=4. &&
+                (!motion.sky || pureSky) && wasSky==motion.sky) {
+                // The old pixel already contains its cloud foreground. Preserve
+                // the terrain AA by transferring only its observable remainder.
+                float prior=1.-oldCloud.a;
+                float currentT=1.-cloud.a;
+                float ratio=currentT/max(prior,.04);
+                vec3 adjusted=cloud.rgb+ratio*max(vec3(0.),prev-oldCloud.rgb);
+                float valid=smoothstep(.09,.38,prior)*(1.-smoothstep(1.28,2.20,ratio));
+                float parallax=moving*(1.-smoothstep(.25,1.,velocity));
+                reuse=.88*valid*(1.-.15*parallax);
+                prev=mix(prev,clamp(adjusted,lo,hi),reactive*valid);
+            }
+            keep*=1.-reactive*(1.-reuse);
+        }
         // Parallel subpixel edges can vanish from the entire 3x3 footprint
         // at one jitter phase. The current range is not a bound on integrated
         // coverage. Relax it for coherent opaque reprojections only.
