@@ -1,0 +1,28 @@
+#include "cloud_material.glsl"
+layout(binding=175,r8) uniform writeonly image2D groundShadowOut;
+
+// At the unresolved lower boundary, the optical footprint covers tens of
+// metres. Project the sheared column in material space, with the third
+// clipmap origin, independently of view orientation and observer altitude.
+void main() {
+    ivec2 local=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 shift=cloudWindow[2].zw;
+    bool entering=any(greaterThanEqual(uvec2(local+shift),uvec2(512)));
+    if (cloudRelight==0 && !entering && (local.y&7)!=((frameNumber*3)&7)) return;
+    ivec2 dest=(cloudWindow[2].xy+local-256)&511;
+    vec3 L=mainLight();
+    vec2 q=(vec2(local)-255.5)*cloudResidual[2].z-cloudResidual[2].xy;
+    float tau=0.;
+    if (L.y>.04 && dot(q,q)<23000.*23000.) {
+        float bottom=CLOUD_BASE;
+        for (int i=1;i<=32;i++) {
+            float top=cloudHeight(4.*float(i));
+            float h=.5*(bottom+top);
+            vec2 xz=q+L.xz*((h-63.)/L.y);
+            tau+=macroWater(vec3(xz.x,h,xz.y))*(top-bottom)/L.y;
+            bottom=top;
+            if (CLOUD_EXTINCTION*tau>6.) break;
+        }
+    }
+    imageStore(groundShadowOut,dest,vec4(exp(-CLOUD_EXTINCTION*tau)));
+}

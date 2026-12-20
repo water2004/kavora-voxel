@@ -25,7 +25,7 @@ GROUPS = {
     "volume": ["cloud_profile", "cloud_voxels", "cloud_develop", "cloud_distant", "cloud_horizon"],
     "distance": ["cloud_distance_y", "cloud_distance_x", "cloud_distance_z"],
     "light": ["cloud_light"],
-    "shadow": ["cloud_shadow", "cloud_rows", "cloud_columns"],
+    "shadow": ["cloud_ground", "cloud_shadow", "cloud_rows", "cloud_columns"],
     "environment": ["map_features", "map_scatter", "map_compose", "environment"],
     "trace": ["cloud_features", "cloud_scatter", "cloud_compose", "volume", "cloud_trace"],
     "resolve": ["cloud_reconstruct", "cloud_composite"],

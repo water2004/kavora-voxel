@@ -25,6 +25,7 @@
   {"name": "cloud_distance_x", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "defines":["HORIZONTAL"], "program": {"stages": {"compute": "volume/cloud_distance.comp"}}, "work": ["8", "8", "128"]},
   {"name": "cloud_distance_z", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute": "volume/cloud_distance.comp"}}, "work": ["8", "8", "128"]},
   {"name": "cloud_light", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute": "volume/cloud_light.comp"}}, "work": ["16", "16", "4"]},
+  {"name": "cloud_ground", "when": "daylight&&clouds&&(stride||cloudScroll||cloudRelight)", "program": {"stages": {"compute":"volume/cloud_ground.comp"}}, "work": ["64","64"]},
   {"name": "cloud_shadow", "when": "daylight&&clouds&&cloud_shadow&&stride", "program": {"stages": {"compute": "volume/cloud_shadow.comp"}}, "work": ["24", "24"]},
   {"name": "cloud_rows", "when": "daylight&&clouds&&cloud_shadow&&stride", "program": {"stages": {"compute": "volume/cloud_rows.comp"}}, "work": ["192", "1"]},
   {"name": "cloud_columns", "when": "daylight&&clouds&&cloud_shadow&&stride", "program": {"stages": {"compute": "volume/cloud_columns.comp"}}, "work": ["192", "1"]},

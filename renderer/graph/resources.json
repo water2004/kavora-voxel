@@ -73,6 +73,7 @@
     {"binding": 70, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["512", "512"], "sampled": 71, "sampler": "periodic"},
     {"binding": 171, "format": "rgba8", "usage":["storage", "sampled"], "size":["512", "512", "16"], "sampled": 172, "sampler":"periodic"},
     {"binding": 173, "format": "rg8", "usage":["storage", "sampled"], "size":["512", "512", "16"], "sampled": 174, "sampler":"periodic"},
+    {"binding": 175, "format": "r8", "usage":["storage", "sampled"], "size":["512", "512"], "sampled": 176, "sampler":"periodic"},
     {"binding": 145, "format": "rgba8", "usage":["storage", "sampled"], "size":["256", "256", "512"], "sampled": 146, "sampler":"periodic"},
     {"binding": 167, "format": "r8", "usage":["storage", "sampled"], "size":["256", "256", "512"], "sampled": 168, "sampler":"periodic"},
     {"binding": 147, "format": "rgba16f", "usage":["storage", "sampled"], "size":["256", "256", "4"], "sampled": 148, "sampler":"periodic"},
