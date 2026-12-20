@@ -439,8 +439,12 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
             consecutive = record(fg,cmd,s,clean,generated,reset);
             // The deferred present includes view models and HUD. Keep a
             // separate, unconverted endpoint for the next real pair.
-            if (consecutive && previousScene != null)
+            if (consecutive && previousScene != null) {
                 copy(cmd,s,((VulkanGpuTexture)main.getColorTexture()).vkImage(),previousScene.image());
+                // record() ended before this copy. Finish reading the clean
+                // endpoint before the hand and HUD blend into the main target.
+                VulkanCommandEncoder.memoryBarrier(cmd,s);
+            }
             if (plan.interpolation() == 2) generationFence = encoder.createFence();
             if (!consecutive) fg = null;
             middleReady = consecutive && !reset;
