@@ -48,7 +48,7 @@ def constants(root):
     WIND = tuple(map(float, re.search(r"clouds\.write\(v,dst,fresh,x-([\d.]+)\*time,z-([\d.]+)\*time", state).groups()))
     MASK, = numbers(develop, r"field\.r>=([\d.]+)/255\.")
     SETTLE = int(re.search(r'settle=v\.get\("clouds"\)!=0\?(\d+):', state)[1])
-    VERTICAL_LIMIT, = numbers(ray, r"scale=min\(scale,\(([\d.]+)-1\.25\*abs\(d\.y\)")
+    VERTICAL_LIMIT, = numbers(ray, r"scale=min\(scale,\(([\d.]+)-foot\*abs\(d\.y\)")
     STEP_PAD, = numbers(ray, r"\(clear-([\d.]+)\)\*ratio")
     assert "if(d.y!=0.)" in ray and "heightCell(p.y)" in ray
     assert "clear>2.*width" in ray and "t+=max(ds,skip)" in ray and "ceil(log2(" in ray
@@ -61,7 +61,7 @@ def constants(root):
     assert re.search(r"ALIGN\s*=\s*8;", java) and re.search(r"SIDE\s*=\s*256;", java)
     work = {p["name"]: p.get("work") for p in json.loads(read("renderer/graph/passes.json"))}
     assert work["cloud_distant"] == ["64", "64", "2"]
-    assert work["cloud_horizon"] == ["64", "64"]
+    assert work["cloud_horizon"] == work["cloud_ground"] == ["64", "64"]
     assert "109000.*invH" in ray and "CLOUD_JOIN.w*invH" in ray
     assert work["cloud_light"] == ["16", "16", "4"]
     assert work["cloud_develop"] == ["32", "32", "64"]
@@ -404,9 +404,10 @@ def sequencing(rng):
     assert slab(95.99999237060547, 0) is None
     assert slab(3167.99609375, 1e-7) == (0, 24000)
     assert slab(95.9921875, 1e-8) is None
-    for b in map(f, (.00128, .0032, .0061, .0089, .017)):
+    for foot, slope in ((1.75, .00128), (1.75, .00435), (3.85, .0095), (4.6, .0108), (4., .017)):
+        b = f(slope)
         for _ in range(512):
-            ds = f((4 if b > .01 else 1.25)+b*rng.uniform(0, 22000))
+            ds = f(foot+b*rng.uniform(0, 22000))
             phase = f(rng.uniform(.07, .93))
             clear = f(rng.uniform(2.1*ds, 7000))
             if rng.randrange(2):
@@ -421,12 +422,12 @@ def sequencing(rng):
 
     # One isolated voxel, eye high above level 0. Resetting the jitter
     # at the clearance boundary misses the entire visible tent function.
-    def column(mode, eye=5000., phase=.90, slope=.0061):
+    def column(mode, eye=5000., phase=.90, slope=.0061, foot=1.25):
         phase, slope = f(phase), f(slope)
         t, end = slab(eye, -1)
         peak = 0
         while t < end:
-            width = max(1., f(.08*f(sqrt(t))), f(1.25+f(t*slope)))
+            width = max(1., f(.08*f(sqrt(t))), f(foot+f(t*slope)))
             ds = min(width, end-t)
             at = f(t+f(ds*phase))
             k = cell(f(eye-at))
@@ -449,11 +450,11 @@ def sequencing(rng):
     cases = 0
     for eye in (3300., 5000., 8000., 23000.):
         fall = min(END[-1], eye-BASE)
-        for scale in (.0032, .0061, .0089):
-            b = f(min(scale, (VERTICAL_LIMIT-1.25)/fall))
+        for foot, scale in ((1.75, .00435), (3.85, .0095), (4.60, .0108)):
+            b = f(min(scale, (VERTICAL_LIMIT-foot)/fall))
             for j in range(64):
                 phase = .07+.86*(j+.5)/64
-                assert column("aligned", eye, phase, b) > 0, (eye, scale, j)
+                assert column("aligned", eye, phase, b, foot) > 0, (eye, scale, j)
                 cases += 1
     print(f"Downward voxel support hit in all {cases} altitude, quality and phase cases")
 

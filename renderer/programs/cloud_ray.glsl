@@ -24,10 +24,18 @@ vec2 detailDensity(vec4 v,vec3 p,float t) {
     float lod=log2(1.+t*.00058);
     // The skew tilts filaments with the prevailing shear. Whole turns
     // per kilometre keep the wrapped XZ material phase continuous.
-    vec3 coord=mat3(7.,-3.,0.,3.,7.,0.,-1.35,1.2,7.616)*point*.001;
+    vec3 km=point*.001;
+    vec3 coord=mat3(7.,-3.,1., 3.,7.,2., -1.67,-1.42,7.46)*km;
+    vec3 large=vec3(cloudGridXZ(0,p.xz)*(1./256.),km.z);
+    vec3 phase=mat3(6.,-5.,2., 5.,6.,5., -.8,.8,2.1)*large;
+    vec3 u=abs(2.*fract(phase)-1.);
+    coord+=.30*(u*u*(3.-2.*u)-.5);
     vec4 n=textureLod(billowTex,coord,max(0.,lod-.39));
-    float wisp=mix(n.r,n.g,profile);
-    float billow=.3*mix(n.b,n.a,sqrt(sqrt(profile)));
+    float rootP=sqrt(profile);
+    float extra=smoothstep(.16,.34,profile)*(1.-smoothstep(.7,1.7,lod));
+    float wisp=mix(n.r,n.g,mix(profile,rootP,extra));
+    float billow=.3*mix(n.b,n.a,sqrt(rootP));
+
     float erosion=min(.999,mix(wisp,billow,kind)*mix(1.13,1.86,kind));
     float fine=saturate((profile-erosion)/max(.00001,1.-erosion));
     float scale=water*water;
@@ -166,13 +174,14 @@ vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float mea
     Incident light=incident(d);
     vec3 energy=vec3(0.);
     float tr=1.,moment=0.;
-    float scale=(cloudQuality==2?.0032:cloudQuality==1?.0061:.0089)/viewMagnification();
+    float foot=cloudQuality==2 ? 1.75 : cloudQuality==1 ? 3.85 : 4.60;
+    float scale=(cloudQuality==2 ? .00435 : cloudQuality==1 ? .0095 : .0108)/viewMagnification();
     // From high altitude a projected step can span a complete thin
     // voxel and its interpolation footprint. Bound the vertical fall
     // per interval by two of the shortest Y cells. Keep the same ray
     // sequence whether the background is open sky or a mountain.
     float fall=min(CLOUD_RANGE*max(0.,-d.y),max(0.,y-CLOUD_BASE));
-    scale=min(scale,(24.-1.25*abs(d.y))/max(1.,fall));
+    scale=min(scale,(24.-foot*abs(d.y))/max(1.,fall));
     float phase=gradeScale.w>.5 ? jitter : .5;
     float stop=light.forward>.87?.00045:.004;
     float slope=reflection ? .017 : scale;
@@ -190,7 +199,7 @@ vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float mea
         // sample footprint. Limit the last one at a foreground occluder.
         float width=max(1.,.08*sqrt(t));
         if (reflection) width=4.+t*.017;
-        else if (cloudProbe==0) width=max(width,1.25+scale*t);
+        else if (cloudProbe==0) width=max(width,foot+scale*t);
         float ds=min(end-t,width);
         float at=t+ds*phase;
         vec3 p=vec3(d.x*at,y+d.y*at,d.z*at);
