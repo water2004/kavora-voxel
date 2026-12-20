@@ -8,9 +8,12 @@ void main() {
     if (any(greaterThanEqual(p,screen))) return;
     vec2 uv=pixelUv(p);
     // Match the unjittered history to this frame's raster sample.
-    uv+=jitterPixels.xy/vec2(screen);
+    vec2 raster=uv+jitterPixels.xy/vec2(screen);
     vec4 bg=imageLoad(opaqueLightImage,p);
     float stop=cloudEndpoint(p,bg.a);
+    // Open sky has no raster silhouette. Its cloud history already lies
+    // on display centres, so adding raster jitter here shakes the outline.
+    if (stop<CLOUD_SKY) uv=raster;
     vec2 meta=textureLod(guideLayer,uv,0.).xy;
     vec4 layer=textureLod(cloudLayer,uv,0.);
     float t=meta.x;
