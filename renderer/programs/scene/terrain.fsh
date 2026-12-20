@@ -16,9 +16,7 @@ layout(location=1) out vec4 material;
 uniform usampler2D u_LabIndex;
 uniform sampler2D u_LabPlanes;
 layout(location=7) flat in int labId;
-#ifndef TRANSPARENT
-layout(std140) uniform ReliefLight { vec4 reliefLight; };
-#endif
+layout(std140) uniform TerrainMaterial { vec4 relief; };
 #define LAB_ATLAS u_BlockTex
 #include "api/lab_sample.glsl"
 layout(location=2) out vec4 details;
@@ -40,11 +38,7 @@ void main() {
     vec2 coord=atlasUV;
     bool mapped = false;
 #ifdef LAB_PBR
-    vec3 light=vec3(0.);
-#ifndef TRANSPARENT
-    light=reliefLight.xyz;
-#endif
-    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy,light,labId);
+    LabSample lab = sampleLab(coord,du,dv,n,position,dx,dy,relief,labId);
     mapped = (lab.flags&1u)!=0u;
     uint spec = packUnorm4x8(lab.spec);
     uint aoFlags = uint(round(lab.ao*255.)) | (lab.flags<<8);

@@ -4,9 +4,9 @@
 float hazeColumn(float start,float finish,float distance) {
     float low=min(start,finish)-64., high=max(start,finish)-64.;
     float fraction=clamp(-low/max(.0001,high-low),0.,1.);
-    float dh=(max(0.,high)-max(0.,low))/132.;
+    float dh=(max(0.,high)-max(0.,low))/quality.haze_height;
     float mean=dh<.01 ? 1.-.5*dh : (1.-exp(-dh))/dh;
-    return distance*mix(exp(-max(0.,low)/132.)*mean,1.,fraction);
+    return distance*mix(exp(-max(0.,low)/quality.haze_height)*mean,1.,fraction);
 }
 
 // Apply the remaining low-altitude aerosol to a radiance that already
@@ -17,7 +17,7 @@ vec3 beyondFroxels(vec3 a,vec3 ray,float meters,float fromHeight,bool reflected)
     float mass=hazeColumn(fromHeight+prefix*ray.y,fromHeight+meters*ray.y,meters-prefix);
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
     vec4 climate=viewerClimate();
-    float transmission = exp(-quality.fog*mass*(hazeDensity(climate,weather)+.00065*dawn));
+    float transmission = exp(-quality.fog*mass*(hazeDensity(climate,weather)+.00065*quality.morning_mist*dawn));
     // A horizontal band of pure sky colour makes successive ridges
     // disappear into each other. The lower atmosphere also sees the land.
     vec3 horizon=skyAir(ray,solar,weather);

@@ -167,7 +167,7 @@ void main() {
             bounded = clamp(prev,lo,hi);
             keep *= tag==FORWARD_HISTORY && coverage>0. ? 1.-coverage : 0.;
         }
-        color = mix(color,bounded,keep);
+        color = mix(color,bounded,keep*quality.taa_history);
     }
     imageStore(nextHistory,p,vec4(color,coverage>0. ? FORWARD_HISTORY : motion.sky ? -1. : motion.actor ? -(2.+min(60000.,length(motion.position))) : min(60000.,length(motion.position))));
 }

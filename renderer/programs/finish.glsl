@@ -51,13 +51,13 @@ DryMaterial dryMaterial(int id, vec3 linearAlbedo) {
         float metal = id==22 ? .48 : .94;
         vec3 tint = min(vec3(.998),mix(conductor,linearAlbedo,.51)*(1.+.31*relief));
         vec3 f0 = mix(vec3(.043),tint,metal);
-        return DryMaterial(f0,r-.11*relief,metal,id==22 ? .12 : .0);
+        return DryMaterial(f0,saturate(quality.base_roughness*(r-.11*relief)),metal,id==22 ? .12 : .0);
     }
     // A small amount of finish variation follows the source texture at
     // its sampled mip level. No noise tied to the camera or atlas size.
     float grain=smoothstep(.09,.48,luminance(linearAlbedo))-.5;
     if (id==11 || id==13 || id==25 || id==26) m.x-=.10*grain;
-    return DryMaterial(vec3(m.y),m.x,0.,m.z);
+    return DryMaterial(vec3(m.y),saturate(m.x*quality.base_roughness),0.,m.z);
 }
 
 vec3 filmFresnel(DryMaterial mat,float film) {

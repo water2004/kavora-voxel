@@ -19,7 +19,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     vec3 v = normalize(eye-p);
     vec3 ns = visibleNormal(n,lab.normal,v);
     float cosine = max(0.,dot(ns,L));
-    if (leaves) cosine = .23+.63*abs(dot(n,L));
+    if (leaves) cosine = leafLight(dot(n,L));
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
     float sun = mix(1.,ridgeLight(p+.027*n,L,0.)*reliefVisibility(lab),quality.shadows);

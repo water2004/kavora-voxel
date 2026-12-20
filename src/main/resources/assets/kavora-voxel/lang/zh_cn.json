@@ -29,7 +29,7 @@
   "kv.deferred": "点击“应用”后生效",
   "kv.search": "搜索",
   "kv.search.tip": "搜索全部画质选项（Ctrl+F）",
-  "kv.search.hint": "输入选项名称或配置键",
+  "kv.search.hint": "搜索分类、选项或配置键",
   "kv.modified": "只看已修改",
   "kv.all": "全部选项",
   "kv.modified.tip": "点击可切换显示范围。数值与默认值不同的选项会列为已修改。",

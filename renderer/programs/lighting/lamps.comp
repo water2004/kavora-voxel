@@ -105,7 +105,9 @@ void main() {
     int tile = receiverTile(base);
     uint lane = gl_LocalInvocationIndex;
     if (lane==0u) {
-        uvec3 tag = uvec3(neighborhoodRevision(base),floatBitsToUint(quality.glass_tint),floatBitsToUint(quality.absorption));
+        // One byte per integer percent. The four attenuation controls fit in 0..255.
+        vec4 optics=vec4(quality.water_red,quality.water_green,quality.water_blue,quality.absorption);
+        uvec3 tag = uvec3(neighborhoodRevision(base),floatBitsToUint(quality.glass_tint),packUnorm4x8(optics/2.55));
         dirty = uint(lampTags[tile].xyz!=tag);
         lampTags[tile] = uvec4(tag,dirty);
     }

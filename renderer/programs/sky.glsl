@@ -53,7 +53,7 @@ vec3 reflectedSky(vec3 dir, float sigma) {
     // At grazing angles a tilt perpendicular to the plane of incidence
     // has less effect on the reflected direction.
     vec2 w = 2.5*sigma*vec2(1.,max(.53,abs(solar.y)));
-    vec2 prob = smoothstep(-w,w,u+.0265)-smoothstep(-w,w,u-.0265);
+    vec2 prob = smoothstep(-w,w,u+SUN_RADIUS)-smoothstep(-w,w,u-SUN_RADIUS);
     vec3 glint = solarDisc(solar,weather)*prob.x*prob.y;
     return env.rgb + glint*env.a;
 }

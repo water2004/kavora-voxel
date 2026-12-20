@@ -74,7 +74,9 @@ Incident incident(vec3 d) {
     float wide=.96*pow(1.04-.4*mu,-1.5);
     float silver=.3916*pow(1.6084-1.56*mu,-1.5);
     float backward=.84*pow(1.16+.8*mu,-1.5);
-    float phase=.07957747*(.72*wide+.19*silver+.09*backward);
+    // Redistribute the single-scattering lobe without adding flux.
+    float peak=.19*quality.silver_lining;
+    float phase=.07957747*((.91-peak)*wide+peak*silver+.09*backward);
     vec3 upper=airLight(4)*quality.sky_light;
     // Map the g=.2 HG lobe from its back and forward extrema onto
     // the calibrated secondary scattering gain.
@@ -132,7 +134,7 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
     // the profile. Deep, sunward paths attenuate as slowly as exp(-.05 t).
     float decay=mix(.25,.05,light.alignment*inward);
     float multi=profile*exp(-decay*tau);
-    float gain=1.25*light.multiple*mix(.74,1.,light.alignment);
+    float gain=quality.cloud_scattering*1.25*light.multiple*mix(.74,1.,light.alignment);
     power+=beam*(gain*multi);
     if (cloudProbe==4) return power;
 
@@ -145,10 +147,10 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
     float deck=deckFraction();
     float path=column.y;
     float diffuse=(1.-exp(-.22*path))/(1.+.1125*path);
-    power+=light.beamHigh*(deck*max(0.,cloudLight().y)*.19*diffuse);
+    power+=light.beamHigh*(quality.cloud_scattering*deck*max(0.,cloudLight().y)*.19*diffuse);
     power+=light.sky*(sqrt(max(0.,1.-profile))*sky);
     if (cloudProbe==5) return power;
-    return power+light.ground*(1.-.63*profile);
+    return power+quality.cloud_bounce*light.ground*(1.-.63*profile);
 }
 
 // Returns premultiplied in-scatter and opacity. Distance is an extinction

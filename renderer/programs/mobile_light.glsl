@@ -37,7 +37,7 @@ vec3 movingVisibility(vec3 p,vec3 delta,vec3 d,float radius) {
 // surfaces integrate the source footprint and its specular lobe directly.
 vec3 movingLight(vec3 p,vec3 n,bool probe,Highlight h,inout vec3 specular,inout vec3 first) {
     vec3 sum=vec3(0.);
-    if (!hasMovingLights) return sum;
+    if (!hasMovingLights || quality.held_light==0.) return sum;
     uvec2 span=movingRange(p);
     for (uint i=span.x;i<span.y;i++) {
         uint at=movingData.words[i];
@@ -53,7 +53,7 @@ vec3 movingLight(vec3 p,vec3 n,bool probe,Highlight h,inout vec3 specular,inout 
         vec4 power=movingRecord(at+4);
         vec3 trans=probe ? movingTransmittance(p,delta,false) : movingVisibility(p,delta,d,power.w);
         if (any(greaterThan(trans,vec3(0.)))) trans*=actorLight(p,delta,d,power.w,true);
-        vec3 source=power.rgb*intensity*trans;
+        vec3 source=quality.held_light*power.rgb*intensity*trans;
         sum+=source*factor;
         if (probe) first+=d*(luminance(source)*factor);
         if (h.alpha2>0.) specular+=source*max(0.,dot(h.normal,d))*ggx(h,d,power.w*power.w/(r2+power.w*power.w));

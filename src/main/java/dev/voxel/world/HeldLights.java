@@ -34,7 +34,7 @@ public final class HeldLights {
     private SubmitNodeCollector probe, prepared;
     private FirstPersonHandsAndItemsRenderState hands;
     private Vec3 main, off;
-    private final ByteBuffer view = ByteBuffer.allocateDirect(2 * 32).order(ByteOrder.nativeOrder());
+    private final ByteBuffer view = ByteBuffer.allocateDirect(2 * 32 + 16).order(ByteOrder.nativeOrder());
 
     public void begin(ClientLevel level) {
         poses.clear();
@@ -80,12 +80,13 @@ public final class HeldLights {
         if (item == hands.offHandRenderState) off = center(item, pose);
     }
 
-    public ByteBuffer viewLighting() {
+    public ByteBuffer viewLighting(float handLight) {
         if (!view.hasRemaining()) {
             view.clear();
             while (view.hasRemaining()) view.putLong(0);
             view.flip();
         }
+        view.limit(view.capacity()).putFloat(2*32,handLight);
         return view;
     }
 

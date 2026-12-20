@@ -45,7 +45,7 @@ uint screenCrossing(ScreenLine line,vec3 pos,vec3 d,bool transmission) {
     vec2 inv = (advance*2.-1.)/max(abs(delta.xy),vec2(1e-6));
     float t = .65;
     int lod = 5;
-    for (int i=0;i<(transmission ? 45 : 72);i++) {
+    for (int i=0;i<(int(transmission ? quality.refraction_steps : quality.reflection_steps));i++) {
         vec3 cur = start+t*delta;
         if (t>=lengthPx || any(lessThan(cur.xy,vec2(0.))) || any(greaterThanEqual(cur.xy,vec2(screen)))) break;
         ivec2 tile = ivec2(cur.xy)>>lod;

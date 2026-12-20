@@ -3,8 +3,8 @@ layout(binding=32,rgba16f) uniform writeonly image2D skyViewOut;
 
 // The flux scale is shared with Lambertian scene lighting. Moonlight and
 // airglow are exposed for playability under the game's bounded night exposure.
-const vec3 FLUX_S = vec3(4.74,4.91,5.12);
-const vec3 FLUX_M = vec3(.17,.285,.43);
+#define FLUX_S (vec3(4.74,4.91,5.12)*vec3(quality.sun_red,quality.sun_green,quality.sun_blue))
+#define FLUX_M (vec3(.17,.285,.43)*quality.moon_light)
 const vec3 AIRGLOW = vec3(.0035,.007,.014);
 
 vec3 skyIntegral(float h, float mu, float azimuth, float sy, float rain) {
@@ -50,7 +50,7 @@ vec3 skyIntegral(float h, float mu, float azimuth, float sy, float rain) {
         sum += tr*land*ALBEDO;
     }
     sum = mix(sum,vec3(luminance(sum)),.68*rain)*(1.-.46*rain);
-    return sum + AIRGLOW*(1.-smoothstep(-.15,.01,sy))*(1.-.6*rain);
+    return sum + AIRGLOW*quality.airglow*(1.-smoothstep(-.15,.01,sy))*(1.-.6*rain);
 }
 
 // Solar attenuation averaged over the finite vertical extent of the square
@@ -80,7 +80,7 @@ shared vec3 beams[4];
 // A flash is a short-lived diffuse sky source. Both cloud paths and
 // surface irradiance consume this LUT. Local sky visibility still applies.
 vec3 stormLight() {
-    return lightningFlash*vec3(.30,.37,.52);
+    return quality.lightning*lightningFlash*vec3(.30,.37,.52);
 }
 
 void prepareLight(float h, float sy, float rain) {

@@ -114,7 +114,7 @@ vec3 iceMix(vec3 w, bool upper) {
 }
 
 float iceColumn(vec3 morphology, vec3 family, vec2 response) {
-    return response.y * pow(clamp(dot(morphology, family), 0., 1.), response.x);
+    return quality.ice_density * response.y * pow(clamp(dot(morphology, family), 0., 1.), response.x);
 }
 
 // For q above, the surviving mass above horizontal level h equals
@@ -165,7 +165,7 @@ IceBank iceSection(vec3 d, float k, vec2 span, bool upper, vec2 salt, IceLight s
     float kind = .34 + 1.26 * (front.g - .31) + .53 * (region.g - .31);
     float u = mix(clamp(kind, 0., 1.), .5, .42 * wet);
     float cover = clamp(.648 + .42 * (region.r - .651) + .80 * (front.r - .651)
-                        + .106 * wet + .21 * (quality.cover - 1.), 0., .94);
+                        + .106 * wet + .21 * (cloudCover() - 1.), 0., .94);
     vec3 w = max(vec3(1. - 2. * u, 1. - abs(2. * u - 1.), 2. * u - 1.), vec3(0.));
     vec2 response = vec2(1.9 - 1.8 * cover, .727 * min(1., 2. * cover * cover * cover));
     vec3 family = iceMix(w, upper);
@@ -188,7 +188,7 @@ IceBank iceSection(vec3 d, float k, vec2 span, bool upper, vec2 salt, IceLight s
             contrast += .48 * (1. - smoothstep(4., 12., footprint)) * (fine - .5);
         }
     }
-    tau *= 1. + clamp(contrast * (1. - .46 * family.b), -.78, .78);
+    tau *= 1. + clamp(contrast * quality.ice_detail * (1. - .46 * family.b), -.78, .78);
 
     float transmittance = exp(-tau);
     float alpha = 1. - transmittance;
@@ -212,7 +212,7 @@ IceBank iceSection(vec3 d, float k, vec2 span, bool upper, vec2 salt, IceLight s
     // Isotropized fraction of light lost from the solar beam. The lower
     // hemisphere contributes reflected daylight from land and water clouds.
     float multiple = .082 * (1. - exp(-.94 * shadow - .64 * column)) / (1. + .34 * shadow);
-    float bounce = sun.below * (.18 + .10 * cover) * exp(-.33 * column * h);
+    float bounce = quality.cloud_bounce * sun.below * (.18 + .10 * cover) * exp(-.33 * column * h);
     vec3 energy = flux * (sun.phase * direct + multiple + bounce);
     energy += sun.sky * (.86 - .20 * column * (1. - h));
     return IceBank(energy * alpha, alpha, first);
@@ -249,7 +249,7 @@ IceBank icePopulation(vec4 bounds, vec3 d, float k, bool upper, vec2 salt, IceLi
 
 vec4 iceVeil(vec3 d, float reach, out float distance) {
     distance = 0.;
-    if (quality.clouds==0. || reach <= 0.) return vec4(0.);
+    if (quality.clouds==0. || quality.ice_density==0. || reach <= 0.) return vec4(0.);
     if (reach == CLOUD_SKY) reach = ICE_HORIZON;
     float k = max(1.e-12, .5 * dot(d.xz, d.xz) / ICE_RADIUS);
     vec4 fall = iceBounds(ICE_FALL, d.y, k, reach);

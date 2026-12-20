@@ -2,7 +2,7 @@
 // and a clamped, quadratically stretched stack in altitude. The two spare
 // half cells keep trilinear filtering away from the other cascades.
 const float CLOUD_RANGE = 24000.;
-const float CLOUD_EXTINCTION = .178;
+#define CLOUD_EXTINCTION (.178*cloudDensity())
 // Reserve the first 48 m for high frequency self-shadowing. The
 // optical grid stores the remaining sun integral at the shading point.
 const float CLOUD_NEAR_SUN = 48.;
@@ -61,7 +61,7 @@ ivec2 cloudBlock(ivec2 cell,int level) {
 // progressively with layered condensate. Keep this envelope independent
 // of the four convective families and use it in every distance band.
 float deckFraction() {
-    return max(smoothstep(.04,.86,weather),smoothstep(1.07,1.83,quality.cover));
+    return max(smoothstep(.04,.86,weather),smoothstep(1.07,1.83,cloudCover()));
 }
 
 float layerWater(float front,float span) {

@@ -26,10 +26,11 @@ vec3 waveNormal(vec3 pos,vec3 ray,float dist,float open,vec3 geometry,out float 
     vec4 a = filteredBand(swellTex,x,axis,footprint,64.,9.,longBand);
     vec4 b = filteredBand(chopTex,x,axis,footprint,16.,2.2,shortBand);
     float wind = waveStrength(x)*mix(.22,1.,open);
-    vec4 wave = (a+b)*wind;
+    vec4 wave = (quality.swell*a+quality.chop*b)*wind;
     vec2 slope = wave.zw;
     if (geometry.y>.92) slope += rainPatch(eye+pos,footprint.x,false)[2].xz;
     vec3 n = normalize(geometry-vec3(slope.x,0.,slope.y));
-    sigma = .004+wind*.031*sqrt(max(0.,2.-longBand*longBand-shortBand*shortBand));
+    sigma = .004+wind*.031*sqrt(max(0.,quality.swell*quality.swell*(1.-longBand*longBand)
+            +quality.chop*quality.chop*(1.-shortBand*shortBand)));
     return n;
 }

@@ -130,7 +130,7 @@ public final class VoxelRenderer implements WorldRenderer {
     /** Capture clients can vary declared values without writing user configuration. */
     public void preview(java.util.Map<String,Integer> changes) {
         if (controls.options.keySet().containsAll(changes.keySet()))
-            controls.preview(controls.saved.with(changes));
+            controls.preview(controls.saved.with(changes),true);
     }
 
     public boolean horizonReady() {
@@ -221,7 +221,7 @@ public final class VoxelRenderer implements WorldRenderer {
     }
 
     @Override public void skipWorld() {
-        scene.begin(null,Vec3.ZERO,false,0,null);
+        scene.begin(null,Vec3.ZERO,false,0,null,0,1,false);
         history=false;
     }
 
@@ -245,7 +245,9 @@ public final class VoxelRenderer implements WorldRenderer {
         }
         sampleFrame(renderer,output);
         float direction=plan.frame.sun(plan.vars,sunAngle);
-        scene.begin(level,camera.pos,level.dimension()!=Level.NETHER,direction,spec);
+        scene.begin(level,camera.pos,level.dimension()!=Level.NETHER,direction,spec,
+                (float)(plan.vars.get("relief_depth")*.01),(float)(plan.vars.get("normal_strength")*.01),
+                plan.vars.get("relief_shadow")!=0);
         dynamic.beginFrame(renderer);
     }
 
@@ -284,7 +286,7 @@ public final class VoxelRenderer implements WorldRenderer {
                 particles,state.weatherRenderState.radius);
         boolean flash=skybox==Skybox.OVERWORLD && ((dev.voxel.mixin.ClientLevelAccess)level).voxel$skyFlashTime()>0;
         float thunder=skybox==Skybox.OVERWORLD ? level.getThunderLevel(state.worldPartialTicks) : 0;
-        frameState.weather(rain,thunder,flash,delta);
+        frameState.weather(plan.vars,rain,thunder,flash,delta);
         frameState.view(eye.x,eye.y,eye.z,seconds,Math.IEEEremainder(prevSun-sunAngle,2*Math.PI),eye.distanceTo(prevEye),
                 camera.fogType!=previousMedium,camera.fogType==FogType.WATER,output.temporal()!=PresentationFrame.Temporal.OFF,debugView);
         frameState.dimensions(plan.vars,output.renderSize().width(),output.renderSize().height(),
@@ -364,7 +366,7 @@ public final class VoxelRenderer implements WorldRenderer {
                 seconds,elapsed,rain,world!=null && world.edited());
         uniforms.shadowView(spec.capture.shadow,ActorPass.INSTANCE.sun.projection());
         var hands=ActorPass.INSTANCE.hands;
-        hands.prepare(mobile==null?null:held.viewLighting());
+        hands.prepare(mobile==null?null:held.viewLighting((float)(vars.get("hand_light")*.01)));
         try {
             if (translucent!=null) translucent.run();
             dynamic.renderHands(output.displaySize().width(),output.displaySize().height());

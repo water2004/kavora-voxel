@@ -120,7 +120,7 @@ vec3 waterSurface(vec2 uv,vec4 backdrop,vec3 pos,vec3 ray,float dist,float open,
         if (geometry.y>.92) from.y = max(from.y+.015,floor(from.y)+1.008);
         else from += .045*geometry;
         vec3 label;
-        vec3 fallback = offscreen(from,d,open,sigma,65,tAir,label);
+        vec3 fallback = offscreen(from,d,open,sigma,int(quality.water_reflection_range),tAir,label);
         // A locally planar mirror moves as if the image were at the sum
         // of the two path lengths. Sky endpoints have no camera parallax.
         airRatio = mix(tAir>=0. ? dist/(dist+tAir) : 0.,airRatio,ssr.w);
@@ -196,9 +196,10 @@ vec3 waterSurface(vec2 uv,vec4 backdrop,vec3 pos,vec3 ray,float dist,float open,
         // the original opaque receiver behind this water pixel when possible.
         vec3 from = eye+start;
         if (local>0. || (straight==0. && farPath<=0.)) {
-            Hit h = trace(from,dir,20,false);
+            float reach = quality.refraction_range;
+            Hit h = trace(from,dir,int(reach),false);
             if (worldLoaded(h.data) && h.t>0.) {
-                support = min(local,coverage(from+dir*h.t))*(1.-smoothstep(15.,20.,h.t));
+                support = min(local,coverage(from+dir*h.t))*(1.-smoothstep(.75*reach,reach,h.t));
                 if (straight==0. && farPath<=0.) support = 1.;
                 if (support>0.) {
                     vec4 camera = registeredBed(start+dir*h.t);
@@ -247,7 +248,7 @@ vec3 waterSurface(vec2 uv,vec4 backdrop,vec3 pos,vec3 ray,float dist,float open,
         Highlight h=Highlight(n,-ray,vec3(.0204),width*width);
         movingLight(q+.012*face,face,false,h,glint,unused);
     }
-    return airSide+bed+local*quality.lamps*glint;
+    return airSide+bed+local*lampScale()*glint;
 }
 
 // For a flat source up to one near-plane span from the eye, the
@@ -394,7 +395,7 @@ void main() {
             float alpha = id!=0 ? max(base.a,.02) : .6;
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
             ivec3 lamp = ivec3(floor(q+n*.07));
-            vec3 scatter = diffuseSky()*.8+quality.lamps*lampEstimate(lamp);
+            vec3 scatter = diffuseSky()*.8+lampScale()*lampEstimate(lamp);
             hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4*lab.ao;
             if (hasSpec(lab)) {
                 DryMaterial m=labFinish(lab,tint*tint,dryMaterial(id,tint*tint));

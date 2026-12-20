@@ -29,7 +29,7 @@
   "kv.deferred": "Takes effect on Apply",
   "kv.search": "Search",
   "kv.search.tip": "Search all settings (Ctrl+F)",
-  "kv.search.hint": "Name or option key",
+  "kv.search.hint": "Category, option or key",
   "kv.modified": "Modified only",
   "kv.all": "All options",
   "kv.modified.tip": "Toggle between all options and values changed from their defaults.",

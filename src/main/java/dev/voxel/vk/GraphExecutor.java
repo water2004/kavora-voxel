@@ -62,6 +62,7 @@ public final class GraphExecutor implements AutoCloseable {
         this.dynamic=dynamic;
         this.geometry=geometry;
         this.plan=plan;
+        plan.frame.invalidateStorage();
         spec=plan.spec;
         capabilities=preparation.profile;
         device=capabilities.backend;

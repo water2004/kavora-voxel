@@ -79,7 +79,7 @@ vec3 distantLights(vec3 p,vec3 n) {
         }
     }
     float peak=max(sum.r,max(sum.g,sum.b));
-    return quality.lamps*.68*sum/(1.+.37*peak);
+    return lampScale()*.68*sum/(1.+.37*peak);
 }
 
 // Integrate the nearby rim of the visible hemisphere. Use the column
@@ -199,7 +199,7 @@ vec3 terrainDiffuse(TerrainHit hit, vec3 p, vec3 ray) {
     bool leaves = type==4;
     bool water = columnWater(hit);
     float cosine = max(dot(n,L),0.);
-    if (leaves) cosine = .23+.63*abs(dot(n,L));
+    if (leaves) cosine = leafLight(dot(n,L));
     vec3 light = directLight();
     float visibility = mix(1.,ridgeLight(p+.026*n,L,0.),quality.shadows);
     if (L.y>.04 && visibility>0.) visibility *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);

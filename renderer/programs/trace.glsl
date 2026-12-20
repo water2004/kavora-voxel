@@ -110,13 +110,14 @@ Hit traceTo(vec3 origin,vec3 d,float limit,bool visibility,ivec3 target,out ivec
         uint k = worldKind(v);
         if (k == 0u) break;
         float t = min(tMax.x,min(tMax.y,tMax.z));
-        if (!visibility && worldHasSheets(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
+        if (!visibility && quality.trace_plants>0. && worldHasSheets(v) && sheetHit(v,p,origin,d,min(float(limit),t),h)) {
             hitCell = p;
             return h;
         }
         bool stop = k == 2u;
         if (k == 4u) {
-            float alpha = surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a;
+            float alpha = visibility || quality.trace_leaf_alpha>0.
+                ? surfaceTexel(v,origin+d*h.t-vec3(p),h.normal,0.).a : 1.;
             stop = !visibility && alpha>.48;
             h.trans *= mix(vec3(1.),vec3(.48,.80,.30)*worldAttribute(v,KV_ATTR_TRANSMISSION),visibility ? alpha : 0.);
         }

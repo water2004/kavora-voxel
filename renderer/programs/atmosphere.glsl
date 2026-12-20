@@ -65,15 +65,15 @@ vec3 skyAir(vec3 d, vec3 sun, float rain) {
 // Radiance reference for the sky and the angular footprint integral on
 // glossy interfaces. Bound the disc for a finite presentation range.
 vec3 solarDisc(vec3 sun,float rain) {
-    return (56./AIR_PI)*airLight(0)*(1.-rain);
+    return quality.sun_glare*(56./AIR_PI)*airLight(0)*(1.-rain);
 }
 
 vec3 skyDiscs(vec3 d, vec3 sun, float rain) {
     float c = dot(d,sun);
-    if (abs(c)<.9985) return vec3(0.);
+    if (abs(c)<1.-.0015*max(quality.sun_size*quality.sun_size,1.)) return vec3(0.);
     vec3 tangent = normalize(cross(sun, abs(sun.z)<.98 ? vec3(0,0,1) : vec3(1,0,0)));
     vec2 uv = vec2(dot(tangent,d),dot(cross(sun,tangent),d));
-    float mask = 1.-smoothstep(.025,.028,max(abs(uv.x),abs(uv.y)));
+    float mask = 1.-smoothstep(.025,.028,max(abs(uv.x),abs(uv.y))/quality.sun_size);
     float lunar = 1.-smoothstep(.001,.0012,dot(uv,uv));
     vec3 disc = c>0. ? solarDisc(sun,rain)*mask : vec3(.99,.94,.82)*lunar*moonTint()*(1.-rain);
     float limit = tangentMu(airHeight());
@@ -109,7 +109,7 @@ vec3 pathDensity(float h, float mu, float ds) {
 vec3 airPerspective(vec3 sceneLinear, vec3 ray, float meters) {
     if (!terrestrial) return sceneLinear;
     float ds = max(0.,meters)*.001;
-    vec3 density = pathDensity(airHeight(),ray.y,ds);
+    vec3 density = pathDensity(airHeight(),ray.y,ds)*quality.aerial;
     vec3 tau = airExtinction(density,weather)*ds;
     vec3 tr = exp(-tau);
     float c = dot(ray,solar);

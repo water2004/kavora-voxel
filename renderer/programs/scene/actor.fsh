@@ -56,7 +56,7 @@ void main() {
 #endif
 #ifdef LAB_PBR
     vec2 coord=uv, du=dFdx(uv), dv=dFdy(uv);
-    LabSample lab=sampleLab(coord,du,dv,normalize(n),cameraRelative,dFdx(cameraRelative),dFdy(cameraRelative),vec3(0.),-1);
+    LabSample lab=sampleLab(coord,du,dv,normalize(n),cameraRelative,dFdx(cameraRelative),dFdy(cameraRelative),vec4(0.,0.,1.,1.),-1);
     vec4 texel=textureGrad(Sampler0,coord,du,dv);
 #else
     vec4 texel=texture(Sampler0,uv);

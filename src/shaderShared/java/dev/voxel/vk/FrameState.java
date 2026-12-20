@@ -23,7 +23,9 @@ public final class FrameState {
     public final float[] biomeTarget={1,0,0,0,0,0,0,0};
     private final float[] climate=new float[8];
     private boolean climateReady;
-    private double simulationStep;
+    private double simulationStep,cloudTime,lastCloudTime;
+    private boolean cloudClockReady;
+    private double sunRadius;
     private final CloudClipmap clouds = new CloudClipmap();
     private double skyWeather,wetness,storm;
     private boolean initialized;
@@ -36,8 +38,10 @@ public final class FrameState {
     private float vision,darkness,blindness;
     private boolean captured,mobile;
 
+    void invalidateStorage() { clouds.invalidate(); }
+
     public void newWorld(long biomeSeed) {
-        initialized=climateReady=false;
+        initialized=climateReady=cloudClockReady=false;
         clouds.reset(biomeSeed);
     }
 
@@ -46,7 +50,7 @@ public final class FrameState {
         return value+(goal-value)*-expm1(-log(2)*delta/halfLife);
     }
 
-    public void weather(double rain,double thunder,boolean lightning,double delta) {
+    public void weather(Expressions v,double rain,double thunder,boolean lightning,double delta) {
         if (!initialized) {
             skyWeather=wetness=rain;
             storm=thunder;
@@ -54,7 +58,7 @@ public final class FrameState {
         } else {
             storm=follow(storm,thunder,delta,4.);
             skyWeather=follow(skyWeather,rain,delta,rain>skyWeather?3:6);
-            wetness=follow(wetness,rain,delta,rain>wetness?1.5:12);
+            wetness=follow(wetness,rain,delta,(rain>wetness?v.get("wetting_time"):v.get("drying_time"))*.1);
         }
         flash=lightning;
         simulationStep=delta;
@@ -66,10 +70,11 @@ public final class FrameState {
         double orbit=vars.get("end")!=0?-1.254:angle;
         sunX=-sin(orbit);
         sunY=cos(orbit);
-        double gap=sunY+SUN_RADIUS;
+        sunRadius=SUN_RADIUS*vars.get("sun_size")*.01;
+        double gap=sunY+sunRadius;
         lunar=gap<0;
         lightY=lunar?-sunY:max(sunY,gap*.5);
-        lightX=lunar?-sunX:sunY>=SUN_RADIUS?sunX:copySign(sqrt(1-lightY*lightY),sunX);
+        lightX=lunar?-sunX:sunY>=sunRadius?sunX:copySign(sqrt(1-lightY*lightY),sunX);
         double t=min(1,lunar?-gap/.022:gap/.010);
         fade=t*t*(3-2*t);
         double direction=atan2(lightX,lightY);
@@ -128,7 +133,7 @@ public final class FrameState {
         int settle=v.get("clouds")!=0 ? 14 : 4;
         nextSteady=still?min(steady+1,settle):0;
         boolean fast=advance<0 || advance>.05 || abs(turn)>.0003 || change>.002 ||
-                travel+9*advance>max(0,960-y)*.001;
+                travel+9*(cloudTime-lastCloudTime)>max(0,960-y)*.001;
         int stride;
         if (v.get("daylight")!=0)
             stride=v.get("full_sky")!=0 || !continuous || flashEdge ? 1 : nextSteady>=settle ? 0 : fast ? 1 : 4;
@@ -144,6 +149,9 @@ public final class FrameState {
     void write(Expressions v,ByteBuffer dst,boolean fresh,boolean matrix,boolean rayHistory) {
         boolean continuous=!fresh && travel<4 && abs(turn)<.04;
         boolean reuse=continuous && !mediumChanged && flash==wasFlashing;
+        // Integrate speed changes: changing the wind must not move the
+        // weather front by the age of the entire world times the new speed.
+        cloudTime=cloudClockReady ? lastCloudTime+advance*v.get("cloud_speed")*.01 : time;
         int stride=skyStride(v,continuous,matrix);
         boolean effects=v.get("particles")!=0;
         int radius=effects && captured && v.get("weatherColumns")>0?columnRadius:0;
@@ -156,13 +164,13 @@ public final class FrameState {
                 | (v.get("surfaceInstances")>0?8192:0) | (v.get("lab")!=0?16384:0) | (mobile?32768:0);
         double a=.8*x+.6*z, b=-.6*x+.8*z;
         dst.clear();
-        vec(dst,IEEEremainder(x-9.39692620786*time,1000),IEEEremainder(5*time,2000),
-                IEEEremainder(z-3.42020143326*time,1000),radius);
-        vec(dst,IEEEremainder((a-31*time)/16384.,1),IEEEremainder((b+2*time)/16384.,1),
-                IEEEremainder((a-18*time)/98304.,1),IEEEremainder((b-3*time)/98304.,1));
+        vec(dst,IEEEremainder(x-9.39692620786*cloudTime,1000),IEEEremainder(5*cloudTime,2000),
+                IEEEremainder(z-3.42020143326*cloudTime,1000),radius);
+        vec(dst,IEEEremainder((a-31*cloudTime)/16384.,1),IEEEremainder((b+2*cloudTime)/16384.,1),
+                IEEEremainder((a-18*cloudTime)/98304.,1),IEEEremainder((b-3*cloudTime)/98304.,1));
         vec(dst,flags,debug,floor(time/256)%1024,time%256);
         vec(dst,medium,vision,darkness,blindness);
-        vec(dst,sunX,sunY,SUN_RADIUS,skyWeather);
+        vec(dst,sunX,sunY,sunRadius,skyWeather);
         vec(dst,lightX,lightY,lunar?1:0,fade);
         vec(dst,wetness,continuous?1:0,reuse?1:0,reuse && advance>0 && advance<.125?advance:0);
         vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,temporal?1:0);
@@ -174,8 +182,8 @@ public final class FrameState {
             dst.putFloat(climate[i]);
         }
         climateReady=true;
-        clouds.write(v,dst,fresh,x-9.39692620786*time,z-3.42020143326*time,
-                time,advance,storm,max(abs(skyWeather-lastSky),abs(storm-lastStorm)));
+        clouds.write(v,dst,fresh,x-9.39692620786*cloudTime,z-3.42020143326*cloudTime,
+                cloudTime,cloudClockReady?cloudTime-lastCloudTime:0,storm,max(abs(skyWeather-lastSky),abs(storm-lastStorm)));
         for (var option:options)
             dst.putFloat((float)option.unit().value(v.get(option.key())));
         while ((dst.position()&15)!=0) dst.putFloat(0);
@@ -189,6 +197,8 @@ public final class FrameState {
     void commit() {
         clouds.commit();
         lastTime=time;
+        lastCloudTime=cloudTime;
+        cloudClockReady=true;
         lastSky=skyWeather;
         lastStorm=storm;
         wasFlashing=flash;

@@ -69,7 +69,7 @@ MediumLight mediumLight(vec3 p,vec3 ray,float g,bool water) {
         }
         if (fine<1.) {
             // Integrate the incoming field with the phase function, not the surface cosine.
-            m.indirect+=w*(1.-fine)*quality.lamps*outerIrradiance(cell,3.*g*ray);
+            m.indirect+=w*(1.-fine)*lampScale()*outerIrradiance(cell,3.*g*ray);
             m.lamps+=(w*(1.-fine))*probeLamp(lampAt(cell),ray,g);
             background+=w*(1.-fine)*(inEnd ? 1. : open);
         }
@@ -95,7 +95,7 @@ float extinctionAt(vec3 world,vec4 climate,float open) {
     float exposure = mix(.14,1.,smoothstep(.0,.46,open));
     float morning = solar.x>0. ? 1.-smoothstep(.27,.85,solar.y) : (.37-.37*smoothstep(.19,.55,solar.y));
     morning *= smoothstep(-.19,.04,solar.y);
-    float wet = max(morning,.82*weather);
+    float wet = max(quality.morning_mist*morning,.82*weather*quality.rain_fog);
     float mist = 0.;
     if (wet>.01) {
         vec2 p = world.xz-vec2(.3125,.125)*secondsNow;
@@ -104,7 +104,7 @@ float extinctionAt(vec3 world,vec4 climate,float open) {
         float mask = smoothstep(.12,.86,mix(fogbank,curl,.27));
         float height = exp(-abs(h)/(h>0. ? 18. : 8.));
         float woodland = smoothstep(.46,.68,humidity)*smoothstep(2.,11.,h);
-        mist = .021*wet*humidity*height*(.16+.89*mask)*(1.+2.05*woodland);
+        mist = .021*wet*humidity*height*(.16+.89*mask)*(1.+2.05*quality.woodland_mist*woodland);
         // A shallow temperature inversion gathers above water level and
         // dissolves into smaller filaments of mist among the tree trunks.
         if (h<52. && h> -7.) {
@@ -115,10 +115,10 @@ float extinctionAt(vec3 world,vec4 climate,float open) {
             float bank = exp(-.50*layer*layer)*(.085+strand);
             float wisps = (strand*strand+.068)*exp(-.045*abs(h-12.));
             wisps *= smoothstep(-7.,3.,h)*(1.-smoothstep(36.,52.,h));
-            mist += wet*humidity*(.040*bank+.056*wisps*(.14+woodland));
+            mist += wet*humidity*(.040*bank+.056*wisps*(.14+quality.woodland_mist*woodland));
         }
     }
-    float profile = exp(-max(0.,h)/132.);
+    float profile = exp(-max(0.,h)/quality.haze_height);
     return hazeDensity(climate,exposure*weather)*profile+exposure*mist;
 }
 
@@ -135,7 +135,7 @@ float convergence(vec2 entry) {
 float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
     if (path<=0.) return 1.;
     vec2 at = worldPosition.xz + ((p-eye)+path*below).xz;
-    vec2 slope = textureLod(swellTex,at/64.,0.).zw;
+    vec2 slope = textureLod(swellTex,at/64.,0.).zw*quality.swell;
     // Integer periods in the 65536 m and 65536 s rebasing windows.
     const float cycles = 2427./65536.;
     vec2 entry = (at-1.65*slope)*cycles-vec2(388.,158.)*(secondsNow/65536.);
@@ -148,7 +148,7 @@ float beamGain(vec3 p,vec3 light,vec3 below,float path,vec2 footprint) {
 }
 
 // Water occupies the first camera segment. The pixel shader supplies
-// its exact endpoint, so it does not need an 8x8 depth approximation.
+// its exact endpoint, so it does not need a low-resolution depth approximation.
 // Evaluate the directional source before integrating the three channels.
 vec3 submergedSource(vec3 p,vec3 ray,uvec2 v,float width) {
     if (worldKind(v)==2u) return vec3(0.);
@@ -162,7 +162,7 @@ vec3 submergedSource(vec3 p,vec3 ray,uvec2 v,float width) {
     float gain = beamGain(p,light,below,path,width*(ray.xz-ray.y*below.xz/below.y));
     vec3 sun = directLight()*trans*lobe*gain*vec3(1.24,1.65,1.47);
     MediumLight lightField=mediumLight(p,ray,g,true);
-    return quality.beams*sun+lightField.indirect+quality.lamps*lightField.lamps;
+    return quality.beams*sun+lightField.indirect+lampScale()*lightField.lamps;
 }
 
 // A slow sheet of luminescent dust drifts between the islands. Both
@@ -218,15 +218,15 @@ void main() {
     float path=(b-a)*field.fill;
     if (inNether) {
         vec4 medium = cinderAir(p,world);
-        vec3 local=.052*field.indirect+.13*quality.lamps*field.lamps;
+        vec3 local=.052*quality.fog_indirect*field.indirect+.13*quality.fog_lamps*lampScale()*field.lamps;
         if (field.probes<1.) local=mix(max(local,.052*thermalScatter(p,ray,.18)),local,field.probes);
-        imageStore(fogAtlas,index,vec4(medium.rgb+local,medium.w*path));
+        imageStore(fogAtlas,index,vec4(medium.rgb+local,quality.nether_fog*medium.w*path));
         return;
     }
     float open=field.open, nearby=field.nearby;
     vec4 dust = inEnd ? endDust(world,ray,b-a) : vec4(0.);
     vec4 climate=mix(localClimate(p),viewerClimate(),smoothstep(68.,124.,b));
-    float extinction = quality.fog*(inEnd ? dust.a : extinctionAt(world,climate,open));
+    float extinction = quality.fog*(inEnd ? quality.end_fog*dust.a : extinctionAt(world,climate,open));
     vec3 lightDir = mainLight();
     float mu = dot(ray,lightDir);
     vec3 trans = vec3(open);
@@ -253,6 +253,6 @@ void main() {
     lobe = mix(lobe,mix(hg(mu,.51),hg(mu,.75),.35),lowSun);
     float beamPath = exp(-max(0.,extinction-.001)*mix(12.,5.2,lowSun)/max(.075,lightDir.y));
     vec3 radiance = (quality.shafts*lobe*beamPath)*beam*trans*(inEnd ? vec3(.47,.45,.84) : mix(vec3(1.),vec3(1.35,1.14,.84),lowSun));
-    radiance = (radiance+field.indirect)*hazeTint(climate)+quality.lamps*field.lamps;
+    radiance = (radiance+quality.fog_indirect*field.indirect)*hazeTint(climate)+quality.fog_lamps*lampScale()*field.lamps;
     imageStore(fogAtlas,index,vec4(.91*radiance+dust.rgb,extinction*path));
 }

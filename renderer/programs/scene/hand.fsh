@@ -2,7 +2,7 @@
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler2;
 struct Lamp { vec4 centerLevel; vec4 colorRadius; };
-layout(std140) uniform HeldLights { Lamp lamps[2]; };
+layout(std140) uniform HeldLights { Lamp lamps[2]; float handLight; };
 
 layout(location=0) in vec3 cameraRelative;
 layout(location=1) in vec4 tint;
@@ -44,7 +44,7 @@ void main() {
         float wrap = max(0.,.25+.75*dot(n,delta)*inversesqrt(r2+.01));
         float strength = lamp.w*lamp.w*sqrt(lamp.w)*(.035+.965*smoothstep(7./15.,10./15.,lamp.w));
         vec3 flux = strength*power.rgb;
-        irradiance += flux*(.24+.91*wrap)/(.25+r2);
+        irradiance += handLight*flux*(.24+.91*wrap)/(.25+r2);
         // Vanilla hand sprites have no emission mask. Preserve dark handles
         // and let the brightest texels near the source carry the core.
         float extent = .22+power.w;

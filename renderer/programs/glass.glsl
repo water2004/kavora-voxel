@@ -50,7 +50,7 @@ Pane panePath(vec3 pos,vec3 ray,vec3 n,int id,vec4 base,float reach,Lab lab) {
     vec3 spec = ssr.rgb;
     if (ssr.w<.999) {
         vec3 source;
-        vec3 reflected = offscreen(front,dir,open,.005,48,distanceToHit,source);
+        vec3 reflected = offscreen(front,dir,open,.005,int(quality.reflection_range),distanceToHit,source);
         spec = mix(reflected,spec,ssr.w);
     }
     if (hasSpec(lab)) {

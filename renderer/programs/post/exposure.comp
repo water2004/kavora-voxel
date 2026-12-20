@@ -30,15 +30,16 @@ void main() {
     float d = (s+.018)/(s<-.018 ? .063 : .119);
     float prior = log2(mix(.87,1.45,night)+3.75*exp(-d*d));
     float key = mix(-3.49,-4.6,night);
-    float aim = clamp(mix(prior,key-average,.57),-.75,3.15);
-    if (inNether) aim = clamp(mix(.96,-4.40-average,.40),-.65,3.48);
-    if (inEnd) aim = clamp(mix(1.05,-4.85-average,.20),.7,1.96);
+    float aim = clamp(mix(prior,key-average,.57*quality.meter_weight),-.75,3.15);
+    aim += mix(quality.day_ev,quality.night_ev,night);
+    if (inNether) aim = clamp(mix(.96,-4.40-average,.40*quality.meter_weight),-.65,3.48)+quality.nether_ev;
+    if (inEnd) aim = clamp(mix(1.05,-4.85-average,.20*quality.meter_weight),.7,1.96)+quality.end_ev;
     // Keep adapting through local scene edits. Only discontinuous cameras
     // and render target changes invalidate the previous meter reading.
     float ev = aim;
     if (float(viewContinuous)>0.) {
         float old = imageLoad(meter,ivec2(0)).x;
-        float rate = aim>old ? 2.12 : 4.35;
+        float rate = aim>old ? 2.12*quality.adapt_dark : 4.35*quality.adapt_bright;
         // A short flash should not dim the frames immediately after it.
         ev = lightningFlash>0. ? old : mix(aim,old,exp(-wallDelta*rate));
     }

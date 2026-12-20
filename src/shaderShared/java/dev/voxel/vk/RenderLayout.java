@@ -47,12 +47,12 @@ public final class RenderLayout {
         }
     }
     public record Preset(String name, Map<String,Integer> values) {}
-    public record MenuItem(String option,String page,boolean presets) {}
-    public record MenuPage(int columns,List<MenuItem> items) {}
+    /** A row group contains either links to subpages or local controls. */
+    public record MenuGroup(String title,List<String> pages,List<String> options) {}
     public static final class Controls {
         public Option[] options = {};
         public Preset[] presets = {};
-        public Map<String,MenuPage> pages = Map.of();
+        public Map<String,List<MenuGroup>> pages = Map.of();
 
         private void validate() throws IOException {
             var byKey = new LinkedHashMap<String,Option>();
@@ -61,15 +61,12 @@ public final class RenderLayout {
                 if (!option.key.matches("[a-z][a-z0-9_]*") || !option.accepts(option.initial) || byKey.putIfAbsent(option.key,option)!=null)
                     throw new IOException("Invalid or duplicate option " + option.key);
             }
+            // A profile must replace exactly the same quality axes in either direction.
+            for (var preset : presets) if (!preset.values.keySet().equals(presets[0].values.keySet()))
+                throw new IOException("Inconsistent profile " + preset.name);
             for (var preset : presets) for (var e : preset.values.entrySet()) {
                 var option = byKey.get(e.getKey());
                 if (option==null || !option.accepts(e.getValue())) throw new IOException("Invalid preset " + preset.name);
-            }
-            if (pages.isEmpty()) {
-                var items = new ArrayList<MenuItem>();
-                if (presets.length>0) items.add(new MenuItem(null,null,true));
-                byKey.keySet().forEach(key -> items.add(new MenuItem(key,null,false)));
-                pages = Map.of("root",new MenuPage(2,items));
             }
             var seen = new HashSet<String>();
             var pending = new ArrayDeque<String>();
@@ -77,15 +74,17 @@ public final class RenderLayout {
             while (!pending.isEmpty()) {
                 String name = pending.remove();
                 var page = pages.get(name);
-                if (page==null || page.columns<1 || !seen.add(name))
-                    throw new IOException("Missing, invalid or repeated menu page " + name);
-                for (var item : page.items) {
-                    // An empty object reserves one cell.
-                    if ((item.option!=null && (!byKey.containsKey(item.option) || item.page!=null || item.presets))
-                            || (item.presets && (item.page!=null || presets.length==0)))
-                        throw new IOException("Invalid menu item in " + name);
-                    if (item.page!=null) pending.add(item.page);
-                    if (item.option!=null) visible.add(item.option);
+                if (page==null || page.isEmpty() || !seen.add(name))
+                    throw new IOException("Missing, empty or repeated menu page " + name);
+                for (var group : page) {
+                    if ((group.pages==null)==(group.options==null))
+                        throw new IOException("Expected links or options in " + name);
+                    var items = group.pages!=null ? group.pages : group.options;
+                    if (items.isEmpty()) throw new IOException("Empty menu group in " + name);
+                    if (group.pages!=null) pending.addAll(group.pages);
+                    else for (var key : group.options)
+                        if (!byKey.containsKey(key) || !visible.add(key))
+                            throw new IOException("Unknown or repeated option " + key + " in " + name);
                 }
             }
             if (seen.size()!=pages.size()) throw new IOException("Unreachable menu pages");

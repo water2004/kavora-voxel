@@ -9,5 +9,5 @@ layout(binding=41) uniform sampler2D glareTex;
 // same term is removed at the source before applying the display curve.
 vec3 bloomFlux(vec3 x) {
     float y = luminance(x);
-    return x*(y/(y+.155));
+    return x*(y/(y+.155*quality.bloom_threshold));
 }

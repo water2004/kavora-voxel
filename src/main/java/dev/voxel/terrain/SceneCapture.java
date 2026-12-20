@@ -37,7 +37,8 @@ public final class SceneCapture implements AutoCloseable {
     public void observe(VoxelWorld world) { this.world = world; }
     public boolean active() { return active; }
 
-    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, RenderLayout spec) {
+    public void begin(ClientLevel level, Vec3 eye, boolean keyLight, float sunAngle, RenderLayout spec,
+                      float reliefDepth,float normalStrength,boolean reliefShadow) {
         active = level != null;
         separateForward=spec!=null && spec.owns(HostSpec.Effect.FORWARD);
         opaqueColor=spec!=null && spec.reads(Input.opaqueColor);
@@ -45,7 +46,7 @@ public final class SceneCapture implements AutoCloseable {
         this.keyLight = keyLight;
         this.sunAngle = sunAngle;
         copied = false;
-        terrain.begin(keyLight,sunAngle);
+        terrain.begin(keyLight && reliefShadow,sunAngle,reliefDepth,normalStrength);
         if (SceneShaders.targets!=null) SceneShaders.targets.reset();
         held.begin(level);
         ActorPass.INSTANCE.begin();

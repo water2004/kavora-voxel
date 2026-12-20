@@ -6,7 +6,7 @@ vec3 film(vec3 color) {
     vec3 x = max(color,vec3(0.));
     float y = luminance(x);
     x = mix(x,vec3(y),mix(.063,.009,smoothstep(.085,.54,y)));
-    float power = mix(.708,.823,smoothstep(.002,.055,y));
+    float power = mix(.708,.823,smoothstep(.002,.055,y))/quality.gamma;
     return pow(x/(x+.22),vec3(power));
 }
 
@@ -61,16 +61,18 @@ void main() {
         return;
     }
     vec3 color = kvResolved(p).rgb;
-    vec2 glareUv = uv*vec2(screen)*.25/vec2(textureSize(glareTex,0));
-    vec3 spread = textureLod(glareTex,glareUv,0.).rgb;
-    color += quality.bloom*.054*(spread-bloomFlux(color));
+    if (quality.bloom>0.) {
+        vec2 glareUv = uv*vec2(screen)*.25/vec2(textureSize(glareTex,0));
+        vec3 spread = textureLod(glareTex,glareUv,0.).rgb;
+        color += quality.bloom*.054*(spread-bloomFlux(color));
+    }
     if (rainRadius>0 || (immersed && splashLevel>0)) {
         vec4 particle = unpackUnorm4x8(imageLoad(displayImage,src).r);
         color = mix(color,4.*particle.rgb*particle.rgb,particle.a);
     }
     float s = solar.y;
     float gain = exp2(quality.exposure+quality.auto_exposure*imageLoad(meter,ivec2(0)).x);
-    float warmth = float(terrestrial)*smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
+    float warmth = quality.twilight_grade*float(terrestrial)*smoothstep(-.086,.016,s)*(1.-smoothstep(.080,.30,s))*(1.-weather);
     // Grade the chromaticity of the exposed light. A cool sky reflected
     // in water should not acquire the orange cast of a solar reflection.
     vec3 x = color*gain*exp2(vec3(.4,0.,-.4)*quality.warmth);
@@ -86,7 +88,7 @@ void main() {
     float amber = smoothstep(.18,.77,(x.r-x.b)/max(.008,x.r+x.b));
     vec3 rainTint = mix(vec3(.744,1.048,1.31),vec3(1.04,.981,.914),amber);
     vec4 climate=viewerClimate();
-    overcast*=1.-.88*climate.y;
+    overcast*=quality.rain_grade*(1.-.88*climate.y);
     vec3 graded = x*wb*mix(vec3(1.),rainTint,overcast);
     // Shape shadow colour without changing the exposure meter. Protect
     // hot highlights and saturated lamp light from the surround.
@@ -99,19 +101,23 @@ void main() {
                 +b.w*vec3(-.12,.085,.18)+habitats[1].x*vec3(.05,-.035,-.095));
         }
         float amount=(1.-.85*amber)*(.28+.72/(1.+6.*Y))*(1.-smoothstep(.7,2.2,Y));
-        vec3 shift=1.+amount*lift;
+        vec3 shift=1.+quality.biome_grade*amount*lift;
         vec3 light=graded*shift;
         graded=light*((luminance(graded)+1e-5)/(luminance(light)+1e-5));
     }
     // Separate the blue of the shadow fill from warm low-angle sunlight.
     // Roll the bias off on exposed emissive highlights.
-    float sunset = terrestrial && !immersed ? 1.-smoothstep(.018,.31,abs(s)) : 0.;
+    float sunset = terrestrial && !immersed ? quality.twilight_grade*(1.-smoothstep(.018,.31,abs(s))) : 0.;
     vec3 cool = mix(vec3(.96,1.02,1.045),vec3(.974,1.003,1.242),sunset);
     vec3 high = mix(vec3(1.016,1.,.984),vec3(1.04,.956,1.03),sunset);
-    vec3 tone = mix(cool,high,smoothstep(.012,.225,luminance(graded)));
-    float strength = 1.-smoothstep(.9,2.8,luminance(graded));
+    float balance = smoothstep(.012,.225,luminance(graded));
+    vec3 tone = mix(cool,high,balance);
+    vec3 shadows = vec3(quality.shadow_red,quality.shadow_green,quality.shadow_blue);
+    vec3 highlights = vec3(quality.highlight_red,quality.highlight_green,quality.highlight_blue);
+    graded *= mix(shadows,highlights,balance);
+    float strength = quality.split_tone*(1.-smoothstep(.9,2.8,luminance(graded)));
     vec3 mapped = film(graded*mix(vec3(1.),tone,strength));
-    mapped += .085*mapped*(1.-mapped)*(2.*mapped-1.);
+    mapped += quality.film_curve*.085*mapped*(1.-mapped)*(2.*mapped-1.);
     mapped = (mapped-.5)*quality.contrast+.5;
     mapped = mix(vec3(luminance(mapped)),mapped,.994*quality.saturation);
     // These responses belong to this grade. The host only supplies game state.
@@ -125,6 +131,6 @@ void main() {
         mapped *= 1.-viewer.w*smoothstep(1.,5.,distanceToEye);
     }
     mapped *= 1.-quality.vignette*.21*dot(uv-.5,uv-.5);
-    mapped += (noise(vec2(p))-.5)/255.;
+    mapped += (noise(vec2(p))-.5)*(1.+quality.grain*9.)/255.;
     present(p,mapped);
 }

@@ -31,7 +31,8 @@ void main() {
     if (material.z!=0u) {
         vec3 n=normalize(cross(px,py));
         if (dot(n,relative)>0.) n=-n;
-        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py,vec3(shadowState.xy,0.),int(material.z));
+        vec4 relief=vec4(shadowState.xy*quality.relief_shadow,quality.relief_depth,quality.normal_strength);
+        LabSample lab=sampleLab(coord,dx/size,dy/size,n,relative,px,py,relief,int(material.z));
         meta |= lab.flags<<22;
         normalAo=packUnorm4x8(vec4(lab.normal*.5+.5,lab.ao));
         spec=packUnorm4x8(lab.spec);

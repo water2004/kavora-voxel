@@ -62,7 +62,7 @@
     {"binding": 36, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["ceil(w/4)", "ceil(h/4)"], "sampled": 37, "sampler": "linear"},
     {"binding": 38, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["(ceil(w/64))*8", "(ceil(h/64))*12"], "sampled": 39, "sampler": "linear"},
     {"binding": 40, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["ceil(w/4)", "ceil(h/4)"], "sampled": 41, "sampler": "linear"},
-    {"binding": 42, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["(ceil(w/8))*8", "(ceil(h/8))*6"], "sampled": 43, "sampler": "linear"},
+    {"binding": 42, "format": "rgba16f", "usage":["storage", "sampled"], "size": ["ceil(w/fog_pixel)*8", "ceil(h/fog_pixel)*6"], "sampled": 43, "sampler": "linear"},
     {"binding": 44, "format": "rgba16ui", "usage":["storage"], "size": ["sw", "sh"]},
     {"binding": 96, "format": "r32ui", "usage":["storage"], "size": ["px", "py*2"]},
     {"binding": 97, "format": "rgba32ui", "usage":["storage"], "size": ["px*8", "py*8"]},

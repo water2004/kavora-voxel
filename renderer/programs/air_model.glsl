@@ -7,9 +7,9 @@ layout(binding=31) uniform sampler2D airMultiple;
 const float AIR_PI = 3.14159265359;
 const float PLANET = 6371.0;
 const float TOP = 100.0;
-const vec3 MOLECULE = vec3(.005802, .013558, .033100);
-const vec3 OZONE = vec3(.000650, .001881, .000085);
-const float AEROSOL = .017;
+#define MOLECULE (vec3(.005802, .013558, .033100)*quality.rayleigh)
+#define OZONE (vec3(.000650, .001881, .000085)*quality.ozone)
+#define AEROSOL (.017*quality.aerosol)
 const float WET_EXTRA = .045;
 const float ALBEDO = .18;
 

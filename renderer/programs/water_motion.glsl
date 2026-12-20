@@ -40,7 +40,8 @@ vec2 opticalOffset(vec3 p, float code, out float confidence) {
     vec3 v = p/d;
     vec2 x = worldPosition.xz+p.xz;
     float footprint = length(inverseVP[1].xyz)*2.*d/float(screen.y)/max(.012,abs(v.y));
-    mat3 wave = (wavePatch(swellTex,x,64.,9.,footprint)+wavePatch(chopTex,x,16.,2.2,footprint))*waveStrength(x);
+    mat3 wave = (quality.swell*wavePatch(swellTex,x,64.,9.,footprint)
+               +quality.chop*wavePatch(chopTex,x,16.,2.2,footprint))*waveStrength(x);
     wave += rainPatch(eye+p,footprint,true);
     vec3 axis = vec3(0,1,0)-wave[2];
     float inv = inversesqrt(dot(axis,axis));

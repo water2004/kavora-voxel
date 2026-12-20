@@ -20,6 +20,7 @@ final class QualityControls {
     final Expressions values=new Expressions();
     final Path settings;
     ShaderSettings saved,current;
+    private boolean previewDeferred;
     private final Map<String,String> language=new HashMap<>();
     private String locale;
     private Map<String,String> english;
@@ -65,14 +66,10 @@ final class QualityControls {
         return Component.literal(language.getOrDefault(key,fallback));
     }
 
-    boolean matches(ShaderOption option,String section,String query) {
-        String key="kv.option."+option.key;
-        String haystack=option.label().getString()+" "+english.get(key)+" "+option.key.replace('_',' ')
-                +" "+text("kv.page."+section,section).getString()+" "+english.get("kv.page."+section);
-        String terms=haystack.toLowerCase(Locale.ROOT);
-        for (String word:query.strip().toLowerCase(Locale.ROOT).split("[\\s_]+"))
-            if (!terms.contains(word)) return false;
-        return true;
+    String searchNames(String key) {
+        String local=text(key,key).getString();
+        String fallback=english.getOrDefault(key,local);
+        return local.equals(fallback) ? local : local+" "+fallback;
     }
 
     int presetIndex(ShaderSettings draft) {
@@ -84,7 +81,10 @@ final class QualityControls {
         }
         return -1;
     }
-    void preview(ShaderSettings next) {
+    void preview(ShaderSettings next) { preview(next,false); }
+
+    void preview(ShaderSettings next,boolean includeDeferred) {
+        previewDeferred=includeDeferred;
         current=next;
         for (var o:options.values()) values.set(o.key,next.get(o));
     }
@@ -93,7 +93,7 @@ final class QualityControls {
     boolean bind(Expressions vars) {
         boolean invalidate=false;
         for(var o:options.values()) {
-            int next=(o.spec.deferred()?saved:current).get(o);
+            int next=(o.spec.deferred() && !previewDeferred?saved:current).get(o);
             if (next!=vars.get(o.key) && !o.spec.preserveHistory()) invalidate=true;
             vars.set(o.key,next);
         }

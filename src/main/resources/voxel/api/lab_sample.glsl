@@ -116,16 +116,16 @@ bool labTrace(vec4 rect, uvec2 code, vec2 grid, vec3 start, vec2 slope, float li
 }
 
 void labRelief(inout vec2 st, vec4 rect, uvec2 code, vec4 grid, vec2 u, vec2 v, vec3 t, vec3 b,
-               vec3 n, vec3 p, vec3 light, out vec3 side, out float shadow) {
+               vec3 n, vec3 p, vec3 light, float depth, out vec3 side, out float shadow) {
     side=vec3(0.);
     shadow=0.;
-    if (grid.w<=grid.z) return;
+    if (depth<=0. || grid.w<=grid.z) return;
     float footprint=max(length(u*grid.xy),length(v*grid.xy));
     float weight=1.-smoothstep(.5,1.5,footprint);
     if (weight<=0.) return;
     // LabPBR height spans a quarter of a texture repeat. Reduce displacement
     // before tracing when the columns become smaller than a screen pixel.
-    float scale=.25*weight;
+    float scale=.25*depth*weight;
     vec2 slope=scale*vec2(dot(t,p),dot(b,p))/max(abs(dot(p,n)),1e-7);
     vec3 hit;
     vec2 wall;
@@ -148,7 +148,8 @@ void labRelief(inout vec2 st, vec4 rect, uvec2 code, vec4 grid, vec2 u, vec2 v, 
 }
 #endif
 
-LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy, vec3 light, int id) {
+// relief.xy is the key light in its XY orbit, z is height scale, w is normal strength.
+LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, vec3 dy, vec4 relief, int id) {
     LabSample value = LabSample(n,1.,vec4(0.),0u);
     vec2 size=vec2(textureSize(LAB_ATLAS,0));
 #ifdef LAB_SINGLE
@@ -190,13 +191,13 @@ LabSample sampleLab(inout vec2 uv, vec2 du, vec2 dv, vec3 n, vec3 p, vec3 dx, ve
             vec4 grid=vec4(labEntry(i+3));
             grid.zw/=255.;
 #endif
-            labRelief(st,normalMap,codes.xy,grid,u,v,t,b,n,p,light,side,shadow);
+            labRelief(st,normalMap,codes.xy,grid,u,v,t,b,n,p,vec3(relief.xy,0.),relief.z,side,shadow);
             uv=labCoord(base,st,labLevel(LAB_ATLAS,u,v,base.zw))/size;
 #endif
             vec4 data=labNormal(normalMap,st,lod,codes.xy);
             vec2 xy=2.*data.rg-1.;
             float z=sqrt(max(0.,1.-dot(xy,xy)));
-            vec3 mapped=t*xy.x+b*xy.y+n*z;
+            vec3 mapped=(t*xy.x+b*xy.y)*relief.w+n*mix(1.,z,min(1.,relief.w));
             value.normal=normalize(mapped*(1.-length(side))+side);
             value.ao=data.b;
             value.flags=1u | (uint(round(shadow*63.))<<2);

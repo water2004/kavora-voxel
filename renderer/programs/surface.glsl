@@ -50,7 +50,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
     float depth = proximity<1. ? observedWaterDepth(r) : 0.;
     bool localWater = proximity>0. && worldKind(atPoint(r))==3u;
     float wet = mix(float(depth>0.),float(localWater),proximity);
-    float cosine = leaves ? .23+.63*abs(dot(n,air)) : max(0.,dot(n,air));
+    float cosine = leaves ? leafLight(dot(n,air)) : max(0.,dot(n,air));
     float transmission = labScatter(lab)*max(0.,-dot(h.normal,air));
     vec3 direct = vec3(0.);
     vec3 specular = vec3(0.);
@@ -105,7 +105,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         }
         float footprint = pixelSpan(length(p-eye));
         tr *= mix(1.,causticGain(r,air,bent,path),1.-smoothstep(.08,.35,footprint));
-        cosine = leaves ? .23+.63*abs(dot(n,bent)) : max(0.,dot(n,bent));
+        cosine = leaves ? leafLight(dot(n,bent)) : max(0.,dot(n,bent));
         direct += directLight()*tr*(wet*cosine);
     }
     ao = mix(1.,ao,quality.occlusion);
@@ -116,7 +116,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         float coarse = 1.-gridCoverage(ivec3(floor(p))-gridBase());
         if (coarse>.0) {
             vec3 heat = thermalIrradiance(p,n);
-            ambient += quality.lamps*coarse*ao*max(vec3(0.),heat-light.rgb);
+            ambient += lampScale()*coarse*ao*max(vec3(0.),heat-light.rgb);
         }
     }
     return Lighting(ambient+direct,ambient,specular);
@@ -221,7 +221,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out v
     vec3 shaded = glow+diffuse*(inEnd ? .00038 : .0035);
     if (worldKind(block)==KV_WATER && leaves) diffuse *= vec3(.58,.84,.91);
     shaded += diffuse*field.ambientAndSun;
-    vec3 lampResponse = diffuse*quality.lamps;
+    vec3 lampResponse = diffuse*lampScale();
     // Screen and world rays see the same directional lamp field, including
     // moving lights. Only the camera resolves finite sources per pixel.
     vec3 radiance = shaded+lampResponse*incident.rgb+energy*field.ambient;
@@ -251,7 +251,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out v
     // in the traced environment. Only supply its broad residual here.
     vec3 beam = field.beamSpec;
     if (inEnd) beam *= 1.-min(vec3(1.),sharp/max(vec3(1e-5),energy));
-    localSpec *= quality.lamps;
+    localSpec *= lampScale();
     // The wide specular tail sees the reflected sky above an open
     // horizon. Retain local irradiance in interiors and below the horizon.
     vec3 broad=field.ambient;

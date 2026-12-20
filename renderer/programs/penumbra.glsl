@@ -42,7 +42,7 @@ void main() {
 
     // Radii on the plane perpendicular to the light. The first channel
     // spans from sea level to the lower deck, the others start inside it.
-    float m = .0265/(sine*CLOUD_PITCH);
+    float m = SUN_RADIUS/(sine*CLOUD_PITCH);
     float ground = (CLOUD_BASE-64.+128.)*m;
     float aloft = max(.5,192.*m);
     for (int i=0;i<3;i++) {

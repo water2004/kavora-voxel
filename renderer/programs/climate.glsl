@@ -2,13 +2,13 @@
 // represent wetland cover, airborne mineral dust, frost and sea spray.
 // Neutral has no cast. The same field drives sky fill, water and aerosols.
 vec4 biomeClimate(uint id) {
-    if (id==KV_DRY) return vec4(0,1,0,0);
-    if (id==KV_SWAMP) return vec4(1,0,0,0);
-    if (id==KV_LUSH) return vec4(.83,0,0,0);
-    if (id==KV_RIVER) return vec4(.46,0,0,.18);
-    if (id==KV_WOODLAND) return vec4(.38,0,0,0);
-    if (id==KV_OCEAN) return vec4(0,0,0,1);
-    if (id==KV_FROST) return vec4(0,0,1,0);
+    if (id==KV_DRY) return vec4(0,quality.biome_dry,0,0);
+    if (id==KV_SWAMP) return vec4(quality.biome_wetland,0,0,0);
+    if (id==KV_LUSH) return vec4(.83*quality.biome_wetland,0,0,0);
+    if (id==KV_RIVER) return vec4(.46,0,0,.18)*quality.biome_river;
+    if (id==KV_WOODLAND) return vec4(.38*quality.biome_forest,0,0,0);
+    if (id==KV_OCEAN) return vec4(0,0,0,quality.biome_ocean);
+    if (id==KV_FROST) return vec4(0,0,quality.biome_snow,0);
     return vec4(0.);
 }
 
@@ -58,19 +58,19 @@ vec3 hazeTint(vec4 c) {
 // Extinction at sea level in inverse blocks. The analytic continuation
 // and the participating medium share the same background aerosol.
 float hazeDensity(vec4 c,float rain) {
-    return .00072+dot(c,vec4(.00076,.00048,.00025,.00054))
-        +.0035*rain*(1.-.85*c.y+.24*c.z);
+    return quality.haze*(.00072+dot(c,vec4(.00076,.00048,.00025,.00054)))
+        +.0035*quality.rain_fog*rain*(1.-.85*c.y+.24*c.z);
 }
 
 // Relative dissolved matter and suspended sediment. Vary in-scattering
 // independently of absorption so deep swamp water does not turn neon.
 vec3 waterAttenuation(vec4 c) {
-    return (vec3(.153,.071,.047)+vec3(.028,.026,.128)*c.x*c.x
+    return vec3(quality.water_red,quality.water_green,quality.water_blue)*(vec3(.153,.071,.047)+vec3(.028,.026,.128)*c.x*c.x
           +vec3(.049,.032,.054)*c.y-vec3(.037,.022,.014)*c.z
           -vec3(.012,.021,.012)*c.w)*quality.absorption;
 }
 float waterParticles(vec4 c) {
-    return .0119*quality.absorption*(1.+dot(c,vec4(.86,.57,-.35,-.18)));
+    return .0119*quality.water_scatter*quality.absorption*(1.+dot(c,vec4(.86,.57,-.35,-.18)));
 }
 
 #define WATER_EXTINCTION waterAttenuation(viewerClimate())

@@ -14,7 +14,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
     vec3 next = .5*stride;
     vec3 throughput = vec3(1.);
     float wet = worldKind(worldLoad(cell))==3u ? min(next.x,min(next.y,next.z)) : 0.;
-    for (int i=0;i<19;i++) {
+    for (int i=0;i<int(quality.gi_steps);i++) {
         float end = min(next.x,min(next.y,next.z));
         ivec3 axis = ivec3(lessThanEqual(next,vec3(end)));
         ivec3 stepDir = offset*axis;
@@ -47,11 +47,11 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
         int side = int(n[face]<0.);
         vec3 ambient = inEnd ? airLight(2*face+side)*quality.sky_light+flashLight() : sky*open*open*(.65+.35*n.y);
         ivec3 old = adjacent-ivec3(floor(eye-viewDelta))+gridSize/2;
-        if (historyState>.0 && inGrid(old)) {
+        if (quality.gi_feedback>0. && historyState>.0 && inGrid(old)) {
             vec3 previous = energy(lobes[3*gridIndex(old)+face][side]);
-            ambient = mix(ambient,previous,probeCoverage(vec3(adjacent)+.5-(eye-viewDelta)));
+            ambient = mix(ambient,previous,quality.gi_feedback*probeCoverage(vec3(adjacent)+.5-(eye-viewDelta)));
         }
-        vec3 flux = ambient+quality.lamps*lampIrradiance(adjacent,n);
+        vec3 flux = ambient+lampScale()*lampIrradiance(adjacent,n);
         bool submerged = worldKind(outside)==3u;
         float cosine = max(0.,dot(n,submerged ? refractedSun(lightDir) : lightDir));
         if (cosine>.0 && (open>.0 || submerged)) {
@@ -61,7 +61,7 @@ vec3 gatherRay(ivec3 cell, vec3 d, vec3 sky, vec3 direct, vec3 lightDir, int sam
             flux += direct*cosine*trans;
         }
         vec3 albedo = worldAlbedo(v);
-        vec3 outgoing = min(vec3(.83),albedo*albedo)*flux + quality.lamps*worldTint(v)*worldEmission(v)*worldPower(v)*.06;
+        vec3 outgoing = min(vec3(.83),albedo*albedo)*flux + lampScale()*worldTint(v)*worldEmission(v)*worldPower(v)*.06;
         outgoing += meanVeins(veinType(worldModel(v),n),albedo);
         if (k==4u) outgoing += vec3(.15,.28,.1)*sky*open;
         if (wet>0.) throughput *= exp(-WATER_EXTINCTION*wet);
@@ -96,9 +96,9 @@ void main() {
     // absolute block lattice so scrolling and camera jitter cannot move the pattern.
     ivec3 world = cell+viewOrigin.xyz;
     int layer = (world.x + 3*world.y + 5*world.z)&7;
-    for (int i=0;i<12;i++) {
+    for (int i=0;i<probePairs();i++) {
         vec3 d = probeDirection(layer,i);
-        int shift = 8+layer*12+i;
+        int shift = 8+layer*probePairs()+i;
         vec3 a = gatherRay(cell,d,sky,direct,lightDir,shift);
         vec3 b = gatherRay(cell,-d,sky,direct,lightDir,-shift);
         vec3 pos = max(vec3(0.),d);

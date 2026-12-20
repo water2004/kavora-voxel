@@ -39,7 +39,7 @@ WaterMedium waterMedium(vec3 dir,vec3 dome,vec3 local,vec3 sun,vec3 air,vec4 cli
     float cosine = clamp(dot(bent,dir),-1.,1.);
     float phase = .84*pow(1.16-.8*cosine,-1.5);
     float ratio = 1.+max(-dir.y,0.)*1.24;
-    vec3 light = .23*dome+.33*quality.lamps*local+quality.beams*sun*(.25*phase*waterBeam(air,bent));
+    vec3 light = .23*dome+.33*lampScale()*local+quality.beams*sun*(.25*phase*waterBeam(air,bent));
     return WaterMedium(waterAttenuation(climate),ratio,waterParticles(climate),light);
 }
 

@@ -5,7 +5,7 @@ layout(binding=43) uniform sampler2D fogTex;
 
 const ivec2 fogLayout = ivec2(8,6);
 const int fogSteps = 48;
-ivec2 fogCells() { return (screen+7)/8; }
+ivec2 fogCells() { return (screen+int(quality.fog_pixel)-1)/int(quality.fog_pixel); }
 ivec2 fogTile(int i) { return ivec2(i&7,i>>3); }
 
 float fogOctaves() { return inEnd && !immersed ? 7. : 5.; }

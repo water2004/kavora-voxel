@@ -62,7 +62,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,float cover,inout vec3 albedo,ino
     // below the first open cell. Exposed sides still darken when damp.
     bool paving = n.y>.998 && worldKind(block)==2u && abs(p.y-float(hit.x))<.03
                && id!=3 && id!=9 && id!=18 && id!=19 && id<32 && pore<.90;
-    if (paving) {
+    if (paving && quality.puddles>0.) {
         vec2 q = p.xz;
         float basin = pavingHollows(q).x;
         vec2 medium = pavingUV(mat2(1.625,-1.125,1.125,1.625),q);
@@ -70,7 +70,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,float cover,inout vec3 albedo,ino
         float detail = cloudNoise(vec3(medium.x,31.,medium.y),512,false);
         float fine = cloudNoise(vec3(small.x,37.,small.y),512,false);
         float depth = dot(vec3(.55,.30,.15),vec3(basin,detail,fine))
-                    - (.91-.436*level+.113*pore+.118*pore*pore);
+                    - (.91-.436*level*quality.puddles+.113*pore+.118*pore*pore);
         // Full coverage changes little with distance. Soften only the contour
         // as its screen projection narrows toward the horizon.
         vec3 ray = p-eye;
@@ -86,7 +86,7 @@ float moisten(vec3 p,vec3 n,int id,uvec2 block,float cover,inout vec3 albedo,ino
     }
     // Darkened pore walls and the wider damp halo outlast the specular
     // film. Do not multiply the conductor's F0 or the emitted radiance.
-    float loss = min(.71,(.19+.43*pore)*stain + .243*pool + .052*edge);
+    float loss = min(.95,quality.rain_darkening*min(.71,(.19+.43*pore)*stain + .243*pool + .052*edge));
     albedo *= 1.-loss*(1.-mat.metallic);
     float dampCoat = wet*(.34-.24*pore);
     float film = mix(dampCoat,.996,pool);
@@ -124,7 +124,7 @@ vec3 pavingNormal(vec3 p,vec3 n,vec3 ns,float film) {
 vec3 pavingSharp(vec4 integral,vec3 f0,float dist,float r,float film) {
     vec3 k = sharpFraction(integral,f0,dist,r);
     float broad = (1.-.55*smoothstep(.18,.43,r))*(1.-smoothstep(.44,.53,r));
-    return k*mix(1.,broad,smoothstep(.01,.19,film));
+    return k*quality.gloss_reflections*mix(1.,broad,smoothstep(.01,.19,film));
 }
 
 #endif

@@ -24,7 +24,7 @@ public final class Terrain implements AutoCloseable {
     private final LabAtlas materials = new LabAtlas();
     final ActorMaterials actors = new ActorMaterials();
     private boolean captured;
-    private float lightX, lightY;
+    private float lightX, lightY, reliefDepth, normalStrength;
 
     public static RenderPipeline pipeline(RenderPipeline original) {
         return drawing ? (withLab ? LAB : VARIANTS).computeIfAbsent(original, Terrain::variant) : original;
@@ -53,7 +53,7 @@ public final class Terrain implements AutoCloseable {
         if (withLab) {
             var lab=BindGroupLayout.builder().withUniform("u_LabIndex", UniformType.COMBINED_IMAGE_SAMPLER)
                     .withUniform("u_LabPlanes",UniformType.COMBINED_IMAGE_SAMPLER);
-            if (!blended) lab.withUniform("ReliefLight",UniformType.UNIFORM_BUFFER);
+            lab.withUniform("TerrainMaterial",UniformType.UNIFORM_BUFFER);
             builder.withShaderDefine("LAB_PBR").withBindGroupLayout(lab.build());
         }
         if (blended) builder.withShaderDefine("TRANSPARENT");
@@ -64,16 +64,19 @@ public final class Terrain implements AutoCloseable {
     public boolean captured() { return captured; }
     public GpuTextureView labIndex() { return captured && SceneShaders.targets.lab ? materials.index : null; }
     GpuTextureView labPlanes() { return labIndex()==null ? null : materials.planes(); }
-    public void begin(boolean keyLight,float angle) {
+    public void begin(boolean keyLight,float angle,float reliefDepth,float normalStrength) {
+        this.reliefDepth=reliefDepth;
+        this.normalStrength=normalStrength;
         captured=false;
         lightX=keyLight ? (float)Math.sin(angle) : 0;
         lightY=keyLight ? (float)Math.cos(angle) : 0;
     }
 
-    private GpuBufferSlice reliefLight() {
+    private GpuBufferSlice materialSettings(boolean solid) {
         var device=RenderSystem.getDevice();
         try (var stack=MemoryStack.stackPush()) {
-            var data=stack.malloc(16).putFloat(lightX).putFloat(lightY).putLong(0).flip();
+            var data=stack.malloc(16).putFloat(solid?lightX:0).putFloat(solid?lightY:0)
+                    .putFloat(reliefDepth).putFloat(normalStrength).flip();
             return device.createCommandEncoder().transientMemory().uploadStaging(data,
                     device.getDeviceInfo().limits().minUniformOffsetAlignment(),GpuBuffer.USAGE_UNIFORM);
         }
@@ -109,7 +112,7 @@ public final class Terrain implements AutoCloseable {
         targets.attach(descriptor,solid ? targets.spec.targets(Stage.opaque) : targets.spec.targets(Stage.translucent));
         boolean enabled=SceneShaders.enabled(solid?Stage.opaque:Stage.translucent);
         boolean lab=enabled && targets.lab && materials.index!=null;
-        var light=solid && lab ? reliefLight() : null;
+        var material=lab ? materialSettings(solid) : null;
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             drawing = enabled;
             withLab = lab;
@@ -119,7 +122,7 @@ public final class Terrain implements AutoCloseable {
                 pass.setUniform("u_LabIndex",materials.index,cache.getClampToEdge(FilterMode.NEAREST));
                 pass.setUniform("u_LabPlanes",materials.planes(),cache.getClampToEdge(filter,true));
             }
-            if (light!=null) pass.setUniform("ReliefLight",light);
+            if (material!=null) pass.setUniform("TerrainMaterial",material);
             render.accept(pass);
             captured = true;
         } finally {

@@ -53,9 +53,9 @@ vec3 metalF0(uint code, vec3 tint) {
     return tint*((n-1.)*(n-1.)+k*k)/((n+1.)*(n+1.)+k*k);
 }
 
-float labScatter(Lab m) { return max(0.,(float(m.spec.b)-65.)/190.); }
+float labScatter(Lab m) { return quality.subsurface*max(0.,(float(m.spec.b)-65.)/190.); }
 float labGlow(Lab m) { return m.spec.a==255u ? 0. : float(m.spec.a)/254.; }
-vec3 labEmission(Lab m, vec3 albedo) { return quality.emissive*5.*albedo*labGlow(m); }
+vec3 labEmission(Lab m, vec3 albedo) { return quality.emissive*quality.lab_emission*5.*albedo*labGlow(m); }
 
 DryMaterial labFinish(Lab m, vec3 albedo, DryMaterial fallback) {
     if (!hasSpec(m)) return fallback;
@@ -63,7 +63,8 @@ DryMaterial labFinish(Lab m, vec3 albedo, DryMaterial fallback) {
     bool metal=g>=230u;
     vec3 f0=metal ? metalF0(g,albedo) : vec3(float(g)/255.);
     float pores=m.spec.b<=64u ? float(m.spec.b)/64. : 0.;
-    return DryMaterial(f0,1.-float(m.spec.r)/255.,float(metal),pores);
+    return DryMaterial(f0,saturate(quality.lab_roughness*(1.-float(m.spec.r)/255.)),
+                       float(metal),saturate(quality.porosity*pores));
 }
 
 bool labDebug() { return debugView>=12 && debugView<=15; }

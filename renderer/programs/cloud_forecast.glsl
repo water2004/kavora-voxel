@@ -12,7 +12,7 @@ vec4 columnClimate(ivec2 b) {
     vec4 cells=textureLod(cloudWeatherTex,uv.yx+weatherDrift.zw,0.);
     float moisture=.57*air.x+.43*region.x+.13*cells.z;
     float convection=.61*air.y+.39*cells.y+.16*region.w;
-    float cover=.48*(quality.cover-1.);
+    float cover=.48*(cloudCover()-1.);
     // Stratiform water and vertical transport respond differently to rain.
     // Broad fronts and small cells influence both faces of the envelope.
     float rain=saturate(weather);
@@ -20,9 +20,10 @@ vec4 columnClimate(ivec2 b) {
     vec4 rag=textureLod(cloudWeatherTex,uv*8.-weatherDrift.xy*3.,0.);
     float ceiling=mix(1530.,835.,rain)-284.*storm;
     float lapse=365.*(air.y-.48)-230.*(region.x-.45)+94.*cells.w+175.*(rag.y-.51)+37.*rag.z;
-    float base=clamp(ceiling+lapse,290.,2070.);
+    float base=clamp(ceiling+lapse+quality.deck_altitude+quality.rain_deck_altitude*rain,290.,2070.);
     float span=clamp(348.+84.*rain+169.*storm+
                      584.*(air.x-.44)+330.*(cells.y-.47)+91.*air.z+340.*(rag.x-.48)+98.*rag.w,67.,1140.);
+    span=min(span*quality.deck_thickness*mix(1.,quality.rain_deck_thickness,rain),CLOUD_BASE+CLOUD_EXTENT-base);
     moisture+=cover+.22*rain+.23*storm;
     convection+=.6*cover+.11*rain+.39*storm;
     vec2 state=clamp(vec2(moisture,convection),0.,1.);

@@ -23,10 +23,12 @@ final class CloudClipmap {
     private int salt;
     private boolean valid, active;
     private double lastLight, direction;
-    private double lastCover, cover;
+    private double lastAltitude, altitude;
+
+    void invalidate() { valid=false; }
 
     void reset(long biomeSeed) {
-        valid=false;
+        invalidate();
         salt=(int)(biomeSeed^(biomeSeed>>>32));
     }
 
@@ -41,7 +43,10 @@ final class CloudClipmap {
     void write(Expressions v,ByteBuffer dst,boolean fresh,double x,double z,double time,
                double elapsed,double thunder,double humidityChange) {
         active=v.get("daylight")!=0 && v.get("clouds")!=0;
-        boolean reset=fresh || !valid;
+        // Only placement changes invalidate the static thermals. Color edits
+        // and camera history resets still refresh weather and illumination.
+        altitude=v.get("cumulus_altitude");
+        boolean reset=!valid || altitude!=lastAltitude;
         boolean scroll=false;
         boolean jump=reset;
         for (int i=0;i<PITCH.length;i++) {
@@ -61,9 +66,8 @@ final class CloudClipmap {
             dst.putFloat(PITCH[i]).putFloat(1f/PITCH[i]);
         }
         direction=v.get("lightAngle");
-        cover=v.get("cover");
-        boolean relight=jump || abs(direction-lastLight)>.03 || abs(elapsed)>2
-                || abs(humidityChange)>.06 || cover!=lastCover;
+        boolean relight=fresh || jump || abs(direction-lastLight)>.03 || abs(elapsed)>2
+                || abs(humidityChange)>.06;
         v.set("cloudScroll",scroll);
         v.set("cloudRelight",relight);
         int mode=(int)v.get("cloud_rendering");
@@ -83,7 +87,7 @@ final class CloudClipmap {
     void commit() {
         valid=active;
         lastLight=direction;
-        lastCover=cover;
+        lastAltitude=altitude;
         System.arraycopy(center,0,previous,0,center.length);
     }
 }

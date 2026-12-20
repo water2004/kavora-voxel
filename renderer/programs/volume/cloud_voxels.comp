@@ -35,9 +35,9 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
     float bottom=cloudHeight((float(first)+.5)*HEIGHT_SCALE);
     float top=cloudHeight((float(first)+7.5)*HEIGHT_SCALE);
     int family=shift-9;
-    if (family==0 && bottom>560.) return;
-    if (family==1 && bottom>1500.) return;
-    if (family==2 && bottom>2200.) return;
+    if (family==0 && bottom>560.+quality.cumulus_altitude) return;
+    if (family==1 && bottom>1500.+quality.cumulus_altitude) return;
+    if (family==2 && bottom>2200.+quality.cumulus_altitude) return;
     // A single uniform scale in world space leaves overhangs, pockets
     // and shear from the fluid simulation intact. XZ rotation and an
     // optional reflection in the cross-wind direction add variation.
@@ -55,7 +55,7 @@ void bank(ivec2 b,int shift,int first,int level,inout vec4 field[8],inout float 
         vec2 q=point-float(period)*(vec2(offset)+.73*(a.xy-.5));
         if (dot(q,q)>1.24*float(period*period)) continue;
         vec4 m=random4(randomBits(key^0x3c6ef372u));
-        float base=mix(minBase[family],maxBase[family],m.x);
+        float base=mix(minBase[family],maxBase[family],m.x)+quality.cumulus_altitude;
         int asset=family*8+int(randomBits(key^0xb3f661d9u)>>29);
         vec4 box=CLOUD_BOX[asset];
         float scale=mix(minScale[family],maxScale[family],a.w);

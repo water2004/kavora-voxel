@@ -26,8 +26,9 @@ bool inGrid(ivec3 q) { return all(lessThan(uvec3(q),uvec3(gridSize))); }
 #include "mobile.glsl"
 bool refreshProbe(ivec3 cell) {
     ivec3 old = cell-ivec3(floor(eye-viewDelta))+gridSize/2;
-    int phase = (cell.y+((cell.z+viewOrigin.z)>>4))&3;
-    return historyState<=0. || !inGrid(old) || phase==(frameNumber&3)
+    int mask = int(quality.gi_interval)-1;
+    int phase = (cell.y+((cell.z+viewOrigin.z)>>4))&mask;
+    return historyState<=0. || !inGrid(old) || phase==(frameNumber&mask)
         || movingChange(vec3(cell)+.5)>.5;
 }
 
@@ -167,7 +168,7 @@ vec3 irradianceAt(ivec3 local,vec3 n,float open) {
     vec3 coarse = exteriorSky(n,open)*skyReturn(viewerClimate());
     ivec3 q = local-gridBase();
     float fine = inGrid(q) ? gridCoverage(q) : 0.;
-    if (fine<1.) coarse += quality.lamps*outerIrradiance(local,2.*n);
+    if (fine<1.) coarse += lampScale()*outerIrradiance(local,2.*n);
     if (fine<=0.) return coarse;
     int id = 3*gridIndex(q);
     vec3 value = vec3(0.);

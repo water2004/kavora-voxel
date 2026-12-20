@@ -10,7 +10,6 @@ package dev.voxel.render;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voxel.settings.ShaderMenuButton;
 import dev.voxel.settings.iris.IrisWidgets;
-import dev.voxel.vk.RenderLayout;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -28,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.concurrent.CompletionException;
 
 import static dev.voxel.KavoraVoxel.LOG;
@@ -44,7 +44,11 @@ final class SettingsScreen extends Screen {
     private String page="root";
     private double scroll;
     private MenuGrid grid;
-    private final Map<String,String> sections=new LinkedHashMap<>();
+    private record Result(ShaderOption option,String path,String terms) {}
+    private final List<Result> index=new ArrayList<>();
+    private final Map<String,String> paths=new LinkedHashMap<>();
+    private String[] words={};
+    private boolean refilter;
     private boolean searching,modifiedOnly;
     private String query="";
     private EditBox searchBox;
@@ -62,11 +66,7 @@ final class SettingsScreen extends Screen {
         this.renderer=renderer;
         this.draft=model.saved;
         this.model=model;
-        // A shortcut and its normal page point to the same draft value.
-        model.spec.controls.pages.forEach((name,menu)->{
-            for (var item:menu.items())
-                if (item.option()!=null) sections.put(item.option(),name);
-        });
+        indexPage(page,"","");
         model.preview(draft);
     }
 
@@ -87,8 +87,6 @@ final class SettingsScreen extends Screen {
         }
         if (hidden) return;
         if (searching || !history.isEmpty()) button(left,25,54,CommonComponents.GUI_BACK,this::onClose);
-        else button(left,25,54,Component.translatable("kv.search"),this::search)
-                .setTooltip(Tooltip.create(Component.translatable("kv.search.tip")));
         addRenderableWidget(new ShaderMenuButton(right-92,25,Component.translatable("kv.import"),
                 IrisWidgets.Icon.IMPORT,()->choose(false)));
         addRenderableWidget(new ShaderMenuButton(right-70,25,Component.translatable("kv.export"),
@@ -97,8 +95,8 @@ final class SettingsScreen extends Screen {
             if (minecraft.hasShiftDown()) {
                 var defaults=new LinkedHashMap<String,Integer>();
                 if (searching) {
-                    for (var option:model.options.values())
-                        if (matches(option)) defaults.put(option.key,option.initial);
+                    for (var result:index)
+                        if (matches(result)) defaults.put(result.option.key,result.option.initial);
                 } else collectDefaults(page,defaults);
                 change(draft.with(defaults));
                 rebuildPage();
@@ -106,21 +104,24 @@ final class SettingsScreen extends Screen {
         });
         reset.setTooltip(Tooltip.create(Component.translatable(searching ? "kv.reset.results"
                 : history.isEmpty() ? "kv.reset.all" : "kv.reset.page")));
-        var menu=model.spec.controls.pages.get(page);
-        grid=addRenderableWidget(new MenuGrid(minecraft,width,searching?74:49,height-46,searching?2:menu.columns()));
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,searching?74:49,height-46));
         if (searching) {
             searchBox=addRenderableWidget(new EditBox(font,left+2,50,span-104,18,Component.translatable("kv.search")));
             searchBox.setHint(Component.translatable("kv.search.hint"));
             searchBox.setValue(query);
-            searchBox.setResponder(text->{ query=text; filter(); refresh(); });
+            searchBox.setResponder(text->{
+                query=text;
+                words=text.strip().toLowerCase(Locale.ROOT).split("[\\s_]+");
+                filter();
+                refresh();
+            });
             button(right-98,49,98,Component.translatable(modifiedOnly?"kv.modified":"kv.all"),()->{
                 modifiedOnly=!modifiedOnly;
                 scroll=0;
                 rebuildWidgets();
             }).setTooltip(Tooltip.create(Component.translatable("kv.modified.tip")));
             filter();
-            setInitialFocus(searchBox);
-        } else for (var item:menu.items()) addItem(item);
+        } else buildPage();
         grid.setScrollAmount(scroll);
 
         int w=Math.min(100,(width-16)/3);
@@ -133,43 +134,94 @@ final class SettingsScreen extends Screen {
     private void search() {
         if (searching) { setFocused(searchBox); return; }
         searching=true;
+        query="";
+        words=new String[0];
+        modifiedOnly=false;
         history.push(new Location(page,grid.scrollAmount()));
         scroll=0;
         rebuildWidgets();
     }
 
-    private boolean matches(ShaderOption option) {
-        return (!modifiedOnly || draft.get(option)!=option.initial)
-                && model.matches(option,sections.get(option.key),query);
+    private Component groupTitle(String name) {
+        return model.text("kv.group."+name,name);
     }
 
-    private void filter() {
-        controls.clear();
-        grid.clearRows();
-        for (var option:model.options.values()) if (matches(option)) addOption(option);
+    private static String join(String path,String name) {
+        return path.isEmpty() ? name : path+" › "+name;
     }
 
-    private void collectDefaults(String name,Map<String,Integer> defaults) {
-        for (var item:model.spec.controls.pages.get(name).items()) {
-            if (item.page()!=null) collectDefaults(item.page(),defaults);
-            if (item.option()!=null) defaults.put(item.option(),model.options.get(item.option()).initial);
+    // Derive both search and breadcrumbs from the same tree as the menu.
+    private void indexPage(String name,String path,String terms) {
+        paths.put(name,path);
+        for (var group:model.spec.controls.pages.get(name)) {
+            String location=path, names=terms;
+            if (group.title()!=null) {
+                location=join(location,groupTitle(group.title()).getString());
+                names+=" "+model.searchNames("kv.group."+group.title());
+            }
+            if (group.pages()!=null) {
+                for (String child:group.pages())
+                    indexPage(child,join(location,pageTitle(child).getString()),names+" "+model.searchNames("kv.page."+child));
+            } else for (String key:group.options()) {
+                String words=names+" "+model.searchNames("kv.option."+key)+" "+key.replace('_',' ');
+                index.add(new Result(model.options.get(key),location,words.toLowerCase(Locale.ROOT)));
+            }
         }
     }
 
-    private void addOption(ShaderOption option) {
-        var widget=new ShaderOptionWidget(this,option,searching ? pageTitle(sections.get(option.key)) : null);
+    private boolean matches(Result result) {
+        if (modifiedOnly && draft.get(result.option)==result.option.initial) return false;
+        for (String word:words) if (!result.terms.contains(word)) return false;
+        return true;
+    }
+
+    private void filter() {
+        refilter=false;
+        controls.clear();
+        grid.clearRows();
+        for (var result:index)
+            if (matches(result)) addOption(result.option,Component.literal(result.path));
+    }
+
+    private void collectDefaults(String name,Map<String,Integer> defaults) {
+        for (var group:model.spec.controls.pages.get(name)) {
+            if (group.pages()!=null) for (String child:group.pages()) collectDefaults(child,defaults);
+            else for (String key:group.options()) defaults.put(key,model.options.get(key).initial);
+        }
+    }
+
+    private void addOption(ShaderOption option,Component section) {
+        var widget=new ShaderOptionWidget(this,option,section);
         grid.addCell(widget);
         controls.add(widget);
     }
 
-    private void addItem(RenderLayout.MenuItem item) {
-        if (item.page()!=null) {
-            grid.addCell(new ShaderMenuButton(0,0,1,pageTitle(item.page()),true,()->navigate(item.page())));
-        } else if (item.presets()) {
-            grid.addCell(new ProfileButton());
-        } else if (item.option()!=null) {
-            addOption(model.options.get(item.option()));
-        } else grid.addCell(null);
+    private void buildPage() {
+        if (history.isEmpty()) {
+            if (model.spec.controls.presets.length>0) grid.addCell(new ProfileButton());
+            var search=new ShaderMenuButton(0,0,1,Component.translatable("kv.search"),true,this::search);
+            search.setTooltip(Tooltip.create(Component.translatable("kv.search.tip")));
+            grid.addCell(search);
+        }
+        for (var group:model.spec.controls.pages.get(page)) {
+            grid.startGroup(group.title()!=null ? groupTitle(group.title()) : null);
+            if (group.pages()!=null) for (String child:group.pages()) {
+                var link=new ShaderMenuButton(0,0,1,pageTitle(child),true,()->navigate(child));
+                link.setTooltip(Tooltip.create(summary(child)));
+                link.setTooltipDelay(java.time.Duration.ofMillis(450));
+                grid.addCell(link);
+            } else for (String key:group.options()) addOption(model.options.get(key),null);
+        }
+    }
+
+    private Component summary(String name) {
+        var topics=new ArrayList<String>();
+        for (var group:model.spec.controls.pages.get(name)) {
+            if (group.title()!=null) topics.add(groupTitle(group.title()).getString());
+            else if (group.pages()!=null) for (String child:group.pages()) topics.add(pageTitle(child).getString());
+            else for (String key:group.options()) topics.add(model.options.get(key).label().getString());
+        }
+        return Component.literal(String.join(" · ",topics)).withColor(0xffc3d9ee);
     }
 
     private Component pageTitle(String name) {
@@ -235,8 +287,37 @@ final class SettingsScreen extends Screen {
         var done=button(x+4,y+38,126,CommonComponents.GUI_DONE,this::acceptNumber);
         done.active=editing.parse(text)!=null;
         entry.setResponder(input->done.active=editing.parse(input)!=null);
-        setInitialFocus(entry);
         entry.setHighlightPos(0);
+    }
+
+    @Override protected void setInitialFocus() {
+        if (editing!=null) setInitialFocus(entry);
+        else if (searching && !hidden) setInitialFocus(searchBox);
+        else super.setInitialFocus();
+    }
+
+    @Override public boolean mouseClicked(MouseButtonEvent event,boolean twice) {
+        boolean handled=super.mouseClicked(event,twice);
+        // Minecraft assigns focus to the clicked button after its action.
+        // Navigation may already have replaced that button with a text field.
+        if (handled && getFocused()!=null && !children().contains(getFocused())) {
+            setFocused(null);
+            setInitialFocus();
+        }
+        return handled;
+    }
+
+    @Override public void tick() {
+        super.tick();
+        if (refilter && !isDragging()) {
+            refilter=false;
+            if (searching && modifiedOnly && editing==null && !hidden) {
+                double previous=grid.scrollAmount();
+                filter();
+                grid.setScrollAmount(previous);
+                refresh();
+            }
+        }
     }
 
     private void acceptNumber() {
@@ -321,7 +402,10 @@ final class SettingsScreen extends Screen {
         for (var control:controls) control.refresh(draft);
     }
 
-    void change(ShaderOption option,int value) { change(draft.with(option,value)); }
+    void change(ShaderOption option,int value) {
+        change(draft.with(option,value));
+        if (searching && modifiedOnly && value==option.initial) refilter=true;
+    }
 
     private void change(ShaderSettings value) {
         if (draft==value) return;
@@ -377,7 +461,8 @@ final class SettingsScreen extends Screen {
             reset.active=minecraft.hasShiftDown();
             int half=Math.min(400,width-24)/2;
             gui.textRenderer().acceptScrolling(title,x,30,width-30,10,20);
-            Component heading=searching ? Component.translatable("kv.results",controls.size()) : pageTitle(page);
+            Component heading=searching ? Component.translatable("kv.results",controls.size())
+                    : history.isEmpty() ? pageTitle(page) : Component.literal(paths.get(page));
             gui.textRenderer().acceptScrolling(heading,x,x-half+60,x+half-96,30,40);
             if (searching && controls.isEmpty())
                 gui.centeredText(font,Component.translatable("kv.no_results"),x,86,0xffb6c1cc);
