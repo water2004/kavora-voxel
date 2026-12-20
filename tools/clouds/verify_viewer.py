@@ -25,7 +25,8 @@ def open_page(browser, file, errors, scale=1):
 
 def check_pair(page, index):
     page.wait_for_function("""i => {
-        const panes = [['left','openA'],['right','openB']]
+        const panes = [['left','openA']]
+        if(document.getElementById('stage').dataset.mode!=='single')panes.push(['right','openB'])
         return panes.every(([pane,raw])=>{
             const image=document.querySelector('#'+pane+' img')
             const url=document.getElementById(raw).href
@@ -38,10 +39,16 @@ def check_pair(page, index):
 
 def check_ui(page):
     count = 0
+    pair = None
     for scene in page.locator("#scene option").evaluate_all("options=>options.map(o=>o.value)"):
         page.select_option("#scene", scene)
         options = page.locator("#a option").evaluate_all("options=>options.map(o=>o.value)")
         frames = 1 + int(page.get_attribute("#track", "max"))
+        if len(options) == 1:
+            assert page.get_attribute("#stage", "data-mode") == "single"
+            assert page.locator("#swap").is_disabled()
+        else:
+            pair = scene
         for version in options:
             page.select_option("#a", version)
             check_pair(page, 0 if frames > 1 else None)
@@ -55,15 +62,11 @@ def check_ui(page):
             page.wait_for_function("document.getElementById('track').value!=='0'")
             page.click("#play")
             check_pair(page, int(page.input_value("#track")))
-    page.click("#swap")
-    check_pair(page, None)
-    divider = page.locator("#divider")
-    divider.focus()
-    page.keyboard.press("ArrowRight")
-    assert divider.get_attribute("aria-valuenow") == "52"
-    page.click("button[data-mode=side]")
-    left, right = [page.locator("#" + pane + " img").bounding_box() for pane in ("left", "right")]
-    assert left["x"] + left["width"] <= right["x"] + 1
+    if pair is not None:
+        page.select_option("#scene", pair)
+        page.click("button[data-mode=wipe]")
+        check_pair(page, None)
+        check_comparison(page)
     page.click("button[data-mode=single]")
     page.wait_for_selector("#left img")
     assert not page.locator("#right img").is_visible()
@@ -74,6 +77,18 @@ def check_ui(page):
     page.set_viewport_size({"width": 375, "height": 812})
     assert page.evaluate("document.body.scrollWidth<=375")
     return count
+
+
+def check_comparison(page):
+    page.click("#swap")
+    check_pair(page, None)
+    divider = page.locator("#divider")
+    divider.focus()
+    page.keyboard.press("ArrowRight")
+    assert divider.get_attribute("aria-valuenow") == "52"
+    page.click("button[data-mode=side]")
+    left, right = [page.locator("#" + pane + " img").bounding_box() for pane in ("left", "right")]
+    assert left["x"] + left["width"] <= right["x"] + 1
 
 
 def check_pixels(page):

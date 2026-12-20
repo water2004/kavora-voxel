@@ -263,6 +263,7 @@ const current=()=>scenes[$('scene').selectedIndex]
 const chosen=i=>variants.find(v=>v.id===picks[i].value)
 const item=i=>chosen(i).items[current().id]
 const option=(el,value,label)=>el.add(new Option(label,value))
+let comparisonMode='wipe',oneVersion=false
 let mode='wipe',zoom=0,cx=.5,cy=.5,split=.5,drag=null
 let n=0,requested=0,total=1,generation=0,playing=false,timer,paint,rate=[],visible=[]
 let leftEdge=0,rightEdge=1
@@ -391,7 +392,7 @@ function locate(){
 }
 function updateHash(){
   if(playing||!current()||!picks[0].value)return
-  const state=new URLSearchParams({scene:current().id,a:picks[0].value,b:picks[1].value,mode})
+  const state=new URLSearchParams({scene:current().id,a:picks[0].value,b:picks[1].value,mode:comparisonMode})
   if(n)state.set('frame',n)
   if(zoom){
     state.set('zoom',+zoom.toFixed(5))
@@ -534,12 +535,22 @@ function seek(index){
   $('track').value=requested
   show(requested)
 }
-function setMode(value){
-  const reload=(mode==='single')!==(value==='single')
-  mode=value
+function applyMode(){
+  mode=oneVersion?'single':comparisonMode
   stage.dataset.mode=mode
-  for(const b of $('modes').children)b.setAttribute('aria-pressed',b.dataset.mode===mode)
-  if(reload&&picks[0].value){
+  for(const b of $('modes').children){
+    b.disabled=oneVersion&&b.dataset.mode!=='single'
+    b.setAttribute('aria-pressed',b.dataset.mode===mode)
+  }
+  $('swap').disabled=oneVersion
+  picks[1].parentElement.hidden=oneVersion
+}
+function setMode(value){
+  if(oneVersion&&value!=='single')return
+  const prior=mode
+  comparisonMode=value
+  applyMode()
+  if((prior==='single')!==(mode==='single')&&picks[0].value){
     clear()
     seek(n)
   }
@@ -558,6 +569,11 @@ function choose(reset,defaults){
     for(const v of active)option(sel,v.id,v.title)
     sel.value=active.find(v=>v.id===preferred)?.id||active[i?active.length-1:0].id
   }
+  oneVersion=active.length===1
+  if(reset&&!oneVersion&&picks[0].value===picks[1].value){
+    picks[1].value=active.find(v=>v.id!==picks[0].value).id
+  }
+  applyMode()
   total=scene.frames||1
   if(reset){n=0;zoom=0;cx=cy=split=.5}
   $('track').max=total-1
@@ -571,6 +587,7 @@ function shiftScene(d){
   choose(true)
 }
 function swap(){
+  if(oneVersion)return
   const a=picks[0].value
   picks[0].value=picks[1].value
   picks[1].value=a
