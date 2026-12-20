@@ -18,7 +18,7 @@ void main() {
     vec3 ray=viewRay(uv);
     float spatial=noise(vec2(p));
     float animated=fract(spatial+.618033989*float(frameNumber&63));
-    vec2 jitter=gradeScale.w>.5 ? .07+.86*vec2(animated,spatial) : vec2(.5);
+    vec2 jitter=temporalEnabled>.5 ? .07+.86*vec2(animated,spatial) : vec2(.5);
     float t;
     vec4 layer=traceClouds(ray,stop,jitter,false,t);
     if (layer.a>0.) {

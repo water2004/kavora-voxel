@@ -13,7 +13,7 @@ float cloudEndpoint(ivec2 pixel,float tag) {
 vec2 cloudOffset() {
     // Shift the ray lattice, not the world grid. Reconstruct uses the
     // same offset. No temporal dither if the player has disabled TAA.
-    return gradeScale.w>.5 ? .84*(fract(vec2(.754877666,.569840291)*float(frameNumber&63)+.5)-.5) : vec2(0.);
+    return temporalEnabled>.5 ? .84*(fract(vec2(.754877666,.569840291)*float(frameNumber&63)+.5)-.5) : vec2(0.);
 }
 
 float acceptEndpoint(float stop,vec2 meta) {

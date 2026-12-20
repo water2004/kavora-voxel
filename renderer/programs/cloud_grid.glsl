@@ -61,7 +61,7 @@ ivec2 cloudBlock(ivec2 cell,int level) {
 // progressively with layered condensate. Keep this envelope independent
 // of the four convective families and use it in every distance band.
 float deckFraction() {
-    return max(smoothstep(.04,.86,weather),smoothstep(1.07,1.83,skyScale.x));
+    return max(smoothstep(.04,.86,weather),smoothstep(1.07,1.83,quality.cover));
 }
 
 float layerWater(float front,float span) {

@@ -13,7 +13,7 @@
 
 layout(binding=166) uniform sampler2D cloudFront;
 vec3 withCloud(ivec2 p,vec3 background) {
-    if (!terrestrial || immersed || skyScale.x<0. || debugView!=0) return background;
+    if (!terrestrial || immersed || quality.clouds==0. || debugView!=0) return background;
     vec4 cloud=texelFetch(cloudFront,p,0);
     return cloud.rgb+(1.-cloud.a)*background;
 }
@@ -247,7 +247,7 @@ vec3 waterSurface(vec2 uv,vec4 backdrop,vec3 pos,vec3 ray,float dist,float open,
         Highlight h=Highlight(n,-ray,vec3(.0204),width*width);
         movingLight(q+.012*face,face,false,h,glint,unused);
     }
-    return airSide+bed+local*lightingScale.z*glint;
+    return airSide+bed+local*quality.lamps*glint;
 }
 
 // For a flat source up to one near-plane span from the eye, the
@@ -394,7 +394,7 @@ void main() {
             float alpha = id!=0 ? max(base.a,.02) : .6;
             vec3 tint = clamp((base.rgb-background*(1.-alpha))/alpha,0.,1.);
             ivec3 lamp = ivec3(floor(q+n*.07));
-            vec3 scatter = diffuseSky()*.8+lightingScale.z*lampEstimate(lamp);
+            vec3 scatter = diffuseSky()*.8+quality.lamps*lampEstimate(lamp);
             hdr = hdr*mix(vec3(1.),tint*tint,alpha)+scatter*tint*tint*alpha*.4*lab.ao;
             if (hasSpec(lab)) {
                 DryMaterial m=labFinish(lab,tint*tint,dryMaterial(id,tint*tint));

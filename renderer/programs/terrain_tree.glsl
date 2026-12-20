@@ -54,7 +54,7 @@ struct Glazing {
 };
 
 vec3 paneTint(vec3 pigment,bool clear) {
-    return pow(max(vec3(1e-5),mix(vec3(1.),pigment,clear ? .24 : .69)),vec3(materialScale.w));
+    return pow(max(vec3(1e-5),mix(vec3(1.),pigment,clear ? .24 : .69)),vec3(quality.glass_tint));
 }
 
 vec3 paneTint(uint id) {

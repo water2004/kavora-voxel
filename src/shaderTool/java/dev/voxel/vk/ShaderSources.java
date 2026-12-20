@@ -66,6 +66,11 @@ final class ShaderSources {
             define(header,"KV_TERRAIN_","pageHeaderWords",TerrainLayout.PAGE_HEADER_WORDS);
             define(header,"KV_TERRAIN_","pageWords",TerrainLayout.PAGE_WORDS);
         }
+        // The last member of Parameters is a scalar-only std140 struct.
+        // Its field order and the runtime writer share the same declaration.
+        header.append("struct Quality {\n");
+        for (var option:spec.controls.options) header.append("    float ").append(option.key()).append(";\n");
+        header.append("};\n");
         bindings=header.toString();
         directory = spec.file("programs");
     }

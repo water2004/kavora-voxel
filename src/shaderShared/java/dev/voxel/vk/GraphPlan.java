@@ -10,7 +10,7 @@ import dev.voxel.vk.Expressions.Value;
 public final class GraphPlan {
     public final RenderLayout spec;
     public final Expressions vars=new Expressions();
-    public final FrameState frame=new FrameState();
+    public final FrameState frame;
     final Operation[] operations;
     final List<String> timeline;
     final Value enableBatch;
@@ -25,6 +25,7 @@ public final class GraphPlan {
 
     public GraphPlan(RenderLayout spec) {
         this.spec=spec;
+        frame=new FrameState(spec.controls);
         facts("w h outW outH daylight end nether regionPages worldPages trace horizon cw ch sw sh px py sunY lightAngle ridgeAngle");
         facts("cloudScroll cloudRelight cloudW cloudH");
         facts("stride updateMap radius weatherWidth particleRadius weatherColumns lab exports fresh distantDirty regionChanges "+

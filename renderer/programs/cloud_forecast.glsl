@@ -12,7 +12,7 @@ vec4 columnClimate(ivec2 b) {
     vec4 cells=textureLod(cloudWeatherTex,uv.yx+weatherDrift.zw,0.);
     float moisture=.57*air.x+.43*region.x+.13*cells.z;
     float convection=.61*air.y+.39*cells.y+.16*region.w;
-    float cover=.48*(skyScale.x-1.);
+    float cover=.48*(quality.cover-1.);
     // Stratiform water and vertical transport respond differently to rain.
     // Broad fronts and small cells influence both faces of the envelope.
     float rain=saturate(weather);

@@ -167,7 +167,7 @@ vec3 irradianceAt(ivec3 local,vec3 n,float open) {
     vec3 coarse = exteriorSky(n,open)*skyReturn(viewerClimate());
     ivec3 q = local-gridBase();
     float fine = inGrid(q) ? gridCoverage(q) : 0.;
-    if (fine<1.) coarse += lightingScale.z*outerIrradiance(local,2.*n);
+    if (fine<1.) coarse += quality.lamps*outerIrradiance(local,2.*n);
     if (fine<=0.) return coarse;
     int id = 3*gridIndex(q);
     vec3 value = vec3(0.);

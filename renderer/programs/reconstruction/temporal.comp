@@ -46,7 +46,7 @@ void main() {
     if (any(greaterThanEqual(p,screen))) return;
     vec2 uv = pixelUv(p);
     vec4 current = texelFetch(lightTex,p,0);
-    if (gradeScale.w<.5) {
+    if (temporalEnabled<.5) {
         imageStore(nextHistory,p,current);
         return;
     }
@@ -117,7 +117,7 @@ void main() {
         // position of the background. Require some camera translation
         // before treating a change in cloud coverage as parallax.
         float reveal=smoothstep(.018,.24,translation);
-        if (reveal>0. && terrestrial && skyScale.x>=0. && debugView==0 && !immersed &&
+        if (reveal>0. && terrestrial && quality.clouds!=0. && debugView==0 && !immersed &&
                 !motion.actor && !wasActor && coverage==0. && previousFrameAvailable!=0) {
             vec4 oldCloud=textureLod(lastClouds,oldUV,0.);
             vec4 cloud=texelFetch(currentClouds,p,0);

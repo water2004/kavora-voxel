@@ -14,11 +14,17 @@ public final class RenderLayout {
     static final Gson JSON = new Gson();
     enum Missing { required, zero }
     record Import(String source,int binding,Missing missing) {}
+    public enum Unit {
+        TOGGLE(1), NUMBER(1), PX(1), PCT(100), EV(10), SECONDS(10), BLOCKS(1);
+        private final int divisor;
+        Unit(int divisor) { this.divisor=divisor; }
+        public double value(double stored) { return stored/divisor; }
+    }
     public record Option(String key, int initial, int min, int max, int step, int[] choices,
-                         String unit, String[] labels, String enabled, String capability,
+                         Unit unit, String[] labels, String enabled, String capability,
                          boolean deferred, boolean preserveHistory) {
         public Option {
-            if (unit == null) unit = "NUMBER";
+            if (unit == null) unit = Unit.NUMBER;
             if (choices != null) {
                 if (choices.length < 2 || Arrays.stream(choices).distinct().count() != choices.length)
                     throw new IllegalArgumentException("Invalid choices for " + key);
@@ -27,7 +33,7 @@ public final class RenderLayout {
             } else if (min >= max || step <= 0 || ((long)max-min)%step != 0) {
                 throw new IllegalArgumentException("Invalid range for " + key);
             }
-            if ("TOGGLE".equals(unit) && (min!=0 || max!=1 || choices!=null)
+            if (unit==Unit.TOGGLE && (min!=0 || max!=1 || choices!=null)
                     || labels!=null && labels.length!=(choices!=null ? choices.length : (long)max-min+1))
                 throw new IllegalArgumentException("Invalid control for " + key);
         }
@@ -50,8 +56,9 @@ public final class RenderLayout {
 
         private void validate() throws IOException {
             var byKey = new LinkedHashMap<String,Option>();
+            var visible = new HashSet<String>();
             for (var option : options) {
-                if (!option.accepts(option.initial) || byKey.putIfAbsent(option.key,option)!=null)
+                if (!option.key.matches("[a-z][a-z0-9_]*") || !option.accepts(option.initial) || byKey.putIfAbsent(option.key,option)!=null)
                     throw new IOException("Invalid or duplicate option " + option.key);
             }
             for (var preset : presets) for (var e : preset.values.entrySet()) {
@@ -78,9 +85,11 @@ public final class RenderLayout {
                             || (item.presets && (item.page!=null || presets.length==0)))
                         throw new IOException("Invalid menu item in " + name);
                     if (item.page!=null) pending.add(item.page);
+                    if (item.option!=null) visible.add(item.option);
                 }
             }
             if (seen.size()!=pages.size()) throw new IOException("Unreachable menu pages");
+            if (!visible.equals(byKey.keySet())) throw new IOException("Unreachable quality controls");
         }
     }
     enum Usage { storage, sampled, color, depth }

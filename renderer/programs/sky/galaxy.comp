@@ -51,7 +51,7 @@ void main() {
     float angle = 2.*length(inverseVP[1].xyz)/float(screen.y);
     float factor = 1./length(v);
     angle *= factor*sqrt(factor);
-    vec3 radiance = (milkyWay(g,angle)+skyScale.w*foregroundStars(g,angle))*gain;
+    vec3 radiance = (milkyWay(g,angle)+quality.stars*foregroundStars(g,angle))*gain;
     float orbit = smoothstep(.01,.21,gain);
     if (orbit>0.) sky.w = -1.+.5*orbit;
     sky.rgb += radiance;

@@ -33,5 +33,5 @@ vec3 milkyWay(vec3 g, float angle) {
     float chroma = (pair.y-.28)/.45;
     vec3 colour = vec3(.83,.935,1.22)+chroma*vec3(.89,-.13,-.76);
     float radiance = max(0.,l-.002)*mix(.66,1.41,smoothstep(.075,.37,middle));
-    return max(vec3(.17),colour)*skyScale.z*edge*radiance*ratio/(1.+1.37*l);
+    return max(vec3(.17),colour)*quality.galaxy*edge*radiance*ratio/(1.+1.37*l);
 }

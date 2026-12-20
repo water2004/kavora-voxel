@@ -67,7 +67,7 @@ void main() {
     value/=max(sum,.0001);
     bool settled=((packFlags>>1)&7)==0;
     if (sum>.001 && (hi.a>.0001 || settled) && temporalReuse>0. && cloudRelight==0 &&
-            gradeScale.w>.5 && previousFrameAvailable!=0) {
+            temporalEnabled>.5 && previousFrameAvailable!=0) {
         vec3 dir=viewRay(physical);
         vec3 before=dir*max(1.,t)+eyeDisplacement()+viewDelta;
         vec2 wind=cloudAdvection(worldPosition.y+dir.y*t);

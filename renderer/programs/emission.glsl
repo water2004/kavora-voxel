@@ -24,6 +24,6 @@ float lampIntensity(float level,float r2) {
 vec3 molten(vec3 albedo) {
     float g = albedo.g;
     float hot = saturate((g-.082)*4.1);
-    return materialScale.z*vec3(1.38+4.95*g,.052+1.94*g+.88*hot,.016+.165*g+.48*hot*hot);
+    return quality.emissive*vec3(1.38+4.95*g,.052+1.94*g+.88*hot,.016+.165*g+.48*hot*hot);
 }
 #endif

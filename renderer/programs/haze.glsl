@@ -13,11 +13,11 @@ float hazeColumn(float start,float finish,float distance) {
 // includes atmospheric scattering. Only the eye path has a froxel prefix.
 vec3 beyondFroxels(vec3 a,vec3 ray,float meters,float fromHeight,bool reflected) {
     float prefix=reflected ? 0. : 124.;
-    if (meters<=prefix || mistScale.x<=0.) return a;
+    if (meters<=prefix || quality.fog<=0.) return a;
     float mass=hazeColumn(fromHeight+prefix*ray.y,fromHeight+meters*ray.y,meters-prefix);
     float dawn = smoothstep(-.13,.03,solar.y)*(1.-smoothstep(.17,.56,solar.y));
     vec4 climate=viewerClimate();
-    float transmission = exp(-mistScale.x*mass*(hazeDensity(climate,weather)+.00065*dawn));
+    float transmission = exp(-quality.fog*mass*(hazeDensity(climate,weather)+.00065*dawn));
     // A horizontal band of pure sky colour makes successive ridges
     // disappear into each other. The lower atmosphere also sees the land.
     vec3 horizon=skyAir(ray,solar,weather);

@@ -75,12 +75,12 @@ Incident incident(vec3 d) {
     float silver=.3916*pow(1.6084-1.56*mu,-1.5);
     float backward=.84*pow(1.16+.8*mu,-1.5);
     float phase=.07957747*(.72*wide+.19*silver+.09*backward);
-    vec3 upper=airLight(4)*lightingScale.y;
+    vec3 upper=airLight(4)*quality.sky_light;
     // Map the g=.2 HG lobe from its back and forward extrema onto
     // the calibrated secondary scattering gain.
     float secondary=1.76+.46*(wide-.55555556)*.75789474;
     vec3 bounce=ALBEDO*(.80*airDiffuse()+directLight()*max(0.,mainLight().y));
-    return Incident(airLight(7)*lightingScale.x,airLight(8)*lightingScale.x,
+    return Incident(airLight(7)*quality.sun,airLight(8)*quality.sun,
                     upper,.4*bounce,phase,exp2(-4.8*(1.-mu)),saturate(mu/.9),secondary);
 }
 
@@ -156,7 +156,7 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
 vec4 traceInterior(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     meanRange=0.;
     float y=worldPosition.y;
-    if (skyScale.x<0. || reach<=0.) return vec4(0.);
+    if (quality.clouds==0. || reach<=0.) return vec4(0.);
     vec3 direction=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0.)));
     // A clamped reciprocal is safe for conservative empty steps, but can
     // fabricate an intersection or truncate one in a horizontal slab.
@@ -270,7 +270,7 @@ vec4 traceCumulus(vec3 d,float reach,vec2 jitter,bool reflection,out float meanR
     float y=worldPosition.y;
     float nearReach=min(reach,CLOUD_END.w*invH);
     vec4 nearLayer=traceInterior(d,nearReach,jitter,reflection,meanRange);
-    if (nearLayer.a>.992 || skyScale.x<0.) return nearLayer;
+    if (nearLayer.a>.992 || quality.clouds==0.) return nearLayer;
     float t=CLOUD_JOIN.w*invH;
     float end=min(109000.*invH,reach==CLOUD_SKY ? 115000. : reach);
     if (d.y!=0.) {
@@ -318,7 +318,7 @@ vec4 traceCumulus(vec3 d,float reach,vec2 jitter,bool reflection,out float meanR
 
 vec4 traceDecks(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     vec4 water=traceCumulus(d,reach,jitter,reflection,meanRange);
-    if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
+    if ((cloudProbe>=1 && cloudProbe<=5) || quality.clouds==0. || (water.a>.999 && d.y>0.)) return water;
     float t;
     vec4 ice=iceVeil(d,reach,t);
     if (ice.a<=0.) return water;

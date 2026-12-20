@@ -43,7 +43,7 @@ void lightPixel(ivec2 p) {
         if (ref>0u && ref<=actorCounts.x) {
             ActorDraw d=actorDraw(ref-1u);
             if (d.owner==OWNER_ENTITY && d.item==0u && d.type==KV_ID("minecraft:glow_squid")) {
-                vec3 glow=base.rgb*base.rgb*materialScale.z;
+                vec3 glow=base.rgb*base.rgb*quality.emissive;
                 hdr+=glow;
                 appearance.rgb+=glow;
             }

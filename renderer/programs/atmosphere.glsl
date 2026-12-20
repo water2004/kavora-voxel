@@ -11,15 +11,15 @@ vec3 airLight(int index) {
 // horizon. Only the single shadowed beam fades out during handoff.
 vec3 directLight() {
     if (inNether) return vec3(0.);
-    if (inEnd) return airLight(7)*lightingScale.x;
-    return airLight(int(shadowState.z))*(shadowState.w*lightingScale.x/AIR_PI);
+    if (inEnd) return airLight(7)*quality.sun;
+    return airLight(int(shadowState.z))*(shadowState.w*quality.sun/AIR_PI);
 }
 vec3 flashLight() { return endFlash.w*vec3(.044,.038,.087); }
 
 vec3 airDiffuse() {
     if (inNether) return vec3(0.);
-    if (inEnd) return airLight(6)*lightingScale.y+flashLight();
-    return airLight(6)*lightingScale.y;
+    if (inEnd) return airLight(6)*quality.sky_light+flashLight();
+    return airLight(6)*quality.sky_light;
 }
 // The first spherical moment of L is one quarter of the difference
 // of opposite cosine-weighted hemispheres. Reconstruct its linear term.
@@ -33,7 +33,7 @@ vec3 endDome(vec3 n) {
     vec3 dome = n.x*n.x*airLight(int(n.x<0.))
               + n.y*n.y*airLight(2+int(n.y<0.))
               + n.z*n.z*airLight(4+int(n.z<0.));
-    return dome*lightingScale.y+flashLight();
+    return dome*quality.sky_light+flashLight();
 }
 #endif
 

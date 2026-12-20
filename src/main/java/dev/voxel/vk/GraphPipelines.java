@@ -40,7 +40,7 @@ final class GraphPipelines {
                    boolean matrix, java.util.function.Consumer<String> stage) throws IOException {
         this.spec=spec;
         this.device=profile.backend.vkDevice();
-        if (FrameState.BYTES>profile.uniformRange)
+        if (FrameState.bytes(spec.controls)>profile.uniformRange)
             throw new IllegalArgumentException("Frame parameters exceed maxUniformBufferRange "+profile.uniformRange);
         int count=spec.steps.length;
         sets=new long[count];

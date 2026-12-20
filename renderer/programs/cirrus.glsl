@@ -165,7 +165,7 @@ IceBank iceSection(vec3 d, float k, vec2 span, bool upper, vec2 salt, IceLight s
     float kind = .34 + 1.26 * (front.g - .31) + .53 * (region.g - .31);
     float u = mix(clamp(kind, 0., 1.), .5, .42 * wet);
     float cover = clamp(.648 + .42 * (region.r - .651) + .80 * (front.r - .651)
-                        + .106 * wet + .21 * (skyScale.x - 1.), 0., .94);
+                        + .106 * wet + .21 * (quality.cover - 1.), 0., .94);
     vec3 w = max(vec3(1. - 2. * u, 1. - abs(2. * u - 1.), 2. * u - 1.), vec3(0.));
     vec2 response = vec2(1.9 - 1.8 * cover, .727 * min(1., 2. * cover * cover * cover));
     vec3 family = iceMix(w, upper);
@@ -249,7 +249,7 @@ IceBank icePopulation(vec4 bounds, vec3 d, float k, bool upper, vec2 salt, IceLi
 
 vec4 iceVeil(vec3 d, float reach, out float distance) {
     distance = 0.;
-    if (skyScale.x < 0. || reach <= 0.) return vec4(0.);
+    if (quality.clouds==0. || reach <= 0.) return vec4(0.);
     if (reach == CLOUD_SKY) reach = ICE_HORIZON;
     float k = max(1.e-12, .5 * dot(d.xz, d.xz) / ICE_RADIUS);
     vec4 fall = iceBounds(ICE_FALL, d.y, k, reach);
@@ -263,9 +263,9 @@ vec4 iceVeil(vec3 d, float reach, out float distance) {
     float mu = clamp(dot(d, L), -1., 1.);
     IceLight sun;
     sun.sun = iceAxes(L.xz);
-    sun.sky = airLight(4) * lightingScale.y;
-    sun.beamA = airLight(base) * lightingScale.x;
-    sun.beamB = airLight(base + 1) * lightingScale.x;
+    sun.sky = airLight(4) * quality.sky_light;
+    sun.beamA = airLight(base) * quality.sun;
+    sun.beamB = airLight(base + 1) * quality.sun;
     sun.phase = .53 * iceAngular(mu, .62) + .13 * iceAngular(mu, .912)
               + .34 * iceAngular(mu, -.20);
     sun.tilt = dot(d.xz, L.xz) / (ICE_RADIUS * (2. * ICE_TILT));

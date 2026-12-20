@@ -22,7 +22,7 @@ vec2 diskShift(ivec2 p,bool temporal) {
 }
 
 vec4 sampleSun(ivec2 pixel,vec3 p,vec3 L,out float variance) {
-    bool temporal=gradeScale.w>.5;
+    bool temporal=temporalEnabled>.5;
     int pairs=solarPairs();
     vec2 shift=diskShift(pixel,temporal);
     vec3 lateral=vec3(L.y,-L.x,0.);

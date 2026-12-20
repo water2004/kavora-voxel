@@ -14,7 +14,7 @@ vec4 biomeClimate(uint id) {
 
 vec4 viewerClimate() {
     vec4 a=habitats[0], b=habitats[1];
-    return terrestrial ? biomeStrength*(a.y*biomeClimate(KV_DRY)+a.z*biomeClimate(KV_SWAMP)
+    return terrestrial ? quality.biome_strength*(a.y*biomeClimate(KV_DRY)+a.z*biomeClimate(KV_SWAMP)
         +a.w*biomeClimate(KV_LUSH)+b.x*biomeClimate(KV_RIVER)+b.y*biomeClimate(KV_WOODLAND)
         +b.z*biomeClimate(KV_OCEAN)+b.w*biomeClimate(KV_FROST)) : vec4(0.);
 }
@@ -23,7 +23,7 @@ vec4 viewerClimate() {
 // coordinates relative to the section origin so negative positions work.
 vec4 localClimate(vec3 p) {
     vec4 outer=viewerClimate();
-    if (!terrestrial || biomeStrength==0.) return outer;
+    if (!terrestrial || quality.biome_strength==0.) return outer;
     vec3 q=p*.25-.5;
     vec3 margin=min(q-vec3(worldBrickMin),vec3(worldBrickEnd-1)-q);
     float fade=smoothstep(0.,4.,min(margin.x,min(margin.y,margin.z)));
@@ -40,7 +40,7 @@ vec4 localClimate(vec3 p) {
         climate+=w*biomeClimate(brickClimate(brick));
         support+=w;
     }
-    return outer+fade*(biomeStrength*climate-support*outer);
+    return outer+fade*(quality.biome_strength*climate-support*outer);
 }
 
 // Spectral balance of the diffuse sky. Direct, emissive and local lights
@@ -67,10 +67,10 @@ float hazeDensity(vec4 c,float rain) {
 vec3 waterAttenuation(vec4 c) {
     return (vec3(.153,.071,.047)+vec3(.028,.026,.128)*c.x*c.x
           +vec3(.049,.032,.054)*c.y-vec3(.037,.022,.014)*c.z
-          -vec3(.012,.021,.012)*c.w)*waterScale.y;
+          -vec3(.012,.021,.012)*c.w)*quality.absorption;
 }
 float waterParticles(vec4 c) {
-    return .0119*waterScale.y*(1.+dot(c,vec4(.86,.57,-.35,-.18)));
+    return .0119*quality.absorption*(1.+dot(c,vec4(.86,.57,-.35,-.18)));
 }
 
 #define WATER_EXTINCTION waterAttenuation(viewerClimate())

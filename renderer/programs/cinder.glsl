@@ -29,7 +29,7 @@ vec4 cinderAir(vec3 p,vec3 world) {
         vec3 w = mix(1.-f,f,vec3(delta));
         medium += w.x*w.y*w.z*ashAt(a+delta);
     }
-    medium=mix(wastes,medium,biomeStrength);
+    medium=mix(wastes,medium,quality.biome_strength);
     vec3 drift = world-vec3(.25,.34,-.5)*secondsNow;
     float ash = cloudNoise(drift/32.,2048,true);
     float dust = cloudNoise((drift+ash*5.)/8.,8192,true);

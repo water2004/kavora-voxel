@@ -27,7 +27,7 @@ final class FrameUniforms {
         camera=block(plan,Input.camera,8*64+8*16);
         environment=block(plan,Input.environment,3*16);
         shadow=block(plan,Input.shadowView,64+16);
-        block(plan,Input.parameters,dev.voxel.vk.FrameState.BYTES);
+        block(plan,Input.parameters,dev.voxel.vk.FrameState.bytes(plan.spec.controls));
     }
 
     private ByteBuffer block(GraphPlan plan,Input input,int bytes) {

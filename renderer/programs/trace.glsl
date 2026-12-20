@@ -1,7 +1,7 @@
 const ivec3 extent = worldExtent;
 uvec2 atPoint(vec3 p) { return worldLoad(ivec3(floor(p))); }
 vec3 glassTransmission(uvec2 v) {
-    return pow(mix(vec3(.08),vec3(.98),worldTint(v)),vec3(materialScale.w));
+    return pow(mix(vec3(.08),vec3(.98),worldTint(v)),vec3(quality.glass_tint));
 }
 float skyAccess(uvec2 v) {
     if (terrestrial) return worldSkyLight(v);

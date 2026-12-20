@@ -20,7 +20,7 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
     vec2 column = cloudProfile(deck.xyz).rg;
     float deckDepth = CLOUD_EXTINCTION*CLOUD_EXTENT*deck.w*(column.x+column.y);
     float covered = (1.-exp(-deckDepth-4.*weather*weather))*smoothstep(.05,.25,L.y);
-    covered *= skyScale.x<0. ? 0. : skyScale.y;
+    covered *= quality.clouds==0. ? 0. : quality.cloud_shadow;
     float beam = 1.-.81*covered;
     vec2 drift = worldPosition.xz-vec2(1.,.5)*secondsNow;
     float depth = 0.;
@@ -34,7 +34,7 @@ vec2 lowerAir(vec3 ray,float clear,inout float invDepth) {
         float layer = smoothstep(.28,.92,density+.19*weather-.002*y);
         depth += layer*layer;
     }
-    float mist = 1.-exp(-mistScale.x*depth*.23/max(.16,-ray.y));
+    float mist = 1.-exp(-quality.fog*depth*.23/max(.16,-ray.y));
     float blend = weight*exp(-.000078*t);
     invDepth += blend/t;
     // Apply these coefficients only to the transmitted boundary. Terrain

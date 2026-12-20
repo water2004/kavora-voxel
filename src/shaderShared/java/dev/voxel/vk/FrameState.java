@@ -7,7 +7,18 @@ import static java.lang.Math.*;
 /** One world clock and one submitted view. Simulation state survives a camera
  * cut or resize. Only commit() advances the sky cache and reprojection anchors. */
 public final class FrameState {
-    public static final int BYTES=(17+CloudClipmap.VECTORS)*4*Float.BYTES;
+    private final RenderLayout.Option[] options;
+
+    FrameState(RenderLayout.Controls controls) {
+        options=controls.options;
+    }
+
+    public static int bytes(RenderLayout.Controls controls) {
+        // Parameters: ten frame vectors, cloud clipmap, then the Quality
+        // struct. Adjacent std140 floats share a lane group, tail padded to 16.
+        return (10+CloudClipmap.VECTORS+ceilDiv(controls.options.length,4))*16;
+    }
+
     private static final double SUN_RADIUS=.0265;
     public final float[] biomeTarget={1,0,0,0,0,0,0,0};
     private final float[] climate=new float[8];
@@ -129,7 +140,7 @@ public final class FrameState {
         return stride;
     }
 
-    // std140 Parameters in programs/frame.glsl, one line group per vec4.
+    // std140 Parameters in programs/parameters.glsl, one line group per vec4.
     void write(Expressions v,ByteBuffer dst,boolean fresh,boolean matrix,boolean rayHistory) {
         boolean continuous=!fresh && travel<4 && abs(turn)<.04;
         boolean reuse=continuous && !mediumChanged && flash==wasFlashing;
@@ -149,19 +160,12 @@ public final class FrameState {
                 IEEEremainder(z-3.42020143326*time,1000),radius);
         vec(dst,IEEEremainder((a-31*time)/16384.,1),IEEEremainder((b+2*time)/16384.,1),
                 IEEEremainder((a-18*time)/98304.,1),IEEEremainder((b-3*time)/98304.,1));
-        vec(dst,v.get("sun")*.01,v.get("sky_light")*.01,v.get("lamps")*.01,v.get("bounce")*.01);
-        vec(dst,v.get("shadows")*.01,v.get("occlusion")*.01,v.get("emissive")*.01,v.get("glass_tint")*.01);
-        vec(dst,v.get("clouds")!=0?v.get("cover")*.01:-1,v.get("cloud_shadow")*.01,v.get("galaxy")*.01,v.get("stars")*.01);
-        vec(dst,v.get("fog")*.01,v.get("shafts")*.01,v.get("wetness")*.01,v.get("ripples")*.01);
-        vec(dst,v.get("waves")*.01,v.get("absorption")*.01,v.get("caustics")*.01,v.get("beams")*.01);
-        vec(dst,v.get("exposure")*.1,v.get("auto_exposure"),v.get("bloom")*.01,v.get("vignette")*.01);
-        vec(dst,v.get("saturation")*.01,v.get("contrast")*.01,v.get("warmth")*.01,temporal?1:0);
         vec(dst,flags,debug,floor(time/256)%1024,time%256);
         vec(dst,medium,vision,darkness,blindness);
         vec(dst,sunX,sunY,SUN_RADIUS,skyWeather);
         vec(dst,lightX,lightY,lunar?1:0,fade);
         vec(dst,wetness,continuous?1:0,reuse?1:0,reuse && advance>0 && advance<.125?advance:0);
-        vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,v.get("biome_strength")*.01);
+        vec(dst,reuse && rayHistory?1:0,continuous && v.get("daylight")!=0?turn:0,flash?1:0,temporal?1:0);
         // World changes and teleports reset adaptation. Resize and TAA
         // resets do not change the atmosphere.
         double alpha=!climateReady || travel>=12 ? 1 : -expm1(-simulationStep/.36);
@@ -172,6 +176,9 @@ public final class FrameState {
         climateReady=true;
         clouds.write(v,dst,fresh,x-9.39692620786*time,z-3.42020143326*time,
                 time,advance,storm,max(abs(skyWeather-lastSky),abs(storm-lastStorm)));
+        for (var option:options)
+            dst.putFloat((float)option.unit().value(v.get(option.key())));
+        while ((dst.position()&15)!=0) dst.putFloat(0);
         dst.flip();
     }
 

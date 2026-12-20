@@ -105,7 +105,7 @@ void main() {
     int tile = receiverTile(base);
     uint lane = gl_LocalInvocationIndex;
     if (lane==0u) {
-        uvec3 tag = uvec3(neighborhoodRevision(base),floatBitsToUint(materialScale.w),floatBitsToUint(waterScale.y));
+        uvec3 tag = uvec3(neighborhoodRevision(base),floatBitsToUint(quality.glass_tint),floatBitsToUint(quality.absorption));
         dirty = uint(lampTags[tile].xyz!=tag);
         lampTags[tile] = uvec4(tag,dirty);
     }

@@ -1,5 +1,6 @@
 package dev.voxel.render;
 
+import dev.voxel.vk.RenderLayout.Unit;
 import net.minecraft.network.chat.Component;
 import java.util.Locale;
 import java.math.BigDecimal;
@@ -9,7 +10,6 @@ final class ShaderOption {
     final dev.voxel.vk.RenderLayout.Option spec;
     final int index;
     final dev.voxel.vk.Expressions.Value enabled;
-    private enum Unit { TOGGLE, PCT, PX, EV, NUMBER }
 
     public final int initial, min, max, step;
     public final String key;
@@ -23,7 +23,7 @@ final class ShaderOption {
         min=spec.min();
         max=spec.max();
         step=spec.step();
-        unit=Unit.valueOf(spec.unit());
+        unit=spec.unit();
         key=spec.key();
         enabled=owner.values.compile(spec.enabled()==null?"1":spec.enabled());
     }
@@ -50,13 +50,15 @@ final class ShaderOption {
             case TOGGLE -> Component.translatable(value == 0 ? "options.off" : "options.on");
             case PCT -> Component.literal(value + "%");
             case PX -> Component.literal(value + " px");
-            case EV -> Component.literal(String.format(Locale.ROOT, "%+.1f EV", value/10.));
+            case EV -> Component.literal(String.format(Locale.ROOT, "%+.1f EV", unit.value(value)));
+            case SECONDS -> Component.literal(input(value)+" s");
+            case BLOCKS -> Component.translatable("kv.blocks",value);
             case NUMBER -> Component.literal(Integer.toString(value));
         };
     }
 
     private int decimalPlaces() {
-        return unit == Unit.EV ? 1 : 0;
+        return unit == Unit.EV || unit == Unit.SECONDS ? 1 : 0;
     }
 
     String input(int value) {

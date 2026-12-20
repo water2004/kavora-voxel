@@ -61,7 +61,7 @@ vec4 traceShadowSegment(vec3 p,vec3 L,float distanceLimit) {
         vec4 texel=textureLod(blockAtlas,uv,0.);
         if (glass) {
             layer=min(layer,rayQueryGetIntersectionTEXT(query,false));
-            tr*=pow(mix(vec3(.08),vec3(.98),texel.rgb),vec3(materialScale.w));
+            tr*=pow(mix(vec3(.08),vec3(.98),texel.rgb),vec3(quality.glass_tint));
         } else if (texel.a>.1) {
             if (boundary>0) {
                 layer=min(layer,rayQueryGetIntersectionTEXT(query,false));

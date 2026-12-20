@@ -62,7 +62,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         if (leaves && dot(n,air)<0.) face=-n;
 #endif
         vec3 trans=surfaceShadow(p+face*(secondaryRay ? .034 : .015),face,air,proximity,secondaryRay);
-        trans = mix(vec3(1.),trans*reliefVisibility(lab),materialScale.x);
+        trans = mix(vec3(1.),trans*reliefVisibility(lab),quality.shadows);
         if (air.y>.04 && open>.01) trans *= cloudLight(worldPosition.xyz+(p-eye),air,secondsNow,weather);
         vec3 flux = directLight()*trans*smoothstep(.0,.64,open)*(1.-wet);
         float shading = max(0.,dot(h.normal,air));
@@ -76,7 +76,7 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         // Query on the illuminated side so the receiver cannot self-shadow.
         vec3 exitPoint = p-n*(leaves ? .04 : 1.025);
         vec3 tr=surfaceShadow(exitPoint,-n,air,proximity,secondaryRay);
-        tr = mix(vec3(1.),tr,materialScale.x);
+        tr = mix(vec3(1.),tr,quality.shadows);
         if (air.y>.04) tr*=cloudLight(worldPosition.xyz+p-eye,air,secondsNow,weather);
         float forward = pow(saturate(dot(air,-h.view)),4.);
         direct += directLight()*tr*transmission*(.36+.52*forward)*(1.-wet);
@@ -108,15 +108,15 @@ Lighting incidentLight(vec3 p, vec3 n, vec4 light, vec3 indirect,
         cosine = leaves ? .23+.63*abs(dot(n,bent)) : max(0.,dot(n,bent));
         direct += directLight()*tr*(wet*cosine);
     }
-    ao = mix(1.,ao,materialScale.y);
-    vec3 ambient = mix(sky,indirect*lightingScale.w,proximity)*ao;
+    ao = mix(1.,ao,quality.occlusion);
+    vec3 ambient = mix(sky,indirect*quality.bounce,proximity)*ao;
     if (inNether) {
         // The fine quadrature already accounts for panels and individual
         // lava hits. Only fill its outer fringe and the coarser region.
         float coarse = 1.-gridCoverage(ivec3(floor(p))-gridBase());
         if (coarse>.0) {
             vec3 heat = thermalIrradiance(p,n);
-            ambient += lightingScale.z*coarse*ao*max(vec3(0.),heat-light.rgb);
+            ambient += quality.lamps*coarse*ao*max(vec3(0.),heat-light.rgb);
         }
     }
     return Lighting(ambient+direct,ambient,specular);
@@ -211,7 +211,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out v
         }
     }
 
-    glow = hasSpec(lab) ? labEmission(lab,albedo) : glow*materialScale.z;
+    glow = hasSpec(lab) ? labEmission(lab,albedo) : glow*quality.emissive;
     vec4 integral = lobe(nv,r);
     vec3 energy = reflectedFraction(integral,mat.f0);
     // For a mixed pixel, the dielectric part loses diffuse energy to
@@ -221,7 +221,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out v
     vec3 shaded = glow+diffuse*(inEnd ? .00038 : .0035);
     if (worldKind(block)==KV_WATER && leaves) diffuse *= vec3(.58,.84,.91);
     shaded += diffuse*field.ambientAndSun;
-    vec3 lampResponse = diffuse*lightingScale.z;
+    vec3 lampResponse = diffuse*quality.lamps;
     // Screen and world rays see the same directional lamp field, including
     // moving lights. Only the camera resolves finite sources per pixel.
     vec3 radiance = shaded+lampResponse*incident.rgb+energy*field.ambient;
@@ -251,7 +251,7 @@ vec3 shadeSurface(SurfaceHit hit, vec3 v, bool secondaryRay, bool covered, out v
     // in the traced environment. Only supply its broad residual here.
     vec3 beam = field.beamSpec;
     if (inEnd) beam *= 1.-min(vec3(1.),sharp/max(vec3(1e-5),energy));
-    localSpec *= lightingScale.z;
+    localSpec *= quality.lamps;
     // The wide specular tail sees the reflected sky above an open
     // horizon. Retain local irradiance in interiors and below the horizon.
     vec3 broad=field.ambient;

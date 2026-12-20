@@ -22,12 +22,12 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (leaves) cosine = .23+.63*abs(dot(n,L));
     if (plant) cosine = .28+.55*L.y;
     float open = mix(.55,1.,pixel.a);
-    float sun = mix(1.,ridgeLight(p+.027*n,L,0.)*reliefVisibility(lab),materialScale.x);
+    float sun = mix(1.,ridgeLight(p+.027*n,L,0.)*reliefVisibility(lab),quality.shadows);
     if (sun>0. && L.y>.04) sun *= cloudLight(worldPosition.xyz+p-eye,L,secondsNow,weather);
     vec3 ambient = airDiffuse()*skyReturn(localClimate(p))*(plant ? .79 : .59+.33*ns.y);
     if (leaves) ambient *= .78;
     else if (!plant) ambient *= columnAmbient(p,n);
-    ambient *= mix(1.,lab.ao,materialScale.y);
+    ambient *= mix(1.,lab.ao,quality.occlusion);
     uint emission = modelEmission(id);
     vec3 indirect=ambient*open;
     if (emission==0u) indirect+=distantLights(p,n);
@@ -37,7 +37,7 @@ vec3 shellLighting(uvec4 g, vec3 p, vec3 n) {
     if (emission>0u) {
         // Preserve the dark hardware surrounding a lantern flame.
         float fuel = smoothstep(.22,.70,max(pixel.r,max(pixel.g,pixel.b)));
-        lit += materialScale.z*(vec3(.09)+3.5*albedo)*terrainEmitter(id,pixel.rgb)*fuel;
+        lit += quality.emissive*(vec3(.09)+3.5*albedo)*terrainEmitter(id,pixel.rgb)*fuel;
     }
     return lit;
 }
@@ -48,12 +48,12 @@ layout(binding=176) uniform sampler2D groundShadowTex;
 // act as a solid occluder for terrain, clouds or water.
 float groundLight(vec2 local) {
     vec3 L=mainLight();
-    if (skyScale.x<0. || skyScale.y<=0. || L.y<=.04) return 1.;
+    if (quality.clouds==0. || quality.cloud_shadow<=0. || L.y<=.04) return 1.;
     float weight=1.-smoothstep(14800.,22400.,length(local));
     vec2 grid=(local+cloudResidual[2].xy)*cloudResidual[2].w+vec2(cloudWindow[2].xy&511);
     float visible=textureLod(groundShadowTex,grid/512.,0.).r;
     float strength=.89*smoothstep(.04,.085,L.y)*(1.-.36*weather);
-    return mix(1.,mix(.66,visible,weight),strength*skyScale.y);
+    return mix(1.,mix(.66,visible,weight),strength*quality.cloud_shadow);
 }
 
 vec3 groundBoundary(vec3 d,vec3 sky) {

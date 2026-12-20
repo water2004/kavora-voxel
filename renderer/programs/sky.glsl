@@ -6,7 +6,7 @@ layout(binding=73) uniform sampler2D cloudShadowTex;
 
 // The cache is generated for the current frame's time and dominant light.
 float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
-    if (skyScale.x<0. || skyScale.y==0.) return 1.;
+    if (quality.clouds==0. || quality.cloud_shadow==0.) return 1.;
     if (!terrestrial) return 1.;
     if (worldPos.y>=CLOUD_BASE+CLOUD_EXTENT || light.y<=.04) return 1.;
     vec3 local = worldPos-worldPosition.xyz;
@@ -21,7 +21,7 @@ float cloudLight(vec3 worldPos,vec3 light,float seconds,float rain) {
     visibility = mix(visibility,t.a,w.z);
     visibility = mix(visibility,1.,w.w);
     float strength = .90*smoothstep(.04,.085,light.y)*(1.-.36*rain);
-    return mix(1.,visibility,strength*weight*skyScale.y);
+    return mix(1.,visibility,strength*weight*quality.cloud_shadow);
 }
 
 #include "haze.glsl"

@@ -16,5 +16,5 @@ float causticGain(vec3 p,vec3 light,vec3 bent,float path) {
     float gain = textureLod(focusTex,uv,0.).x;
     float visible = smoothstep(.075,.44,light.y)*(1.-.58*weather);
     visible *= 1.-smoothstep(28.,49.,depth);
-    return max(0.,mix(1.,gain,waterScale.z*visible*min(1.,plane)));
+    return max(0.,mix(1.,gain,quality.caustics*visible*min(1.,plane)));
 }
