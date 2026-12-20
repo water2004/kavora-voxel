@@ -396,7 +396,7 @@ def process(variant, scenes, info, root, sources):
             entry.update(reference=results[name], timeline=timeline(movement[key]))
             # A frozen wind clock can suspend sky updates. Only compare
             # these rows within the dedicated temporal stability test.
-            if name != "cloud_lock":
+            if name not in ("cloud_lock", "cloud_hover_lock"):
                 buckets["motion"].extend(all_rows[key])
                 buckets["reference"].extend(all_rows[name])
         elif result:
