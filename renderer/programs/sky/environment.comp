@@ -21,7 +21,7 @@ void main() {
     }
     vec3 d=environmentRay(p,ivec2(res));
     float distance;
-    vec4 layer=traceClouds(d,CLOUD_SKY,.5,true,distance);
+    vec4 layer=traceClouds(d,CLOUD_SKY,vec2(.5),true,distance);
     vec4 sky=vec4(layer.rgb+(1.-layer.a)*skyAir(d,solar,weather),1.-layer.a);
     float visibility = sky.a*stellarVisibility(d);
     if (visibility>.0001) sky.rgb += visibility*milkyWay(galacticDirection(d),.0123);

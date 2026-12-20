@@ -49,7 +49,8 @@ def constants(root):
     MASK, = numbers(develop, r"field\.r>=([\d.]+)/255\.")
     SETTLE = int(re.search(r'settle=v\.get\("clouds"\)!=0\?(\d+):', state)[1])
     VERTICAL_LIMIT, = numbers(ray, r"scale=min\(scale,\(([\d.]+)-foot\*abs\(d\.y\)")
-    STEP_PAD, = numbers(ray, r"\(clear-([\d.]+)\)\*ratio")
+    STEP_PAD, = numbers(ray, r"safe=clear-([\d.]+)")
+    assert "smoothstep(200.,250.,t)" in ray and "safe-=(bound-phase)*width" in ray
     assert "if(d.y!=0.)" in ray and "heightCell(p.y)" in ray
     assert "clear>2.*width" in ray and "t+=max(ds,skip)" in ray and "ceil(log2(" in ray
     BATCH = int(re.search(r"slice\s*=\s*\((\d+)\s*\*\s*frameNumber", light)[1])
@@ -384,14 +385,16 @@ def slab(eye, dy):
     return (a, b) if a < b else None
 
 
-def advance(width, slope, phase, clear):
+def advance(width, slope, phase, clear, far=None):
     if clear <= 2*width or slope < f(.00128):
         return 1, width
     b = slope
-    ratio = f(b/f(1+f(b*phase)))
+    bound = phase if far is None else max(phase, far)
+    ratio = f(b/f(1+f(b*bound)))
     cubic = f(.5 - f(b*f(f(1/3) - f(.25*b))))
     growth = f(f(f(1.44269504089)*b) * f(1 - f(b*cubic)))
-    ratio_term = f(f(f(clear-f(STEP_PAD))*ratio)/width)
+    safe = f(f(clear-f(STEP_PAD))-f(f(bound-phase)*width))
+    ratio_term = f(f(safe*ratio)/width)
     n = ceil(f(f(log2(f(1+ratio_term)))*f(1/growth)))
     skip = f(f(f(2**f(n*growth))-1)*f(width/b))
     return n, max(width, skip)
@@ -419,6 +422,26 @@ def sequencing(rng):
             prev = ds*(1+b*phase)*expm1((n-1)*log1p(b))/b
             exact = ds*expm1(n*log1p(b))/b
             assert 1 <= n and prev < clear and ds <= shift and abs(shift-exact) < .02, (ds, b, n, prev, clear)
+
+    # Verify the final sample omitted by a jump as the temporal
+    # offset gives way to the static spatial sequence. A change to a
+    # later sample within the same interval is the dangerous case.
+    def offset(t, animated, spatial):
+        u = min(1., max(0., (t-200.)/50.))
+        return animated+(spatial-animated)*u*u*(3.-2.*u)
+
+    for foot, b in ((1.75, .00435), (3.85, .0095), (4.60, .0108)):
+        for _ in range(4000):
+            t = rng.uniform(0, 250.)
+            width = f(foot+b*t)
+            animated, spatial = rng.uniform(.07, .93), rng.uniform(.07, .93)
+            phase = offset(t, animated, spatial)
+            clear = f(rng.uniform(2.01*width, 2000.))
+            n, _ = advance(width, f(b), f(phase), clear, f(spatial))
+            prev = width*expm1((n-1)*log1p(b))/b
+            last = prev+(width+b*prev)*offset(t+prev, animated, spatial)-width*phase
+            assert last < clear, (t, n, last, clear)
+    print("12,000 jumps across the dynamic/static phase transition OK")
 
     # One isolated voxel, eye high above level 0. Resetting the jitter
     # at the clearance boundary misses the entire visible tent function.

@@ -153,7 +153,7 @@ vec3 sourceFunction(Incident light,vec3 p,int level,float radius,float k,float r
 
 // Returns premultiplied in-scatter and opacity. Distance is an extinction
 // centroid, not the midpoint of the deck. Empty pixels have distance zero.
-vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceInterior(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     meanRange=0.;
     float y=worldPosition.y;
     if (skyScale.x<0. || reach<=0.) return vec4(0.);
@@ -182,13 +182,15 @@ vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float mea
     // sequence whether the background is open sky or a mountain.
     float fall=min(CLOUD_RANGE*max(0.,-d.y),max(0.,y-CLOUD_BASE));
     scale=min(scale,(24.-foot*abs(d.y))/max(1.,fall));
-    float phase=gradeScale.w>.5 ? jitter : .5;
     float stop=light.forward>.87?.00045:.004;
     float slope=reflection ? .017 : scale;
     // At smaller slopes the sqrt law can dominate. There we can still
     // avoid sampling empty space, but retain the exact reference steps.
     bool geometric=reflection || (cloudProbe==0 && slope>=.00128);
-    float ratio=slope/(1.+slope*phase);
+    // Nubis Cubed notes pp. 172, 174. Jitter only the sample.
+    // Use the larger phase to bound all skipped samples in the blend.
+    float bound=max(jitter.x,jitter.y);
+    vec2 ratios=slope/(1.+slope*vec2(bound,jitter.y));
     // log2(1+b), expanded before adding 1 to avoid losing significant
     // bits of the small slope over hundreds of consecutive steps.
     float growth=1.44269504089*slope*(1.-slope*(.5-slope*(1./3.-.25*slope)));
@@ -201,6 +203,7 @@ vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float mea
         if (reflection) width=4.+t*.017;
         else if (cloudProbe==0) width=max(width,foot+scale*t);
         float ds=min(end-t,width);
+        float phase=mix(jitter.x,jitter.y,smoothstep(200.,250.,t));
         float at=t+ds*phase;
         vec3 p=vec3(d.x*at,y+d.y*at,d.z*at);
         float radius=at*horizontal;
@@ -224,7 +227,13 @@ vec4 traceInterior(vec3 d,float reach,float jitter,bool reflection,out float mea
             // sample 0 is ds*(1+b*phase)*((1+b)^n-1)/b. Leave the last
             // five centimetres uncertified to cover rounding over long rays.
             if (clear>2.*width && geometric) {
-                float n=ceil(log2(1.+(clear-.05)*ratio/width)*inverseGrowth);
+                // At a phase change the last discarded sample can be
+                // later by up to (bound-phase) widths at the origin,
+                // in addition to the geometric growth already counted.
+                float safe=clear-.05;
+                if (t<250.) safe-=(bound-phase)*width;
+                float ratio=t<250. ? ratios.x : ratios.y;
+                float n=ceil(log2(1.+safe*ratio/width)*inverseGrowth);
                 float skip=(exp2(n*growth)-1.)*(width/slope);
                 t+=max(ds,skip);
             } else t+=ds;
@@ -255,7 +264,7 @@ layout(binding=174) uniform sampler3D outerTex;
 // Keep marching the original ray beyond the detailed rings. The two
 // representations overlap between 21 and 24 km. Only a true sky ray
 // can travel past the sentinel used by the half-float depth guides.
-vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceCumulus(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     float horizontal=length(d.xz);
     float invH=1./max(.00001,horizontal);
     float y=worldPosition.y;
@@ -277,7 +286,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     vec2 origin=vec2((cloudWindow[3].xy>>1)&511);
     float pitch=cloudResidual[3].w*.5;
     float tr=1.,moment=0.,irradiance=0.;
-    float phase=gradeScale.w>.5 ? jitter : .5;
+    float phase=jitter.y;
     for (int i=0;i<180 && t<end;i++) {
         float ds=min(end-t,min(335.+.012*t,148./max(.001,abs(d.y))));
         float at=t+ds*phase;
@@ -307,7 +316,7 @@ vec4 traceCumulus(vec3 d,float reach,float jitter,bool reflection,out float mean
     return vec4(nearLayer.rgb+amount*airPerspective(color,d,range),alpha);
 }
 
-vec4 traceDecks(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceDecks(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     vec4 water=traceCumulus(d,reach,jitter,reflection,meanRange);
     if ((cloudProbe>=1 && cloudProbe<=5) || skyScale.x<0. || (water.a>.999 && d.y>0.)) return water;
     float t;
@@ -322,7 +331,7 @@ vec4 traceDecks(vec3 d,float reach,float jitter,bool reflection,out float meanRa
 
 // Weight the haze by the cloud opacity just as the pipeline weights
 // the unoccluded background by its complementary transmittance.
-vec4 traceClouds(vec3 d,float reach,float jitter,bool reflection,out float meanRange) {
+vec4 traceClouds(vec3 d,float reach,vec2 jitter,bool reflection,out float meanRange) {
     vec4 layer=traceDecks(d,reach,jitter,reflection,meanRange);
     if (layer.a<.0001) return layer;
     layer.rgb=layer.a*beyondFroxels(layer.rgb/layer.a,d,meanRange,worldPosition.y,reflection);

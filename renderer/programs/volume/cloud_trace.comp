@@ -16,9 +16,11 @@ void main() {
     ivec2 pixel=clamp(ivec2(uv*screen),ivec2(0),screen-1);
     float stop=cloudEndpoint(pixel,texelFetch(opaqueLightTex,pixel,0).a);
     vec3 ray=viewRay(uv);
-    float jitter=gradeScale.w>.5?fract(noise(vec2(p))+.618033989*float(frameNumber&63)):.5;
+    float spatial=noise(vec2(p));
+    float animated=fract(spatial+.618033989*float(frameNumber&63));
+    vec2 jitter=gradeScale.w>.5 ? .07+.86*vec2(animated,spatial) : vec2(.5);
     float t;
-    vec4 layer=traceClouds(ray,stop,.07+.86*jitter,false,t);
+    vec4 layer=traceClouds(ray,stop,jitter,false,t);
     if (layer.a>0.) {
         // The cloud contribution and the remaining background are each
         // premultiplied by their own visibility. Their weights sum to one,
