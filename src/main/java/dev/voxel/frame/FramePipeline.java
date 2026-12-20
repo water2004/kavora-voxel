@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
+import static com.mojang.renderpearl.backend.vulkan.checkpoints.CheckpointExtension.CheckpointType.*;
 import static dev.voxel.vk.VulkanChecks.check;
 import static org.lwjgl.vulkan.VK12.*;
 
@@ -293,6 +294,8 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
     private boolean record(NativeEffect effect, VkCommandBuffer cmd, MemoryStack s, StorageImage source,
                            StorageImage output, boolean reset) {
         VulkanCommandEncoder.memoryBarrier(cmd,s);
+        var checkpoints=((FramePresenter.Batch)encoder).voxel$checkpoints();
+        checkpoints.recordCheckpoint(cmd,BEGIN_RENDER_PASS,()->effect.name);
         ByteBuffer packet = effect.begin(cmd.address(),reset);
         camera.write(packet);
         resource(packet,source);
@@ -331,6 +334,7 @@ final class FramePipeline implements AutoCloseable, PresentationFrame {
             return false;
         } finally {
             VulkanCommandEncoder.memoryBarrier(cmd,s);
+            checkpoints.recordCheckpoint(cmd,END_RENDER_PASS,()->effect.name);
         }
     }
 

@@ -1,6 +1,7 @@
 package dev.voxel.vk;
 
 import dev.voxel.frame.PresentationFrame;
+import dev.voxel.frame.FramePresenter;
 import dev.voxel.world.WorldInputs;
 import dev.voxel.terrain.DynamicScene;
 import dev.voxel.terrain.TerrainGeometry;
@@ -21,6 +22,7 @@ import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
+import static com.mojang.renderpearl.backend.vulkan.checkpoints.CheckpointExtension.CheckpointType.*;
 import static dev.voxel.vk.VulkanChecks.check;
 import static dev.voxel.vk.RenderResources.*;
 import static org.lwjgl.util.vma.Vma.*;
@@ -268,6 +270,10 @@ public final class GraphExecutor implements AutoCloseable {
         try (MemoryStack stack=MemoryStack.stackPush()) {
             var cmd=encoder.allocateAndBeginTransientCommandBuffer();
             if (profile!=null) profile.mark(cmd,1);
+            // RenderPearl does not see the raw commands between hand capture
+            // and HUD composition. Use its queue-owned crash report markers.
+            var checkpoints=((FramePresenter.Batch)encoder).voxel$checkpoints();
+            checkpoints.recordCheckpoint(cmd,BEGIN_RENDER_PASS,()->"Kavora world");
             VulkanCommandEncoder.memoryBarrier(cmd,stack);
             var inputs=frame.acquire(cmd,stack,historyValid,deltaSeconds);
             plan.vars.set("exports",inputs!=null);
@@ -300,7 +306,9 @@ public final class GraphExecutor implements AutoCloseable {
             for(var op:plan.operations) {
                 var pass=op.pass;
                 if (pass.index>0 && profile!=null) profile.mark(cmd,++mark);
-                cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,op.checkpoint.test());
+                boolean split=op.checkpoint.test();
+                cmd=frame.checkpoint(cmd,stack,pass.index,plan.operations.length,split);
+                if (split) checkpoints.recordCheckpoint(cmd,BEGIN_RENDER_PASS,()->"Kavora lighting");
                 boolean available=capabilities.allows(pass.requires,matrix);
                 boolean scheduled=op.scheduled(available);
                 // An unchanged acceleration structure must still be bound in
@@ -332,6 +340,7 @@ public final class GraphExecutor implements AutoCloseable {
             }
             if (profile!=null) profile.mark(cmd,++mark);
             frame.finish(cmd,stack,resources.output(),resources.foreground());
+            checkpoints.recordCheckpoint(cmd,END_RENDER_PASS,()->"Kavora world");
             if (profile!=null) {
                 profile.mark(cmd,++mark);
                 long total=allocatedBytes+resources.bytes()+frame.allocatedBytes()+(rayScene==null?0:rayScene.bytes());
