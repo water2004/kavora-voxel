@@ -29,11 +29,16 @@ final class ShaderOptionWidget extends AbstractWidget {
     private int number;
     private boolean dragging;
 
-    ShaderOptionWidget(SettingsScreen screen, ShaderOption option, int x, int y, int width) {
-        super(x, y, width, 20, option.label());
+    ShaderOptionWidget(SettingsScreen screen, ShaderOption option, Component section) {
+        super(0, 0, 1, 20, option.label());
         this.screen = screen;
         this.option = option;
-        var tip = option.hint().copy().append("\n").append(Component.translatable(
+        var tip = option.label().copy().withColor(0xffffff);
+        if (section!=null) tip.append(" · ").append(section.copy().withColor(0x9cb7cb));
+        tip.append("\n").append(option.hint().copy().withColor(0xd0d4db));
+        tip.append("\n").append(Component.translatable("kv.default",option.format(option.initial)).withColor(0x94d8ad));
+        if (option.spec.deferred()) tip.append("\n").append(Component.translatable("kv.deferred").withColor(0xffffc94a));
+        tip.append("\n").append(Component.translatable(
                 option.cycle() ? "kv.toggle.tip" : "kv.slider.tip").withColor(0x9cb7cb));
         setTooltip(Tooltip.create(tip));
         setTooltipDelay(Duration.ofMillis(500));

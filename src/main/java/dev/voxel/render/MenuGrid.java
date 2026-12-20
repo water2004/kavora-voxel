@@ -39,7 +39,12 @@ final class MenuGrid extends ContainerObjectSelectionList<MenuGrid.Row> {
         cell=(cell+1)%columns;
     }
 
-    void reveal(int index) { centerScrollOn(children().get(index)); }
+    void clearRows() {
+        clearEntries();
+        last=null;
+        cell=0;
+        setScrollAmount(0);
+    }
 
     @Override public int getRowWidth() { return span; }
 

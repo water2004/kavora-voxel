@@ -22,6 +22,7 @@ final class QualityControls {
     ShaderSettings saved,current;
     private final Map<String,String> language=new HashMap<>();
     private String locale;
+    private Map<String,String> english;
 
     QualityControls(RenderLayout spec,Path settings) {
         this.spec=spec;
@@ -58,9 +59,20 @@ final class QualityControls {
             locale=code;
             language.clear();
             load("en_us");
+            english=Map.copyOf(language);
             if (!code.equals("en_us")) load(code);
         }
         return Component.literal(language.getOrDefault(key,fallback));
+    }
+
+    boolean matches(ShaderOption option,String section,String query) {
+        String key="kv.option."+option.key;
+        String haystack=option.label().getString()+" "+english.get(key)+" "+option.key.replace('_',' ')
+                +" "+text("kv.page."+section,section).getString()+" "+english.get("kv.page."+section);
+        String terms=haystack.toLowerCase(Locale.ROOT);
+        for (String word:query.strip().toLowerCase(Locale.ROOT).split("[\\s_]+"))
+            if (!terms.contains(word)) return false;
+        return true;
     }
 
     int presetIndex(ShaderSettings draft) {

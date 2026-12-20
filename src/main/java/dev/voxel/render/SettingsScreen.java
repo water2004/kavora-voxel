@@ -26,6 +26,8 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
 
 import static dev.voxel.KavoraVoxel.LOG;
@@ -42,6 +44,10 @@ final class SettingsScreen extends Screen {
     private String page="root";
     private double scroll;
     private MenuGrid grid;
+    private final Map<String,String> sections=new LinkedHashMap<>();
+    private boolean searching,modifiedOnly;
+    private String query="";
+    private EditBox searchBox;
     private ShaderOption editing;
     private EditBox entry;
     private ShaderMenuButton apply,reset;
@@ -56,6 +62,11 @@ final class SettingsScreen extends Screen {
         this.renderer=renderer;
         this.draft=model.saved;
         this.model=model;
+        // A shortcut and its normal page point to the same draft value.
+        model.spec.controls.pages.forEach((name,menu)->{
+            for (var item:menu.items())
+                if (item.option()!=null) sections.put(item.option(),name);
+        });
         model.preview(draft);
     }
 
@@ -75,21 +86,41 @@ final class SettingsScreen extends Screen {
                     hidden?IrisWidgets.Icon.SHOW:IrisWidgets.Icon.HIDE,this::hideUi));
         }
         if (hidden) return;
-        if (!history.isEmpty()) button(left,25,54,CommonComponents.GUI_BACK,this::onClose);
+        if (searching || !history.isEmpty()) button(left,25,54,CommonComponents.GUI_BACK,this::onClose);
+        else button(left,25,54,Component.translatable("kv.search"),this::search)
+                .setTooltip(Tooltip.create(Component.translatable("kv.search.tip")));
         addRenderableWidget(new ShaderMenuButton(right-92,25,Component.translatable("kv.import"),
                 IrisWidgets.Icon.IMPORT,()->choose(false)));
         addRenderableWidget(new ShaderMenuButton(right-70,25,Component.translatable("kv.export"),
                 IrisWidgets.Icon.EXPORT,()->choose(true)));
         reset=button(right-48,25,48,Component.translatable("kv.reset"),()->{
             if (minecraft.hasShiftDown()) {
-                change(ShaderSettings.defaults(model));
+                var defaults=new LinkedHashMap<String,Integer>();
+                if (searching) {
+                    for (var option:model.options.values())
+                        if (matches(option)) defaults.put(option.key,option.initial);
+                } else collectDefaults(page,defaults);
+                change(draft.with(defaults));
                 rebuildPage();
             }
         });
-        reset.setTooltip(Tooltip.create(Component.translatable("kv.reset.all")));
+        reset.setTooltip(Tooltip.create(Component.translatable(searching ? "kv.reset.results"
+                : history.isEmpty() ? "kv.reset.all" : "kv.reset.page")));
         var menu=model.spec.controls.pages.get(page);
-        grid=addRenderableWidget(new MenuGrid(minecraft,width,49,height-46,menu.columns()));
-        for (var item:menu.items()) addItem(item);
+        grid=addRenderableWidget(new MenuGrid(minecraft,width,searching?74:49,height-46,searching?2:menu.columns()));
+        if (searching) {
+            searchBox=addRenderableWidget(new EditBox(font,left+2,50,span-104,18,Component.translatable("kv.search")));
+            searchBox.setHint(Component.translatable("kv.search.hint"));
+            searchBox.setValue(query);
+            searchBox.setResponder(text->{ query=text; filter(); refresh(); });
+            button(right-98,49,98,Component.translatable(modifiedOnly?"kv.modified":"kv.all"),()->{
+                modifiedOnly=!modifiedOnly;
+                scroll=0;
+                rebuildWidgets();
+            }).setTooltip(Tooltip.create(Component.translatable("kv.modified.tip")));
+            filter();
+            setInitialFocus(searchBox);
+        } else for (var item:menu.items()) addItem(item);
         grid.setScrollAmount(scroll);
 
         int w=Math.min(100,(width-16)/3);
@@ -99,15 +130,45 @@ final class SettingsScreen extends Screen {
         refresh();
     }
 
+    private void search() {
+        if (searching) { setFocused(searchBox); return; }
+        searching=true;
+        history.push(new Location(page,grid.scrollAmount()));
+        scroll=0;
+        rebuildWidgets();
+    }
+
+    private boolean matches(ShaderOption option) {
+        return (!modifiedOnly || draft.get(option)!=option.initial)
+                && model.matches(option,sections.get(option.key),query);
+    }
+
+    private void filter() {
+        controls.clear();
+        grid.clearRows();
+        for (var option:model.options.values()) if (matches(option)) addOption(option);
+    }
+
+    private void collectDefaults(String name,Map<String,Integer> defaults) {
+        for (var item:model.spec.controls.pages.get(name).items()) {
+            if (item.page()!=null) collectDefaults(item.page(),defaults);
+            if (item.option()!=null) defaults.put(item.option(),model.options.get(item.option()).initial);
+        }
+    }
+
+    private void addOption(ShaderOption option) {
+        var widget=new ShaderOptionWidget(this,option,searching ? pageTitle(sections.get(option.key)) : null);
+        grid.addCell(widget);
+        controls.add(widget);
+    }
+
     private void addItem(RenderLayout.MenuItem item) {
         if (item.page()!=null) {
             grid.addCell(new ShaderMenuButton(0,0,1,pageTitle(item.page()),true,()->navigate(item.page())));
         } else if (item.presets()) {
             grid.addCell(new ProfileButton());
         } else if (item.option()!=null) {
-            var widget=new ShaderOptionWidget(this,model.options.get(item.option()),0,0,1);
-            grid.addCell(widget);
-            controls.add(widget);
+            addOption(model.options.get(item.option()));
         } else grid.addCell(null);
     }
 
@@ -239,6 +300,9 @@ final class SettingsScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (editing!=null) {
             if (event.isConfirmation()) { acceptNumber(); return true; }
+        } else if (!hidden && event.hasControlDown() && event.key()==InputConstants.KEY_F) {
+            search();
+            return true;
         } else if (event.key()==InputConstants.KEY_F1 && minecraft.level!=null) {
             hideUi();
             return true;
@@ -280,6 +344,7 @@ final class SettingsScreen extends Screen {
         if (editing!=null) { editing=null; entry=null; }
         else if (hidden) hidden=false;
         else if (!history.isEmpty()) {
+            searching=false;
             var previous=history.pop();
             page=previous.page();
             scroll=previous.scroll();
@@ -312,7 +377,10 @@ final class SettingsScreen extends Screen {
             reset.active=minecraft.hasShiftDown();
             int half=Math.min(400,width-24)/2;
             gui.textRenderer().acceptScrolling(title,x,30,width-30,10,20);
-            gui.textRenderer().acceptScrolling(pageTitle(page),x,x-half+(history.isEmpty()?4:60),x+half-96,30,40);
+            Component heading=searching ? Component.translatable("kv.results",controls.size()) : pageTitle(page);
+            gui.textRenderer().acceptScrolling(heading,x,x-half+60,x+half-96,30,40);
+            if (searching && controls.isEmpty())
+                gui.centeredText(font,Component.translatable("kv.no_results"),x,86,0xffb6c1cc);
             String message=status!=null ? status : !draft.same(model.saved) ? "kv.changed" : null;
             if (message!=null) gui.centeredText(font,Component.translatable(message),x,height-41,
                     status!=null && error?0xffff9f8a:0xffffc94a);
