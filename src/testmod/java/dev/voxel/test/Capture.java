@@ -439,6 +439,7 @@ public final class Capture {
 
         int duration = switch (scene) {
             case CLOUD_ASCENT, CLOUD_FRONT, CLOUD_STEADY, CLOUD_RISE, CLOUD_CLIMB, CLOUD_REENTRY -> 300;
+            case CLOUD_HOVER_LOCK, CLOUD_HOVER -> 96;
             case CLOUD_PAN, SHADE_PULL -> BURST;
             case MOTION, SHOREPAN, GLIDE, CLOUD_GLIDE -> 60;
             case DIVE, PASSAGE, SWITCH, TORCH_BREAK -> 180;

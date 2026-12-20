@@ -355,6 +355,9 @@ enum Scene {
     CLOUD_LEDGE(188, 760, -3846, 120, -33, 2100),
     CLOUD_PIERCE(-423, 856, -3310, -137, -10, 8240, new Sweep(479, 54, -388, 22, -8)),
     CLOUD_CLIMB(-932, 132, -3366, -160, -48, 8240, new Sweep(305, 830, -433, 42, 53)),
+    // Match the first pose of the climb, first frozen, then advecting.
+    CLOUD_HOVER_LOCK(-772, 145, -3206, -147, -31, 8240),
+    CLOUD_HOVER(-772, 145, -3206, -147, -31, 8240),
     CLOUD_RISE(-772, 145, -3206, -147, -31, 8240, new Sweep(120, 850, -315, 22, 41)),
     CLOUD_FJORD(-772, 408, -3206, -146, -13, 8240),
     CLOUD_CHANNEL(-772, 69, -3206, -146, -10, 8240),
@@ -461,7 +464,7 @@ enum Scene {
         // All offsets apply to the requested fixed simulation time. TRANSIT
         // alone advances the simulation at 30x. Other sweeps sample at 60 Hz.
         return switch (this) {
-            case CLOUD_LOCK -> 0;
+            case CLOUD_LOCK, CLOUD_HOVER_LOCK -> 0;
             case TRANSIT -> 100 + .5f * frame;
             case CROSSPLANE -> 733.5f + frame / 60f;
             case SPORES -> 104 + frame / 60f;
