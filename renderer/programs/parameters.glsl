@@ -21,7 +21,8 @@ layout(std140,binding=KV_BIND_PARAMETERS) uniform Parameters {
     uint cloudSeed;
     int cloudMode,cloudRelight;
     #define cloudQuality (cloudMode&3)
-    #define cloudProbe (cloudMode>>2)
+    #define cloudProbe ((cloudMode>>2)&15)
+    #define responseMask (cloudMode>>6)
     float thunderLevel;
     vec4 weatherDrift;
 };

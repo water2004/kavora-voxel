@@ -68,6 +68,11 @@ final class CloudClipmap {
         v.set("cloudRelight",relight);
         int mode=(int)v.get("cloud_rendering");
         if (PROBES) mode|=clamp(Integer.getInteger("voxel.cloudProbe",0),0,15)<<2;
+        // A moving rain base can cross a vertical cell before the next
+        // four-frame promotion. Tighten the cadence as that change grows.
+        double rate=abs(humidityChange);
+        int mask=rate>.0021 ? 0 : rate>.00055 ? 1 : 3;
+        mode|=mask<<6;
         dst.putInt(salt).putInt(mode).putInt(relight?1:0).putFloat((float)thunder);
         // Slow synoptic flow and eddies move independently *relative* to
         // the volume. Unit cycles are wrapped before conversion to float.

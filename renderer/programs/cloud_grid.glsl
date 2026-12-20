@@ -39,7 +39,7 @@ vec3 cloudUVW(int level,vec2 xz,float k) {
 }
 
 bool cloudRefresh(int level) {
-    return cloudRelight!=0 || (frameNumber&3)==level;
+    return cloudRelight!=0 || ((frameNumber-level)&responseMask)==0;
 }
 
 bool cloudDirty(int level) {

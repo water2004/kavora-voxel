@@ -171,7 +171,7 @@ public final class FrameState {
         }
         climateReady=true;
         clouds.write(v,dst,fresh,x-9.39692620786*time,z-3.42020143326*time,
-                time,advance,storm,skyWeather-lastSky);
+                time,advance,storm,max(abs(skyWeather-lastSky),abs(storm-lastStorm)));
         dst.flip();
     }
 
